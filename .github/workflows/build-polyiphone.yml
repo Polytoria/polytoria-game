@@ -38,45 +38,80 @@ jobs:
 
           Usage: fill_ios_template.py ROOT
 
-          ROOT is the directory that holds polyiphone.xcodeproj (build/ios). Every
-          .pbxproj / .plist / .xcscheme / .xcworkspacedata under it is rewritten in place.
+          ROOT is the directory that holds polyiphone.xcodeproj (build/ios). The key
+          list and the value formats are taken from Godot 4.7's own iOS exporter
+          (editor/export/editor_export_platform_apple_embedded.cpp), so the template ends
+          up in the same shape Godot would produce.
+
+          The script fails (exit 1) when a placeholder is left unfilled or when a plist
+          does not parse, so a bad template stops here with a clear message instead of
+          as an "unable to read property list" error deep inside xcodebuild.
           """
           import os
+          import plistlib
           import re
           import sys
 
           OLD_PROJECT = "godot_apple_embedded.xcodeproj"
           NEW_PROJECT = "polyiphone.xcodeproj"
 
+          LANDSCAPE = (
+              "<string>UIInterfaceOrientationLandscapeLeft</string>\n"
+              "\t\t<string>UIInterfaceOrientationLandscapeRight</string>"
+          )
+
           REPL = {
+              # --- project / bundle -------------------------------------------------
               "$name": "polyiphone",
               "$binary": "godot_apple_embedded",
               "$bundle_identifier": "com.yousef.polyiphone",
               "$short_version": "1.0",
               "$version": "1",
               "$signature": "????",
+              "$default_build_config": "Release",
+              "$export_method": "development",
+              # --- signing (always off; the IPA is unsigned) -------------------------
               "$team_id": "",
               "$code_sign_identity_debug": "",
               "$code_sign_identity_release": "",
-              # Manual + empty identity: Xcode never asks for a team when signing is off.
               "$code_sign_style_debug": "Manual",
               "$code_sign_style_release": "Manual",
               "$provisioning_profile_uuid_debug": "",
               "$provisioning_profile_uuid_release": "",
+              "$provisioning_profile_uuid": "",
               "$provisioning_profile_specifier_debug": "",
               "$provisioning_profile_specifier_release": "",
+              "$provisioning_profile_specifier": "",
+              "$entitlements_full": "",
+              # --- build settings ---------------------------------------------------
               "$targeted_device_family": "1,2",
-              "$orientations": (
-                  "<string>UIInterfaceOrientationLandscapeLeft</string>"
-                  "<string>UIInterfaceOrientationLandscapeRight</string>"
-              ),
-              "$additional_plist_content": "",
-              "$godot_enabled_plugins": "",
-              "$os_deployment_target": "15.0",
+              "$os_deployment_target": "IPHONEOS_DEPLOYMENT_TARGET = 15.0;",
               "$sdkroot": "iphoneos",
               "$godot_archs": "arm64",
               "$valid_archs": "arm64",
               "$linker_flags": "",
+              "$cpp_code": "",
+              # --- Info.plist -------------------------------------------------------
+              "$docs_in_place": "<false/>",
+              "$docs_sharing": "<false/>",
+              "$required_device_capabilities": "<string>arm64</string>",
+              "$ipad_interface_orientations": LANDSCAPE,
+              "$interface_orientations": LANDSCAPE,
+              "$camera_usage_description": "This app does not use the camera.",
+              "$microphone_usage_description": "This app uses the microphone for voice chat.",
+              "$photolibrary_usage_description": "This app does not use your photo library.",
+              "$additional_plist_content": "",
+              # An empty UILaunchScreen dictionary gives a full-screen launch screen
+              # without a storyboard (a missing one would letterbox the app on iOS).
+              "$plist_launch_screen_name": "<key>UILaunchScreen</key>\n\t<dict/>",
+              # --- launch screen storyboard (not compiled; filled so it stays valid) --
+              "$launch_screen_image_mode": "scaleAspectFill",
+              "$launch_screen_background_color": 'red="0" green="0" blue="0" alpha="1"',
+              # --- PrivacyInfo.xcprivacy -------------------------------------------
+              "$priv_api_types": "<array/>",
+              "$priv_tracking": "<key>NSPrivacyTracking</key>\n\t<false/>",
+              "$priv_collection": "",
+              # --- optional pbxproj sections (nothing extra to link) ----------------
               "$additional_pbx_files": "",
               "$additional_pbx_frameworks_build": "",
               "$additional_pbx_frameworks_refs": "",
@@ -99,7 +134,12 @@ jobs:
               "$pbx_locale_file_reference": "",
           }
 
-          EXTS = (".pbxproj", ".plist", ".xcscheme", ".xcworkspacedata")
+          # Every text file type that can carry a placeholder in Godot's template.
+          EXTS = (
+              ".pbxproj", ".plist", ".xcscheme", ".xcworkspacedata",
+              ".xcprivacy", ".entitlements", ".storyboard", ".cpp", ".h",
+          )
+          PLIST_EXTS = (".plist", ".xcprivacy", ".entitlements")
           PLACEHOLDER_RE = re.compile(r"\$[a-z][a-z0-9_]*")
 
 
@@ -109,18 +149,27 @@ jobs:
                   return 2
 
               root = sys.argv[1]
-              # Longest keys first so "$short_version" is replaced before "$version".
+              # Longest keys first so "$short_version" is handled before "$version",
+              # "$provisioning_profile_uuid_debug" before "$provisioning_profile_uuid", ...
               keys = sorted(REPL, key=len, reverse=True)
-              leftovers = {}
+              problems = []
               touched = 0
 
               for dirpath, _, filenames in os.walk(root):
+                  # Never touch downloaded engine libraries / build output.
+                  if any(part.endswith((".xcframework", ".framework", ".app")) or part in ("build", "build_out")
+                         for part in os.path.relpath(dirpath, root).split(os.sep)):
+                      continue
                   for fn in filenames:
                       if not fn.endswith(EXTS):
                           continue
                       path = os.path.join(dirpath, fn)
-                      with open(path, "r", encoding="utf-8") as f:
-                          text = f.read()
+                      rel = os.path.relpath(path, root)
+                      try:
+                          with open(path, "r", encoding="utf-8") as f:
+                              text = f.read()
+                      except UnicodeDecodeError:
+                          continue
 
                       for k in keys:
                           text = text.replace(k, REPL[k])
@@ -129,28 +178,29 @@ jobs:
                       text = text.replace(OLD_PROJECT, NEW_PROJECT)
 
                       if fn.endswith(".pbxproj"):
-                          # Bare "15.0" line left where a full setting used to be.
-                          text = re.sub(
-                              r"(?m)^([ \t]*)15\.0[ \t]*$",
-                              r"\1IPHONEOS_DEPLOYMENT_TARGET = 15.0;",
-                              text,
-                          )
-                          # Empty "key = ;" assignments are invalid OpenStep plist syntax.
+                          # An empty "key = ;" is invalid OpenStep plist syntax.
                           text = re.sub(r"=[ \t]*;", '= "";', text)
 
                       with open(path, "w", encoding="utf-8") as f:
                           f.write(text)
                       touched += 1
 
-                      for m in PLACEHOLDER_RE.findall(text):
-                          leftovers.setdefault(m, set()).add(os.path.relpath(path, root))
+                      for m in sorted(set(PLACEHOLDER_RE.findall(text))):
+                          problems.append(f"unfilled placeholder {m} in {rel}")
+
+                      if fn.endswith(PLIST_EXTS):
+                          try:
+                              with open(path, "rb") as f:
+                                  plistlib.load(f)
+                          except Exception as e:  # noqa: BLE001 - report any parse failure
+                              problems.append(f"{rel} is not a valid plist: {e}")
 
               print(f"Filled template placeholders in {touched} files.")
-              if leftovers:
-                  # Not fatal: shell variables like $(SRCROOT) are not matched, but
-                  # anything printed here is a template key this script does not know.
-                  for key in sorted(leftovers):
-                      print(f"::warning::Unfilled template placeholder {key} in {sorted(leftovers[key])}")
+              if problems:
+                  for p in problems:
+                      print(f"::error::fill_ios_template: {p}")
+                  return 1
+              print("All plists parse and no placeholders are left.")
               return 0
 
 
