@@ -24,6 +24,513 @@ jobs:
         with:
           lfs: true
 
+      # All helper files are embedded here so this single workflow file is
+      # enough: nothing else has to exist in the repository.
+      - name: Write Helper Scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          H="$RUNNER_TEMP/polyiphone"
+          mkdir -p "$H"
+          cat > "$H/fill_ios_template.py" <<'POLY_EOF'
+          #!/usr/bin/env python3
+          """Fill the $placeholders of Godot's iOS Xcode template for an unsigned build.
+
+          Usage: fill_ios_template.py ROOT
+
+          ROOT is the directory that holds polyiphone.xcodeproj (build/ios). Every
+          .pbxproj / .plist / .xcscheme / .xcworkspacedata under it is rewritten in place.
+          """
+          import os
+          import re
+          import sys
+
+          OLD_PROJECT = "godot_apple_embedded.xcodeproj"
+          NEW_PROJECT = "polyiphone.xcodeproj"
+
+          REPL = {
+              "$name": "polyiphone",
+              "$binary": "godot_apple_embedded",
+              "$bundle_identifier": "com.yousef.polyiphone",
+              "$short_version": "1.0",
+              "$version": "1",
+              "$signature": "????",
+              "$team_id": "",
+              "$code_sign_identity_debug": "",
+              "$code_sign_identity_release": "",
+              # Manual + empty identity: Xcode never asks for a team when signing is off.
+              "$code_sign_style_debug": "Manual",
+              "$code_sign_style_release": "Manual",
+              "$provisioning_profile_uuid_debug": "",
+              "$provisioning_profile_uuid_release": "",
+              "$provisioning_profile_specifier_debug": "",
+              "$provisioning_profile_specifier_release": "",
+              "$targeted_device_family": "1,2",
+              "$orientations": (
+                  "<string>UIInterfaceOrientationLandscapeLeft</string>"
+                  "<string>UIInterfaceOrientationLandscapeRight</string>"
+              ),
+              "$additional_plist_content": "",
+              "$godot_enabled_plugins": "",
+              "$os_deployment_target": "15.0",
+              "$sdkroot": "iphoneos",
+              "$godot_archs": "arm64",
+              "$valid_archs": "arm64",
+              "$linker_flags": "",
+              "$additional_pbx_files": "",
+              "$additional_pbx_frameworks_build": "",
+              "$additional_pbx_frameworks_refs": "",
+              "$additional_pbx_resources_build": "",
+              "$additional_pbx_resources_refs": "",
+              "$modules_buildfile": "",
+              "$modules_buildgrp": "",
+              "$modules_buildphase": "",
+              "$modules_fileref": "",
+              "$moltenvk_buildfile": "",
+              "$moltenvk_buildgrp": "",
+              "$moltenvk_buildphase": "",
+              "$moltenvk_fileref": "",
+              "$pbx_embeded_frameworks": "",
+              "$pbx_launch_screen_build_phase": "",
+              "$pbx_launch_screen_build_reference": "",
+              "$pbx_launch_screen_copy_files": "",
+              "$pbx_launch_screen_file_reference": "",
+              "$pbx_locale_build_reference": "",
+              "$pbx_locale_file_reference": "",
+          }
+
+          EXTS = (".pbxproj", ".plist", ".xcscheme", ".xcworkspacedata")
+          PLACEHOLDER_RE = re.compile(r"\$[a-z][a-z0-9_]*")
+
+
+          def main() -> int:
+              if len(sys.argv) != 2:
+                  print(__doc__)
+                  return 2
+
+              root = sys.argv[1]
+              # Longest keys first so "$short_version" is replaced before "$version".
+              keys = sorted(REPL, key=len, reverse=True)
+              leftovers = {}
+              touched = 0
+
+              for dirpath, _, filenames in os.walk(root):
+                  for fn in filenames:
+                      if not fn.endswith(EXTS):
+                          continue
+                      path = os.path.join(dirpath, fn)
+                      with open(path, "r", encoding="utf-8") as f:
+                          text = f.read()
+
+                      for k in keys:
+                          text = text.replace(k, REPL[k])
+
+                      # The project folder was renamed; schemes/workspace must follow.
+                      text = text.replace(OLD_PROJECT, NEW_PROJECT)
+
+                      if fn.endswith(".pbxproj"):
+                          # Bare "15.0" line left where a full setting used to be.
+                          text = re.sub(
+                              r"(?m)^([ \t]*)15\.0[ \t]*$",
+                              r"\1IPHONEOS_DEPLOYMENT_TARGET = 15.0;",
+                              text,
+                          )
+                          # Empty "key = ;" assignments are invalid OpenStep plist syntax.
+                          text = re.sub(r"=[ \t]*;", '= "";', text)
+
+                      with open(path, "w", encoding="utf-8") as f:
+                          f.write(text)
+                      touched += 1
+
+                      for m in PLACEHOLDER_RE.findall(text):
+                          leftovers.setdefault(m, set()).add(os.path.relpath(path, root))
+
+              print(f"Filled template placeholders in {touched} files.")
+              if leftovers:
+                  # Not fatal: shell variables like $(SRCROOT) are not matched, but
+                  # anything printed here is a template key this script does not know.
+                  for key in sorted(leftovers):
+                      print(f"::warning::Unfilled template placeholder {key} in {sorted(leftovers[key])}")
+              return 0
+
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          POLY_EOF
+          cat > "$H/make_app_icon.py" <<'POLY_EOF'
+          #!/usr/bin/env python3
+          """Write a placeholder AppIcon.appiconset into every .xcassets catalog under ROOT.
+
+          Usage: make_app_icon.py ROOT
+
+          The icon is a flat, fully opaque (RGB, no alpha) 1024x1024 PNG, which is what
+          actool wants for a single-size iOS app icon. Writing it into *every* catalog
+          found under ROOT avoids guessing which catalog the Xcode project compiles.
+          """
+          import json
+          import struct
+          import sys
+          import zlib
+          from pathlib import Path
+
+          ICON_NAME = "AppIcon"
+          SIZE = 1024
+          COLOR = (0x20, 0x60, 0xC0)
+
+
+          def make_png(width: int, height: int, rgb) -> bytes:
+              def chunk(tag: bytes, data: bytes) -> bytes:
+                  crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+                  return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+              row = b"\x00" + bytes(rgb) * width  # filter byte 0 + RGB pixels
+              raw = row * height
+              ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)  # 8-bit RGB
+              return (
+                  b"\x89PNG\r\n\x1a\n"
+                  + chunk(b"IHDR", ihdr)
+                  + chunk(b"IDAT", zlib.compress(raw, 9))
+                  + chunk(b"IEND", b"")
+              )
+
+
+          def main() -> int:
+              if len(sys.argv) != 2:
+                  print(__doc__)
+                  return 2
+
+              root = Path(sys.argv[1])
+              catalogs = sorted(p for p in root.rglob("*.xcassets") if p.is_dir())
+              if not catalogs:
+                  print(f"::error::No .xcassets catalog found under {root}")
+                  for p in sorted(root.rglob("*"))[:200]:
+                      print(f"  {p}")
+                  return 1
+
+              png = make_png(SIZE, SIZE, COLOR)
+              contents = {
+                  "images": [
+                      {
+                          "filename": "icon_1024.png",
+                          "idiom": "universal",
+                          "platform": "ios",
+                          "size": "1024x1024",
+                      }
+                  ],
+                  "info": {"author": "xcode", "version": 1},
+              }
+
+              for catalog in catalogs:
+                  root_contents = catalog / "Contents.json"
+                  if not root_contents.exists():
+                      root_contents.write_text(
+                          json.dumps({"info": {"author": "xcode", "version": 1}}, indent=2) + "\n",
+                          encoding="utf-8",
+                      )
+
+                  icon_dir = catalog / f"{ICON_NAME}.appiconset"
+                  icon_dir.mkdir(parents=True, exist_ok=True)
+                  for old in icon_dir.iterdir():
+                      if old.is_file():
+                          old.unlink()
+                  (icon_dir / "icon_1024.png").write_bytes(png)
+                  (icon_dir / "Contents.json").write_text(
+                      json.dumps(contents, indent=2) + "\n", encoding="utf-8"
+                  )
+                  print(f"Wrote {icon_dir}")
+
+              return 0
+
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          POLY_EOF
+          cat > "$H/patch_loading_screen.py" <<'POLY_EOF'
+          #!/usr/bin/env python3
+          """Patch Polytoria's UILoadingScreen.cs for the polyiphone mobile port.
+
+          Usage: patch_loading_screen.py PATH_TO_UILoadingScreen.cs
+
+          What it does (PolyDroid-style loading screen):
+            * "Waiting for server..." is never shown (it becomes "Loading...").
+            * Progress text reads "Loading parts (5170 / 5219)".
+            * On mobile, the centered tagline "Have you ever wanted to play Polytoria on
+              mobile? Well now you can!" is added.
+
+          The script is idempotent and exits non-zero if an anchor is missing, so a
+          future change upstream fails loudly instead of silently showing the old screen.
+          """
+          import sys
+          from pathlib import Path
+
+          MARKER = "AddMobileTagline"
+
+          READY_OLD = (
+              '\t\tSetStatusText("Waiting for server...");\n'
+              "\t\tVisible = true;\n"
+          )
+          READY_NEW = (
+              '\t\tSetStatusText("Loading...");\n'
+              "\t\tAddMobileTagline();\n"
+              "\t\tVisible = true;\n"
+          )
+
+          METHOD_ANCHOR = "\tprivate void OnGameIconLoaded(Resource resource)\n"
+          METHOD_NEW = '''\t// polyiphone: PolyDroid-style tagline for the mobile loading screen.
+          \tprivate void AddMobileTagline()
+          \t{
+          \t\tif (!OS.HasFeature("mobile"))
+          \t\t{
+          \t\t\treturn;
+          \t\t}
+
+          \t\tLabel tagline = new()
+          \t\t{
+          \t\t\tText = "Have you ever wanted to play\\nPolytoria on mobile? Well now you can!",
+          \t\t\tHorizontalAlignment = HorizontalAlignment.Center,
+          \t\t\tVerticalAlignment = VerticalAlignment.Center,
+          \t\t\tMouseFilter = MouseFilterEnum.Ignore,
+          \t\t};
+          \t\ttagline.AddThemeFontSizeOverride("font_size", 34);
+          \t\ttagline.AddThemeColorOverride("font_color", Colors.White);
+          \t\ttagline.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+          \t\tAddChild(tagline);
+          \t}
+
+          '''
+
+          SIMPLE = [
+              # (old, new, expected occurrences)
+              (
+                  'SetStatusText("Waiting for server...");',
+                  'SetStatusText("Loading...");',
+                  1,  # the second one in NetworkEssentialsReady(); _Ready() is handled above
+              ),
+              (
+                  'SetStatusText($"Constructing ({current}/{max})...");',
+                  'SetStatusText($"Loading parts ({current} / {max})");',
+                  1,
+              ),
+          ]
+
+
+          def fail(msg: str) -> int:
+              print(f"::error::patch_loading_screen: {msg}")
+              return 1
+
+
+          def main() -> int:
+              if len(sys.argv) != 2:
+                  print(__doc__)
+                  return 2
+
+              path = Path(sys.argv[1])
+              if not path.is_file():
+                  return fail(f"{path} not found")
+
+              text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+
+              if MARKER in text:
+                  print("UILoadingScreen.cs already patched; nothing to do.")
+                  return 0
+
+              if text.count(READY_OLD) != 1:
+                  return fail("anchor in _Ready() not found (upstream file changed?)")
+              text = text.replace(READY_OLD, READY_NEW)
+
+              if text.count(METHOD_ANCHOR) != 1:
+                  return fail("OnGameIconLoaded anchor not found (upstream file changed?)")
+              text = text.replace(METHOD_ANCHOR, METHOD_NEW + METHOD_ANCHOR)
+
+              for old, new, expected in SIMPLE:
+                  found = text.count(old)
+                  if found != expected:
+                      return fail(f"expected {expected}x {old!r}, found {found}")
+                  text = text.replace(old, new)
+
+              if "Waiting for server" in text:
+                  return fail("'Waiting for server' is still present after patching")
+
+              path.write_text(text, encoding="utf-8", newline="\n")
+              print("Patched UILoadingScreen.cs: no 'Waiting for server' screen, PolyDroid-style loading text added.")
+              return 0
+
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          POLY_EOF
+          cat > "$H/polyiphone_native.m" <<'POLY_EOF'
+          // polyiphone native bridge.
+          //
+          // Provides the three functions PolyTouchControls.cs imports with
+          // [DllImport("__Internal")]:
+          //   poly_show_polydroid_web()  - show an in-app Polytoria browser (WKWebView)
+          //   poly_hide_polydroid_web()  - hide it again
+          //   poly_pop_deeplink()        - return (and clear) the last polytoria:// link
+          //                                tapped in the browser, or NULL
+          //
+          // Built by .github/workflows/build-polyiphone.yml into libpolyiphone_native.a
+          // and linked into the app together with WebKit.
+
+          #import <UIKit/UIKit.h>
+          #import <WebKit/WebKit.h>
+          #include <stdlib.h>
+          #include <string.h>
+
+          #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
+          void poly_hide_polydroid_web(void);
+
+          static UIView *gContainer = nil;
+          static WKWebView *gWebView = nil;
+          static NSString *gPendingDeeplink = nil;
+
+          static UIWindow *PolyKeyWindow(void) {
+              UIWindow *first = nil;
+              for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+                  if (![scene isKindOfClass:[UIWindowScene class]]) {
+                      continue;
+                  }
+                  for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                      if (window.isKeyWindow) {
+                          return window;
+                      }
+                      if (first == nil) {
+                          first = window;
+                      }
+                  }
+              }
+              if (first != nil) {
+                  return first;
+              }
+              return UIApplication.sharedApplication.windows.firstObject;
+          }
+
+          @interface PolyWebDelegate : NSObject <WKNavigationDelegate, WKUIDelegate>
+          - (void)closeTapped;
+          @end
+
+          @implementation PolyWebDelegate
+
+          - (void)closeTapped {
+              poly_hide_polydroid_web();
+          }
+
+          // Catch polytoria:// links (game launch) and hand them to the game.
+          - (void)webView:(WKWebView *)webView
+              decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction
+                              decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+              NSURL *url = navigationAction.request.URL;
+              NSString *scheme = [url.scheme lowercaseString];
+              if ([scheme isEqualToString:@"polytoria"]) {
+                  @synchronized([PolyWebDelegate class]) {
+                      gPendingDeeplink = [url.absoluteString copy];
+                  }
+                  decisionHandler(WKNavigationActionPolicyCancel);
+                  return;
+              }
+              decisionHandler(WKNavigationActionPolicyAllow);
+          }
+
+          // Links that ask for a new window open in the same web view instead.
+          - (WKWebView *)webView:(WKWebView *)webView
+              createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
+                         forNavigationAction:(WKNavigationAction *)navigationAction
+                              windowFeatures:(WKWindowFeatures *)windowFeatures {
+              if (navigationAction.targetFrame == nil) {
+                  [webView loadRequest:navigationAction.request];
+              }
+              return nil;
+          }
+
+          @end
+
+          static PolyWebDelegate *gDelegate = nil;
+
+          void poly_show_polydroid_web(void) {
+              dispatch_async(dispatch_get_main_queue(), ^{
+                  UIWindow *window = PolyKeyWindow();
+                  if (window == nil) {
+                      return;
+                  }
+
+                  if (gContainer == nil) {
+                      gDelegate = [[PolyWebDelegate alloc] init];
+
+                      WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
+                      config.allowsInlineMediaPlayback = YES;
+
+                      gContainer = [[UIView alloc] initWithFrame:window.bounds];
+                      gContainer.autoresizingMask =
+                          UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                      gContainer.backgroundColor = [UIColor colorWithRed:0.071
+                                                                   green:0.075
+                                                                    blue:0.094
+                                                                   alpha:1.0];
+
+                      UIButton *closeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+                      [closeButton setTitle:@"Close" forState:UIControlStateNormal];
+                      closeButton.translatesAutoresizingMaskIntoConstraints = NO;
+                      [closeButton addTarget:gDelegate
+                                      action:@selector(closeTapped)
+                            forControlEvents:UIControlEventTouchUpInside];
+                      [gContainer addSubview:closeButton];
+
+                      gWebView = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
+                      gWebView.navigationDelegate = gDelegate;
+                      gWebView.UIDelegate = gDelegate;
+                      gWebView.allowsBackForwardNavigationGestures = YES;
+                      gWebView.translatesAutoresizingMaskIntoConstraints = NO;
+                      [gContainer addSubview:gWebView];
+
+                      UILayoutGuide *safe = gContainer.safeAreaLayoutGuide;
+                      [NSLayoutConstraint activateConstraints:@[
+                          [closeButton.topAnchor constraintEqualToAnchor:safe.topAnchor constant:4.0],
+                          [closeButton.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12.0],
+                          [closeButton.heightAnchor constraintEqualToConstant:36.0],
+                          [gWebView.topAnchor constraintEqualToAnchor:closeButton.bottomAnchor constant:4.0],
+                          [gWebView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+                          [gWebView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+                          [gWebView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+                      ]];
+
+                      NSURL *home = [NSURL URLWithString:@"https://polytoria.com"];
+                      [gWebView loadRequest:[NSURLRequest requestWithURL:home]];
+                  }
+
+                  gContainer.frame = window.bounds;
+                  if (gContainer.superview != window) {
+                      [window addSubview:gContainer];
+                  }
+                  gContainer.hidden = NO;
+                  [window bringSubviewToFront:gContainer];
+              });
+          }
+
+          void poly_hide_polydroid_web(void) {
+              dispatch_async(dispatch_get_main_queue(), ^{
+                  if (gContainer != nil) {
+                      gContainer.hidden = YES;
+                      [gContainer removeFromSuperview];
+                  }
+              });
+          }
+
+          // Caller frees the returned string (Marshal.FreeHGlobal == free on iOS).
+          char *poly_pop_deeplink(void) {
+              NSString *link = nil;
+              @synchronized([PolyWebDelegate class]) {
+                  link = gPendingDeeplink;
+                  gPendingDeeplink = nil;
+              }
+              if (link == nil) {
+                  return NULL;
+              }
+              return strdup([link UTF8String]);
+          }
+          POLY_EOF
+          ls -l "$H"
+
       - name: Register PolyTouchControls Safely
         shell: bash
         run: |
@@ -42,10 +549,11 @@ jobs:
           grep -A 5 '^\[autoload\]' Polytoria/project.godot
 
       - name: Patch Loading Screen (no "Waiting for server" screen)
+        shell: bash
         run: |
           set -euo pipefail
-          find Polytoria \( -name "*.cs" -o -name "*.tscn" \) -exec sed -i '' 's/Waiting for server\.\.\.//g; s/Waiting for server//g' {} +
-          if grep -rn "Waiting for server" Polytoria --include="*.cs" --include="*.tscn"; then
+          python3 "$RUNNER_TEMP/polyiphone/patch_loading_screen.py" Polytoria/scripts/client/ui/UILoadingScreen.cs
+          if grep -rn "Waiting for server" Polytoria --include=*.cs --include=*.tscn; then
             echo "::error::'Waiting for server' text is still present"
             exit 1
           fi
@@ -175,7 +683,7 @@ jobs:
           fi
           test -d "$IOS_DIR/polyiphone.xcodeproj"
 
-          python3 "$GITHUB_WORKSPACE/.github/scripts/fill_ios_template.py" "$IOS_DIR"
+          python3 "$RUNNER_TEMP/polyiphone/fill_ios_template.py" "$IOS_DIR"
 
           # The engine library: pick the iOS *release* xcframework explicitly.
           # Never pick MoltenVK or the debug build by accident.
@@ -211,7 +719,7 @@ jobs:
           xcrun --sdk iphoneos clang \
             -arch arm64 -miphoneos-version-min=15.0 \
             -fobjc-arc -O2 -Wall \
-            -c "$GITHUB_WORKSPACE/.github/native/polyiphone_native.m" \
+            -c "$RUNNER_TEMP/polyiphone/polyiphone_native.m" \
             -o polyiphone_native.o
           xcrun libtool -static -o libpolyiphone_native.a polyiphone_native.o
           xcrun lipo -info libpolyiphone_native.a
@@ -242,7 +750,7 @@ jobs:
 
           # actool needs an app icon set named AppIcon; write one into every
           # asset catalog of the project.
-          python3 "$GITHUB_WORKSPACE/.github/scripts/make_app_icon.py" "$PWD"
+          python3 "$RUNNER_TEMP/polyiphone/make_app_icon.py" "$PWD"
 
           rm -rf build_out Payload polyiphone.ipa
           mkdir -p "$GITHUB_WORKSPACE/build"
