@@ -1821,14 +1821,14 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		int fromValueFunc(IntPtr L)
 		{
 			LuaState state = LuaState.FromIntPtr(L);
-			object? argument = LuaToObject(state, 1);
 
-			if (argument == null)
-				return state.Error("FromValue expects a numeric value");
+			if (!state.IsNumber(1))
+				return state.Error("EnumTable.FromValue expects an integer value.");
 
-			int value = Convert.ToInt32(argument);
+			long lvalue = state.ToInteger(1);
+			int value = (int)(Math.Clamp(lvalue, int.MinValue, int.MaxValue));
 
-			if (!System.Enum.IsDefined(specifyType, value))
+			if (!Enum.IsDefined(specifyType, value))
 			{
 				state.PushNil();
 				return 1;
