@@ -1,6 +1,5 @@
-polyiphone
-An unofficial, native iOS & iPadOS port of the open-source Polytoria Godot C# client—built to run natively on ARM64 iPhones and iPads without emulators or desktop translation layers.
-
+polyiphoneisAn unofficial, native iOS & iPadOS port of the open-source Polytoria Godot C# client—built to run natively on ARM64 iPhones and iPads without emulators or desktop translation layers.
+NOTE: THIS APP IS IN BETA AND STILL NOT RELEASED,SO YOU NEED TO WAIT TO RELEASE
 
 Features
 	•	Polydroid-Inspired Launcher & Browser (WKWebView): Launches directly into a clean dark-mode launcher (Polytoria and Settings) with an integrated native iOS web browser to log in, browse Worlds, customize your Avatar, and launch games.
