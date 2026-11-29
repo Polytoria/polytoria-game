@@ -60,6 +60,25 @@ jobs:
               "\t\t<string>UIInterfaceOrientationLandscapeRight</string>"
           )
 
+          # What Godot writes into dummy.cpp when no iOS plugins are exported. The engine
+          # library calls these two functions, so they must exist (empty is fine).
+          CPP_CODE = (
+              "\n// Godot Plugins\n"
+              "void godot_apple_embedded_plugins_initialize();\n"
+              "void godot_apple_embedded_plugins_deinitialize();\n"
+              "// Exported Plugins\n\n"
+              "// Use Plugins\n"
+              "void godot_apple_embedded_plugins_initialize() {\n"
+              "}\n\n"
+              "void godot_apple_embedded_plugins_deinitialize() {\n"
+              "}\n"
+          )
+
+          # MoltenVK provides the Vulkan symbols (vk*) the engine library needs. These
+          # four lines are copied from Godot's iOS exporter (platform/ios/export).
+          MOLTENVK_ID_FILE = "9039D3BD24C093AC0020482C"
+          MOLTENVK_ID_BUILD = "9039D3BE24C093AC0020482C"
+
           REPL = {
               # --- project / bundle -------------------------------------------------
               "$name": "polyiphone",
@@ -90,7 +109,7 @@ jobs:
               "$godot_archs": "arm64",
               "$valid_archs": "arm64",
               "$linker_flags": "",
-              "$cpp_code": "",
+              "$cpp_code": CPP_CODE,
               # --- Info.plist -------------------------------------------------------
               "$docs_in_place": "<false/>",
               "$docs_sharing": "<false/>",
@@ -111,7 +130,7 @@ jobs:
               "$priv_api_types": "<array/>",
               "$priv_tracking": "<key>NSPrivacyTracking</key>\n\t<false/>",
               "$priv_collection": "",
-              # --- optional pbxproj sections (nothing extra to link) ----------------
+              # --- pbxproj sections: MoltenVK is linked, the rest is empty -----------
               "$additional_pbx_files": "",
               "$additional_pbx_frameworks_build": "",
               "$additional_pbx_frameworks_refs": "",
@@ -121,10 +140,17 @@ jobs:
               "$modules_buildgrp": "",
               "$modules_buildphase": "",
               "$modules_fileref": "",
-              "$moltenvk_buildfile": "",
-              "$moltenvk_buildgrp": "",
-              "$moltenvk_buildphase": "",
-              "$moltenvk_fileref": "",
+              "$moltenvk_buildfile": (
+                  f"{MOLTENVK_ID_BUILD} /* MoltenVK.xcframework in Frameworks */ = "
+                  f"{{isa = PBXBuildFile; fileRef = {MOLTENVK_ID_FILE} /* MoltenVK.xcframework */; }};"
+              ),
+              "$moltenvk_buildgrp": f"{MOLTENVK_ID_FILE} /* MoltenVK.xcframework */,",
+              "$moltenvk_buildphase": f"{MOLTENVK_ID_BUILD} /* MoltenVK.xcframework in Frameworks */,",
+              "$moltenvk_fileref": (
+                  f"{MOLTENVK_ID_FILE} /* MoltenVK.xcframework */ = "
+                  f"{{isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; "
+                  f'name = MoltenVK; path = MoltenVK.xcframework; sourceTree = "<group>"; }};'
+              ),
               "$pbx_embeded_frameworks": "",
               "$pbx_launch_screen_build_phase": "",
               "$pbx_launch_screen_build_reference": "",
@@ -755,6 +781,14 @@ jobs:
           rm -rf "$IOS_DIR/godot_apple_embedded.xcframework"
           cp -R "$FOUND_XCFW" "$IOS_DIR/godot_apple_embedded.xcframework"
 
+          # The Vulkan symbols (vk*) come from MoltenVK; the project links it by name.
+          if [ ! -d "$IOS_DIR/MoltenVK.xcframework" ]; then
+            echo "::error::MoltenVK.xcframework is missing from the iOS template"
+            ls -la "$IOS_DIR" || true
+            exit 1
+          fi
+          grep -c "MoltenVK.xcframework" "$IOS_DIR/polyiphone.xcodeproj/project.pbxproj"
+
           xcodebuild -list -project "$IOS_DIR/polyiphone.xcodeproj"
 
       # WKWebView browser + polytoria:// hand-off used by PolyTouchControls.cs.
@@ -793,6 +827,12 @@ jobs:
 
           # Link the native bridge (and WebKit) only when it was built.
           LD_EXTRA='$(inherited)'
+          # Godot 4.7.2 is built against the iOS 26 SDK. These few symbols are weak
+          # references that do not exist in Xcode 16.4's SDK; allow them to stay
+          # unresolved (they are NULL on devices that do not have them).
+          for sym in _CADynamicRangeAutomatic _CADynamicRangeConstrainedHigh _CADynamicRangeHigh _CADynamicRangeStandard _MTLTensorDomain; do
+            LD_EXTRA="$LD_EXTRA -Wl,-U,$sym"
+          done
           if [ "$NATIVE_OK" = "true" ] && [ -f "$IOS_DIR/libpolyiphone_native.a" ]; then
             LD_EXTRA="$LD_EXTRA -framework WebKit -framework UIKit -Wl,-u,_poly_show_polydroid_web -Wl,-u,_poly_hide_polydroid_web -Wl,-u,_poly_pop_deeplink $IOS_DIR/libpolyiphone_native.a"
           fi
