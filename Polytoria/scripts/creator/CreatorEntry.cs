@@ -5,6 +5,7 @@
 using Godot;
 using Polytoria.Client.Settings.Appliers;
 using Polytoria.Creator.Managers;
+using Polytoria.Creator.Mcp;
 using Polytoria.Creator.Settings;
 using Polytoria.Creator.Utils;
 using Polytoria.Datamodel.Creator;
@@ -20,6 +21,9 @@ public partial class CreatorEntry : Node
 {
 	public const int CreatorPort = 24220;
 
+	private readonly CreatorMcpServer _projectMcpServer = new();
+	private readonly CreatorGameMcpServer _gameMcpServer = new();
+
 	public async override void _EnterTree()
 	{
 		Dictionary<string, string> cmdargs = Globals.ReadCmdArgs();
@@ -27,6 +31,8 @@ public partial class CreatorEntry : Node
 
 		CreatorService creatorService = new();
 		AddChild(creatorService);
+		_projectMcpServer.Start();
+		_gameMcpServer.Start();
 
 		CreatorSettingsService creatorSettingsService = new()
 		{
@@ -62,5 +68,12 @@ public partial class CreatorEntry : Node
 		{
 			await PolyCreatorAPI.LoginWithToken(launchToken);
 		}
+	}
+
+	public override void _ExitTree()
+	{
+		_projectMcpServer.Stop();
+		_gameMcpServer.Stop();
+		base._ExitTree();
 	}
 }
