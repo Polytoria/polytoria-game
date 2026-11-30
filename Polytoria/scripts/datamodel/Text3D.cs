@@ -335,7 +335,7 @@ public sealed partial class Text3D : Dynamic
 			if (!Node.IsInstanceValid(_subViewport)) return;
 			if (!UseRichText) return;
 			Vector2 offset = Vector2.Zero;
-			Vector2I size = new(_richLabel.GetContentWidth(), _richLabel.GetContentHeight());
+			Vector2I size = new Vector2I(_richLabel.GetContentWidth(), _richLabel.GetContentHeight()).Clamp(Vector2I.Zero, new(16384, 16384));
 			_subViewport.Size = size;
 			switch (_horizontalAlignment)
 			{
