@@ -651,9 +651,9 @@ public partial class NPC : Physical
 		// Kill player if fall off the map
 		if (Position.Y < Root.Environment.PartDestroyHeight)
 		{
-			if (this is Player)
+			if (this is Player player)
 			{
-				Kill();
+				if (Root.Network.IsServer || player.IsLocal) Kill();
 			}
 			else if ((Root.Network.IsServer || !ExistInNetwork) && IsNetworkReady)
 			{
@@ -740,7 +740,7 @@ public partial class NPC : Physical
 				CharacterVelocity = (dir * WalkSpeed).Slide(Vertical) + CharacterVelocity.Project(Vertical);
 				// Apply rotation by move direction
 				Vector3 a = new Quaternion(Up, Vertical) * Forward;
-				float angle = Mathf.Asin(a.Cross(dir).Dot(Vertical));
+				float angle = Mathf.Asin(Mathf.Clamp(a.Cross(dir).Dot(Vertical), -1, 1));
 				if (a.Dot(dir) < 0) angle = Mathf.Pi - angle;
 				if (angle > Mathf.Pi) angle -= Mathf.Tau;
 				Quaternion = new Quaternion(Vertical, angle * MathUtils.ExpDecay((float)delta, BodyRotateLerp)) * Quaternion;

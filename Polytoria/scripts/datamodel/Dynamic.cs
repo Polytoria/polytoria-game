@@ -437,6 +437,8 @@ public partial class Dynamic : Instance
 
 	internal bool IsNetGaining => netMotion != null && netMotion.IsGaining;
 
+	internal bool IsNetGainPending => netMotion != null && netMotion.IsGainPending;
+
 	internal float GetNetSpeed()
 	{
 		if (Root?.Network != null && NetTransformAuthority == Root.Network.LocalPeerID)
@@ -447,6 +449,24 @@ public partial class Dynamic : Instance
 	}
 
 	internal double LastNetSampleTime => netMotion?.LastSampleTime ?? double.MinValue;
+
+	[ScriptProperty]
+	public decimal NetRenderTime
+	{
+		get
+		{
+			if (Root?.Network == null) return 0;
+			if (NetTransformAuthority == Root.Network.LocalPeerID || netMotion == null || netMotion.Samples.Count == 0)
+			{
+				return Root.ServerTime;
+			}
+			if (Root.Network.IsServer)
+			{
+				return (decimal)netMotion.LastSampleTime;
+			}
+			return Root.ServerTime - (decimal)netMotion.RenderDelay;
+		}
+	}
 
 	internal Vector3 LimitNetVelocity(Vector3 position, double time, Vector3 velocity)
 	{
@@ -534,7 +554,12 @@ public partial class Dynamic : Instance
 
 	private void UpdateTransform(double delta)
 	{
-		if (IsNetGaining && (netMotion!.Samples.Count == 0 || netMotion.GainElapsed >= netMotion.GainTime + NetworkTransformSync.TickInterval))
+		if (IsNetGainPending)
+		{
+			if (netMotion!.CanGain) netMotion.StartGain();
+			else if (netMotion.Samples.Count == 0 || netMotion.GainWaitExpired) FinishNetGain();
+		}
+		else if (IsNetGaining && (netMotion!.Samples.Count == 0 || netMotion.GainElapsed >= netMotion.GainTime + NetworkTransformSync.TickInterval))
 		{
 			FinishNetGain();
 		}
@@ -571,7 +596,7 @@ public partial class Dynamic : Instance
 			SetLocalTransformRaw(_currentTransform);
 		}
 
-		if (IsNetGaining && netMotion.GainElapsed >= netMotion.GainTime)
+		if (IsNetGaining && !netMotion.IsGainPending && netMotion.GainElapsed >= netMotion.GainTime)
 		{
 			FinishNetGain();
 		}
@@ -878,12 +903,12 @@ public partial class Dynamic : Instance
 		{
 			return;
 		}
-		if (IsNetGaining && !(lerpTransform && time > 0))
+		if (IsNetGaining && !IsNetGainPending && !(lerpTransform && time > 0))
 		{
 			FinishNetGain();
 		}
 		if (time > 0 && !Root.Network.IsServer &&
-			(lerpTransform || (netMotion != null && netMotion.IsAhead(time) && NetTransformAuthority != Root.Network.LocalPeerID)))
+			(lerpTransform || IsNetGainPending || (netMotion != null && netMotion.IsAhead(time) && NetTransformAuthority != Root.Network.LocalPeerID)))
 		{
 			AddNetSample(transform, time, period, rest, velocity, !lerpTransform, spin);
 			if (isReliable)
@@ -950,30 +975,33 @@ public partial class Dynamic : Instance
 		if (Root == null) return;
 		if (Root.SessionType != World.SessionTypeEnum.Creator) return;
 
-		_boundArea3D = new()
-		{
-			Monitorable = true,
-			Monitoring = false,
-		};
-		SetCreatorBoundActive(true);
-		_creatorProxyToDyn[_boundArea3D] = this;
-
 		_boundShape = new();
 
-		_boundCollider = new()
+		if (this is not IGroup and not Camera and not Physical)
 		{
-			Shape = _boundShape
-		};
+			_boundArea3D = new()
+			{
+				Monitorable = true,
+				Monitoring = false,
+			};
+			SetCreatorBoundActive(true);
+			_creatorProxyToDyn[_boundArea3D] = this;
 
-		_boundArea3D.AddChild(_boundCollider);
-		Root.Environment.GDNode.AddChild(_boundArea3D, @internal: Node.InternalMode.Back);
+			_boundCollider = new()
+			{
+				Shape = _boundShape
+			};
+
+			_boundArea3D.AddChild(_boundCollider);
+			Root.Environment.GDNode.AddChild(_boundArea3D, @internal: Node.InternalMode.Back);
+		}
 
 		UpdateCreatorBounds();
 	}
 
 	internal void UpdateCreatorBounds()
 	{
-		if (_boundShape == null) return;
+		if (_boundArea3D == null) return;
 		if (Root == null) return;
 		if (Root.SessionType != World.SessionTypeEnum.Creator) return;
 
@@ -982,7 +1010,7 @@ public partial class Dynamic : Instance
 		CreatorBounds = bound;
 
 		_boundShape.Size = bound.Size;
-		_boundCollider.Position = bound.GetCenter();
+		_boundCollider?.Position = bound.GetCenter();
 	}
 
 	public static Dynamic? GetDynFromCreatorBounds(Node collider)
@@ -1100,6 +1128,14 @@ public partial class Dynamic : Instance
 				// If network is not ready, return
 				if (!IsNetworkReady) return;
 
+				if (ExistInNetwork && !Root.Network.IsServer && NetTransformAuthority == Root.Network.LocalPeerID) return;
+
+				if (netMotion != null && NetTransformAuthority != Root.Network.LocalPeerID &&
+					!netMotion.IsLastSampleBelow(Root.Environment.PartDestroyHeight))
+				{
+					return;
+				}
+
 				Delete();
 			}
 		}
@@ -1152,9 +1188,9 @@ public partial class Dynamic : Instance
 		GDNode3D.Visible = !to;
 
 #if CREATOR
-		if (_boundArea3D != null)
+		if (_boundShape != null)
 		{
-			_boundArea3D.Monitorable = !to;
+			_boundArea3D?.Monitorable = !to;
 			RefreshCreatorBound();
 		}
 #endif
