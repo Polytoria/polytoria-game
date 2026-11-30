@@ -1001,7 +1001,7 @@ public partial class Dynamic : Instance
 
 	internal void UpdateCreatorBounds()
 	{
-		if (_boundShape == null) return;
+		if (_boundArea3D == null) return;
 		if (Root == null) return;
 		if (Root.SessionType != World.SessionTypeEnum.Creator) return;
 

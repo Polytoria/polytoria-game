@@ -144,7 +144,8 @@ public partial class SelectionBox : Node
 
 		var toolMode = CreatorService.Interface.ToolMode;
 		Aabb globalBounds;
-		bool isDragging = RootGizmos != null && RootGizmos.HoveringGizmos && (toolMode == ToolModeEnum.Move || toolMode == ToolModeEnum.Select);
+		bool isDragging = RootGizmos != null && (RootGizmos.HoveringGizmos || RootGizmos.IsDraggingDynamic) &&
+			(toolMode == ToolModeEnum.Move || toolMode == ToolModeEnum.Select);
 
 		if (isDragging && _cachedGlobalBounds.HasValue)
 		{

@@ -825,7 +825,7 @@ public sealed partial class Gizmos : Node
 
 			Dynamic primary = DragSelected.Contains(_dragTarget!) ? _dragTarget! : DragSelected[0];
 
-			Aabb bounds = primary.CreatorBounds;
+			Aabb bounds = primary.CalculateBounds();
 			Vector3 center = bounds.GetCenter();
 
 			Vector3 surfacePoint = center;
