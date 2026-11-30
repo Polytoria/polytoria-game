@@ -509,6 +509,7 @@ public class LuaMetatable : LuaObject
 
 				state.PushValue(3);
 				state.XMove(targetState, 1);
+				targetState.SetSafeEnv(LuaState.LUA_GLOBALSINDEX, 0);
 				targetState.SetGlobal(key);
 			}
 			else if (!script.Compatibility)
