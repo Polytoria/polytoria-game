@@ -722,6 +722,37 @@ jobs:
             exit 1
           }
 
+      # Godot's C# on iOS runs as a NativeAOT library (Polytoria.dylib). Without
+      # it the app has no .NET runtime and closes the moment the first C# script
+      # loads, which is what a crash-on-open looks like.
+      - name: Build C# NativeAOT Library (Polytoria.dylib)
+        shell: bash
+        run: |
+          set -uo pipefail
+          CSPROJ=$(find Polytoria -name "*.csproj" | head -n 1 || true)
+          AOT_DIR="$IOS_DIR/aot"
+          rm -rf "$AOT_DIR"; mkdir -p "$AOT_DIR"
+
+          dotnet workload install ios > "$RUNNER_TEMP/workload.log" 2>&1 \
+            || echo "::warning::'dotnet workload install ios' failed (often fine): $(tail -n 3 "$RUNNER_TEMP/workload.log")"
+
+          dotnet publish "$CSPROJ" -c ExportRelease -r ios-arm64 --self-contained true \
+            -p:GodotTargetPlatform=ios -p:DefineConstants="ALLOW_SELFHOST" \
+            -o "$AOT_DIR" 2>&1 | tee "$RUNNER_TEMP/aot_publish.log"
+          PUBLISH_RC=${PIPESTATUS[0]}
+
+          echo "publish exit code: $PUBLISH_RC"
+          ls -la "$AOT_DIR" || true
+          if [ -f "$AOT_DIR/Polytoria.dylib" ]; then
+            echo "NativeAOT library built:"
+            lipo -info "$AOT_DIR/Polytoria.dylib" || true
+            nm -gU "$AOT_DIR/Polytoria.dylib" | grep -c godotsharp_game_main_init || true
+          else
+            echo "::warning::Polytoria.dylib was NOT produced (publish exit $PUBLISH_RC). The IPA will build but the app will crash on launch. Last log lines:"
+            tail -n 40 "$RUNNER_TEMP/aot_publish.log" || true
+          fi
+          exit 0
+
       - name: Prepare Xcode Project From Template
         shell: bash
         run: |
@@ -879,6 +910,15 @@ jobs:
           cp godot_apple_embedded.pck "$APP_PATH/"
           rm -rf "$APP_PATH/_CodeSignature"
 
+          # Embed the NativeAOT C# library where Godot looks for it.
+          if [ -f aot/Polytoria.dylib ]; then
+            mkdir -p "$APP_PATH/Frameworks"
+            cp aot/Polytoria.dylib "$APP_PATH/Frameworks/Polytoria.dylib"
+            echo "Embedded Polytoria.dylib in $APP_PATH/Frameworks"
+          else
+            echo "::warning::aot/Polytoria.dylib missing; packaging without it (the app will crash on launch)."
+          fi
+
           # Sanity checks: the executable exists and is arm64.
           EXE_NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_PATH/Info.plist")
           test -f "$APP_PATH/$EXE_NAME"
@@ -898,6 +938,37 @@ jobs:
           unzip -l polyiphone.ipa > /tmp/ipa_listing.txt
           head -n 15 /tmp/ipa_listing.txt
           ls -lh polyiphone.ipa
+
+      # Read-only facts about the built app, to diagnose launch crashes.
+      # Never fails the build.
+      - name: Inspect Built App (diagnostics)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e +o pipefail
+          cd "$IOS_DIR" || exit 0
+          APP=$(find build_out -maxdepth 1 -name "*.app" -type d 2>/dev/null | head -n 1)
+          if [ -z "$APP" ]; then echo "No .app found in build_out"; exit 0; fi
+          EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Info.plist")
+          BIN="$APP/$EXE"
+          echo "App: $APP  Executable: $EXE"
+          echo "::group::App folder"; ls -la "$APP"; echo "::endgroup::"
+          echo "::group::Info.plist"; plutil -p "$APP/Info.plist"; echo "::endgroup::"
+          echo "::group::Libraries the app loads at launch (otool -L)"; otool -L "$BIN"; echo "::endgroup::"
+          echo "::group::Minimum OS / SDK (LC_BUILD_VERSION)"; otool -l "$BIN" | grep -A5 LC_BUILD_VERSION; echo "::endgroup::"
+          echo "::group::iOS 26 symbols: weak or not? (nm -m)"; nm -m "$BIN" | grep -E "CADynamicRange|MTLTensorDomain"; echo "::endgroup::"
+          echo "::group::Native bridge + MoltenVK present?"
+          nm -gU "$BIN" | grep -E "poly_show_polydroid_web|poly_hide_polydroid_web|poly_pop_deeplink"
+          echo "vk symbols defined in binary: $(nm -gU "$BIN" | grep -c ' _vk')"
+          echo "::endgroup::"
+          echo "::group::Mono/.NET runtime symbols in binary"
+          echo "count: $(nm -gU "$BIN" | grep -i -c -E 'mono|coreclr|hostfxr|godotsharp')"
+          nm -gU "$BIN" | grep -i -E 'mono|coreclr|hostfxr|godotsharp' | head -n 15
+          echo "::endgroup::"
+          echo "::group::Game pack"; ls -l "$APP"/*.pck; head -c 4 "$APP"/*.pck | xxd; echo "::endgroup::"
+          echo "::group::Code signature state"; codesign -dv "$APP" 2>&1; echo "::endgroup::"
+          exit 0
 
       - name: Upload polyiphone.ipa
         if: success()
