@@ -3,6 +3,8 @@
 [ext_resource type="Script" uid="uid://qmc3lxnjxwj0" path="res://scripts/client/ui/menu/components/UIPlayerCard.cs" id="1_0b11k"]
 [ext_resource type="Texture2D" uid="uid://b723rf2mv3taw" path="res://assets/textures/ui-icons/flag.svg" id="2_0b11k"]
 [ext_resource type="Texture2D" uid="uid://cktwlpkglqh01" path="res://assets/textures/ui-icons/external-link.svg" id="3_k3bsc"]
+[ext_resource type="Texture2D" uid="uid://nsdb6l3lkw45" path="res://assets/textures/ui-icons/speaker.svg" id="4_spk"]
+[ext_resource type="Texture2D" uid="uid://cr211a0kkwd40" path="res://assets/textures/ui-icons/speaker-mute.svg" id="5_spkm"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_n5wx0"]
 content_margin_left = 8.0
@@ -23,6 +25,8 @@ script = ExtResource("1_0b11k")
 _reportButton = NodePath("Layout/Layout/Report")
 _profileButton = NodePath("Layout/Layout/Profile")
 _muteButton = NodePath("Layout/Layout/Mute")
+_unmutedIcon = ExtResource("4_spk")
+_mutedIcon = ExtResource("5_spkm")
 
 [node name="Layout" type="HBoxContainer" parent="." unique_id=381112069]
 layout_mode = 2
@@ -35,26 +39,26 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="Label" type="Label" parent="Layout" unique_id=239915341]
-custom_minimum_size = Vector2(180, 0)
+custom_minimum_size = Vector2(40, 0)
 layout_mode = 2
+size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 24
 text = "Username"
 text_overrun_behavior = 3
-
-[node name="Control" type="Control" parent="Layout" unique_id=1740739801]
-layout_mode = 2
-size_flags_horizontal = 3
 
 [node name="Layout" type="HBoxContainer" parent="Layout" unique_id=1959789945]
 layout_mode = 2
 theme_override_constants/separation = 8
 
 [node name="Mute" type="Button" parent="Layout/Layout" unique_id=913620847]
-custom_minimum_size = Vector2(90, 0)
+custom_minimum_size = Vector2(54, 0)
 layout_mode = 2
+tooltip_text = "Mute"
 mouse_default_cursor_shape = 2
-text = "Mute"
+toggle_mode = true
+icon = ExtResource("4_spk")
 flat = true
+expand_icon = true
 
 [node name="Report" type="Button" parent="Layout/Layout" unique_id=317915178]
 self_modulate = Color(0.8666667, 0.33333334, 0.33333334, 1)
