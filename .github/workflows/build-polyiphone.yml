@@ -244,6 +244,7 @@ jobs:
           found under ROOT avoids guessing which catalog the Xcode project compiles.
           """
           import json
+          import os
           import struct
           import sys
           import zlib
@@ -283,7 +284,14 @@ jobs:
                       print(f"  {p}")
                   return 1
 
-              png = make_png(SIZE, SIZE, COLOR)
+              # Use the Polytoria logo icon when it is in the repo, else a flat color.
+              icon_file = os.environ.get("POLY_ICON", "")
+              if icon_file and Path(icon_file).is_file():
+                  png = Path(icon_file).read_bytes()
+                  print(f"Using app icon {icon_file}")
+              else:
+                  png = make_png(SIZE, SIZE, COLOR)
+                  print("::warning::App icon file not found; using a flat blue icon")
               contents = {
                   "images": [
                       {
@@ -881,7 +889,7 @@ jobs:
 
           # actool needs an app icon set named AppIcon; write one into every
           # asset catalog of the project.
-          python3 "$RUNNER_TEMP/polyiphone/make_app_icon.py" "$PWD"
+          POLY_ICON="$GITHUB_WORKSPACE/.github/assets/app_icon_1024.png" python3 "$RUNNER_TEMP/polyiphone/make_app_icon.py" "$PWD"
 
           rm -rf build_out Payload polyiphone.ipa
           mkdir -p "$GITHUB_WORKSPACE/build"
