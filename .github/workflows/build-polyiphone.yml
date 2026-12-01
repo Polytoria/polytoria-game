@@ -715,6 +715,16 @@ jobs:
           # that need the full iOS exporter are dropped before importing.
           sed -i '' -e '/PolytoriaExportPlugin/d' -e '/DeeplinkPlugin/d' Polytoria/project.godot
 
+          # The app only starts its .NET runtime when the game pack carries the
+          # "dotnet" feature. Godot adds it only when a Polytoria.sln exists, and
+          # this repo has none, so the app crashed on its first C# script.
+          # Setting it on the export preset puts it in the pack for certain.
+          sed -i '' 's/^custom_features=.*/custom_features="dotnet"/' Polytoria/export_presets.cfg
+          grep -q '^custom_features="dotnet"' Polytoria/export_presets.cfg || {
+            echo "::error::Could not set the dotnet feature on the iOS export preset"
+            exit 1
+          }
+
           "$GODOT_BIN" --headless --path Polytoria --import
           "$GODOT_BIN" --headless --verbose --path Polytoria --export-pack "iOS" "$IOS_DIR/godot_apple_embedded.pck"
           test -f "$IOS_DIR/godot_apple_embedded.pck" || {
