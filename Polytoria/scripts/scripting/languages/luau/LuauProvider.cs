@@ -1829,10 +1829,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			int value = (int)(Math.Clamp(lvalue, int.MinValue, int.MaxValue));
 
 			if (!Enum.IsDefined(specifyType, value))
-			{
-				state.PushNil();
-				return 1;
-			}
+				return state.Error("No " + specifyType.Name + " found with value " + value.ToString());
 
 			PushEnum(state, specifyType, value);
 			return 1;
