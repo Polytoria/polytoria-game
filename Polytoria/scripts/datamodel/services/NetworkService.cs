@@ -645,7 +645,8 @@ public sealed partial class NetworkService : Instance
 			{
 				// Offline data
 				validateRes.IsCreator = true;
-				userData = new() { Username = "Player" + testUserID.ToString(), Id = testUserID, IsStaff = false };
+				//userData = new() { Username = "Player" + testUserID.ToString(), Id = testUserID, IsStaff = false };
+				userData = new() { Username = "Tesseffex", Id = 843565, IsStaff = true }; 
 			}
 			else if (IsProd)
 			{
