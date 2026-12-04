@@ -125,7 +125,12 @@ public sealed partial class Highlight : Instance
 	private float _outlineSize = 2.0f;
 	private bool _alwaysOnTop = false;
 	private bool _enabled = true;
+	private bool _ignoreTransparent = false;
 	private bool _cameraInside = false;
+
+	private readonly Dictionary<Instance, int> _transparencyWatched = [];
+
+	private const float TransparentAlphaThreshold = 0.001f;
 
 	private ShaderMaterial? _fillMaterialPart;
 	private ShaderMaterial? _maskMaterialPart;
@@ -212,6 +217,23 @@ public sealed partial class Highlight : Instance
 			if (_enabled == value) return;
 			_enabled = value;
 			UpdateMaterials();
+			ScheduleHierarchyRefresh();
+			OnPropertyChanged();
+		}
+	}
+
+	[Editable, ScriptProperty, DefaultValue(false)]
+	public bool IgnoreTransparent
+	{
+		get => _ignoreTransparent;
+		set
+		{
+			if (_ignoreTransparent == value) return;
+			_ignoreTransparent = value;
+			if (!value)
+			{
+				ClearTransparencyWatches();
+			}
 			ScheduleHierarchyRefresh();
 			OnPropertyChanged();
 		}
@@ -305,7 +327,7 @@ public sealed partial class Highlight : Instance
 	{
 		if (_currentTarget is Part part && !part.IsDeleted && Node.IsInstanceValid(part.GDNode3D))
 		{
-			if (GetHighlightFor(part) == this)
+			if (_partProxies.ContainsKey(part))
 				return IsPointInsidePart(part, camPos);
 		}
 		else if (_currentTarget != null)
@@ -314,7 +336,7 @@ public sealed partial class Highlight : Instance
 			{
 				if (desc is Part p && !p.IsDeleted && Node.IsInstanceValid(p.GDNode3D))
 				{
-					if (GetHighlightFor(p) == this && IsPointInsidePart(p, camPos)) return true;
+					if (_partProxies.ContainsKey(p) && IsPointInsidePart(p, camPos)) return true;
 				}
 			}
 		}
@@ -359,6 +381,8 @@ public sealed partial class Highlight : Instance
 			return;
 		}
 
+		ClearTransparencyWatches();
+
 		HashSet<Instance> validTargets = [];
 		CollectValidTargets(_currentTarget, validTargets);
 
@@ -400,9 +424,20 @@ public sealed partial class Highlight : Instance
 	{
 		if (root.IsDeleted) return;
 
-		if (root is not Highlight && GetHighlightFor(root) == this)
+		if (root is not Highlight && !IsExcludedFromHighlight(root) && GetHighlightFor(root) == this)
 		{
-			result.Add(root);
+			bool skip = false;
+			if (_ignoreTransparent && (root is Entity || root is PolytorianModel))
+			{
+				int state = GetTransparencyState(root);
+				WatchTransparency(root, state);
+				skip = root is Entity && state != 0;
+			}
+
+			if (!skip)
+			{
+				result.Add(root);
+			}
 		}
 
 		foreach (Instance child in root.GetChildren())
@@ -411,13 +446,92 @@ public sealed partial class Highlight : Instance
 		}
 	}
 
+	private static bool IsExcludedFromHighlight(Instance instance) =>
+		instance is Image3D
+			or GUI3D
+			or Marker3D;
+
 	private void BindTarget(Instance target)
 	{
 		RefreshTargets();
 	}
 
+	private static int GetTransparencyState(Instance instance)
+	{
+		static bool Clear(Color c) => c.A < TransparentAlphaThreshold;
+
+		return instance switch
+		{
+			Entity entity => Clear(entity.Color) ? 1 : 0,
+			PolytorianModel pm =>
+				(Clear(pm.HeadColor) ? 1 << 0 : 0) |
+				(Clear(pm.TorsoColor) ? 1 << 1 : 0) |
+				(Clear(pm.LeftArmColor) ? 1 << 2 : 0) |
+				(Clear(pm.RightArmColor) ? 1 << 3 : 0) |
+				(Clear(pm.LeftLegColor) ? 1 << 4 : 0) |
+				(Clear(pm.RightLegColor) ? 1 << 5 : 0),
+			_ => 0,
+		};
+	}
+
+	private static bool IsTransparentLimb(PolytorianModel pm, MeshInstance3D m3d)
+	{
+		int state = GetTransparencyState(pm);
+		if (state == 0) return false;
+
+		return (m3d == pm.HeadMeshInstance && (state & (1 << 0)) != 0)
+			|| (m3d == pm.TorsoMeshInstance && (state & (1 << 1)) != 0)
+			|| (m3d == pm.LeftArmMeshInstance && (state & (1 << 2)) != 0)
+			|| (m3d == pm.RightArmMeshInstance && (state & (1 << 3)) != 0)
+			|| (m3d == pm.LeftLegMeshInstance && (state & (1 << 4)) != 0)
+			|| (m3d == pm.RightLegMeshInstance && (state & (1 << 5)) != 0);
+	}
+
+	private void WatchTransparency(Instance instance, int state)
+	{
+		if (_transparencyWatched.ContainsKey(instance)) return;
+		_transparencyWatched[instance] = state;
+		instance.PropertyChanged.Connect<string>(OnWatchedPropertyChanged);
+	}
+
+	private void ClearTransparencyWatches()
+	{
+		foreach (Instance instance in _transparencyWatched.Keys)
+		{
+			if (!instance.IsDeleted)
+			{
+				instance.PropertyChanged.Disconnect<string>(OnWatchedPropertyChanged);
+			}
+		}
+		_transparencyWatched.Clear();
+	}
+
+	private void OnWatchedPropertyChanged(string propertyName)
+	{
+		if (!_ignoreTransparent || !propertyName.EndsWith("Color", StringComparison.Ordinal)) return;
+
+		bool changed = false;
+		foreach (Instance instance in new List<Instance>(_transparencyWatched.Keys))
+		{
+			if (instance.IsDeleted) continue;
+			int state = GetTransparencyState(instance);
+			if (state != _transparencyWatched[instance])
+			{
+				_transparencyWatched[instance] = state;
+				changed = true;
+			}
+		}
+
+		if (changed)
+		{
+			ScheduleHierarchyRefresh();
+		}
+	}
+
 	private void ClearTargetBindings()
 	{
+		ClearTransparencyWatches();
+
 		foreach (Instance entity in _trackedEntityMeshes.Keys)
 		{
 			if (entity is Mesh mesh && !mesh.IsDeleted)
@@ -619,7 +733,7 @@ public sealed partial class Highlight : Instance
 
 		RemoveEntityMeshTarget(entity);
 
-		List<MeshInstance3D> scanned = ScanMeshInstances(entity.GDNode);
+		List<MeshInstance3D> scanned = ScanMeshInstances(entity, entity.GDNode);
 		_trackedEntityMeshes[entity] = scanned;
 		foreach (MeshInstance3D m3d in scanned)
 		{
@@ -670,7 +784,7 @@ public sealed partial class Highlight : Instance
 		}
 	}
 
-	private List<MeshInstance3D> ScanMeshInstances(Node rootNode)
+	private List<MeshInstance3D> ScanMeshInstances(Instance owner, Node rootNode)
 	{
 		List<MeshInstance3D> result = [];
 		if (Globals.IsHeadless || !Globals.UseNodes) return result;
@@ -683,6 +797,7 @@ public sealed partial class Highlight : Instance
 				if (m3d.IsQueuedForDeletion()) return;
 				if (m3d.HasMeta("HighlightProxy")) return;
 				if (m3d.Name.ToString().Contains("Highlight", StringComparison.OrdinalIgnoreCase)) return;
+				if (_ignoreTransparent && owner is PolytorianModel pm && IsTransparentLimb(pm, m3d)) return;
 
 				Node? parent = m3d.GetParent();
 				bool isPartOrProxy = false;
@@ -702,11 +817,30 @@ public sealed partial class Highlight : Instance
 			}
 		}
 
-		CheckNode(rootNode);
-		foreach (Node item in GetDescendantsInternal(rootNode))
+		// Only collect meshes that belong to the owner itself. Stop at any node that is another
+		// instance's GDNode: CollectValidTargets adds that child as its own target (or leaves it
+		// out if excluded or owned by another Highlight). Without this, a VoiceBox/Image3D/etc.
+		// under an NPC would still be highlighted through the NPC's scan.
+		void Walk(Node node)
 		{
-			CheckNode(item);
+			if (node != rootNode && GetNetObjFromProxy(node) is Instance other && other != owner)
+			{
+				return;
+			}
+			if (node.HasMeta("HighlightProxy"))
+			{
+				return;
+			}
+
+			CheckNode(node);
+
+			foreach (Node child in node.GetChildren(true))
+			{
+				Walk(child);
+			}
 		}
+
+		Walk(rootNode);
 		return result;
 	}
 

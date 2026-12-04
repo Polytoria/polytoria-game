@@ -105,7 +105,7 @@ internal partial class NativeBindings
 
 	[LibraryImport(LuaLibraryName)]
 	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-	internal static partial void lua_rawseti(IntPtr luaState, int index, long i);
+	internal static partial void lua_rawseti(IntPtr luaState, int index, int i);
 
 	[SuppressGCTransition]
 	[LibraryImport(LuaLibraryName)]
@@ -280,9 +280,13 @@ internal partial class NativeBindings
 	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
 	internal static partial void lua_unref(IntPtr luaState, int reference);
 
-	[LibraryImport(LuaLibraryName, StringMarshalling = StringMarshalling.Utf8)]
+	[LibraryImport(LuaLibraryName)]
 	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-	internal static partial int luaL_errorL(IntPtr luaState, string message);
+	internal static partial void luaL_where(IntPtr luaState, int level);
+
+	[LibraryImport(LuaLibraryName)]
+	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+	internal static partial void lua_concat(IntPtr luaState, int n);
 
 	[LibraryImport(LuaLibraryName)]
 	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

@@ -801,12 +801,15 @@ public sealed partial class Gizmos : Node
 					foreach (Rid rid in p2.GetRids())
 						excludeArray.Add(rid);
 				}
-				if (n is Dynamic d)
+				if (n is Dynamic d && d.HasBound)
 				{
 					excludeArray.Add(d.GetBoundRid());
 				}
 			}
-			excludeArray.Add(item.GetBoundRid());
+			if (item.HasBound)
+			{
+				excludeArray.Add(item.GetBoundRid());
+			}
 			item.UpdateCreatorBounds();
 		}
 
@@ -822,7 +825,7 @@ public sealed partial class Gizmos : Node
 
 			Dynamic primary = DragSelected.Contains(_dragTarget!) ? _dragTarget! : DragSelected[0];
 
-			Aabb bounds = primary.CreatorBounds;
+			Aabb bounds = primary.CalculateBounds();
 			Vector3 center = bounds.GetCenter();
 
 			Vector3 surfacePoint = center;

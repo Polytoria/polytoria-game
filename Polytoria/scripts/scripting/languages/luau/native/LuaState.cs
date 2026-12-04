@@ -161,7 +161,7 @@ public partial class LuaState : IDisposable
 			((LuaCallbacks*)NativeBindings.lua_callbacks(L))->interrupt = IntPtr.Zero;
 
 		if (timedOut)
-			NativeBindings.luaL_errorL(L, "script timed out after " + ScriptTimeoutSec + " seconds");
+			RaiseError(L, "script timed out after " + ScriptTimeoutSec + " seconds");
 	}
 
 	public static unsafe byte[] Compile(string sourceCode, IntPtr mutableGlobals = 0)
@@ -271,7 +271,7 @@ public partial class LuaState : IDisposable
 		NativeBindings.lua_rawgeti(_state, index, n);
 	}
 
-	public void RawSetInteger(int index, long i)
+	public void RawSetInteger(int index, int i)
 	{
 		NativeBindings.lua_rawseti(_state, index, i);
 	}
@@ -591,9 +591,9 @@ public partial class LuaState : IDisposable
 		SetGlobal(name);
 	}
 
-	public void NewTable()
+	public void NewTable(int narr = 0, int nrec = 0)
 	{
-		NativeBindings.lua_createtable(_state, 0, 0);
+		NativeBindings.lua_createtable(_state, narr, nrec);
 	}
 
 	public void SetField(int index, string key)
@@ -807,7 +807,21 @@ public partial class LuaState : IDisposable
 	public int Error(string value, params object[] v)
 	{
 		string message = v.Length > 0 ? string.Format(value, v) : value;
-		return NativeBindings.luaL_errorL(_state, message);
+		return RaiseError(_state, message);
+	}
+
+	public int Error()
+	{
+		return NativeBindings.lua_error(_state);
+	}
+
+	private static int RaiseError(IntPtr L, string message)
+	{
+		byte[] bytes = Encoding.UTF8.GetBytes(message);
+		NativeBindings.luaL_where(L, 1);
+		NativeBindings.lua_pushlstring(L, bytes, (UIntPtr)bytes.Length);
+		NativeBindings.lua_concat(L, 2);
+		return NativeBindings.lua_error(L);
 	}
 
 	public void PushLightUserdataTagged(IntPtr p, int tag = 0)
