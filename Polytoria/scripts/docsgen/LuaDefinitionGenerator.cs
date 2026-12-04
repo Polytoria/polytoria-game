@@ -61,8 +61,11 @@ public class LuaDefinitionGenerator
 
 		foreach (ScriptEnum e in refer.Enums)
 		{
-			builder.AppendLine($"declare class {e.Name} end");
+			builder.AppendLine($"declare class {e.Name}");
+			builder.AppendLine($"\tValue:number");
+			builder.AppendLine($"end");
 			builder.AppendLine($"declare class {e.InternalName} extends Enum");
+			builder.AppendLine($"\tFromValue:(value:number)->{e.Name}?");
 			foreach (string item in e.Options)
 			{
 				builder.AppendLine($"\t{item}:{e.Name}");
