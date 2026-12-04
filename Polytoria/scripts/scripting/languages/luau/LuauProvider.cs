@@ -462,11 +462,9 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		{
 			if (_ptrToCallback.TryGetValue(funcPtr, out PTCallbackData func))
 			{
+				func.Released = true;
 				if (func.State.IsAlive)
-				{
 					func.State.Unref(func.RefID);
-					func.State.Unref(func.HandlerRefID);
-				}
 				func.Callback.Dispose();
 				_callbackToPtr.Remove(func.Callback);
 			}
@@ -632,8 +630,11 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		if (script.LuauRentedThreads.Remove(co.State) && script.ShouldContinue && script.LuauIdleThreads.Count < 16 && co.Status() == LuaStatus.OK)
 		{
 			co.SetTop(0);
-			script.LuauIdleThreads.Push((co, coRef));
-			return;
+			if (co.IsThreadReset())
+			{
+				script.LuauIdleThreads.Push((co, coRef));
+				return;
+			}
 		}
 
 		ReleaseThreadReference(script, coRef);
@@ -723,6 +724,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 						Task<int> tsk = threadData.Value.Task;
 						sameRun = tsk.IsCompleted;
 						narg = await tsk;
+						from = null;
 						continue;
 					}
 					else
@@ -1287,7 +1289,11 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		}
 		else
 		{
-			return lua.Error(thread.ToString(-1)!);
+			if (thread.IsString(-1))
+				return lua.Error(thread.ToString(-1)!);
+
+			thread.XMove(lua, 1);
+			return lua.Error();
 		}
 	}
 
@@ -1602,7 +1608,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 					}
 				}
 
-				await ResumeThread(co, state, args.Length, true, threadIsRooted: true);
+				await ResumeThread(co, null, args.Length, true, threadIsRooted: true);
 
 				try
 				{
@@ -1648,26 +1654,36 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 			LuaState mainState = script.LuauState ?? throw new Exception("INTERNAL BUG: No main thread");
 
-			LuaState handler = NewThread(mainState);
-			int handlerRef = mainState.Ref();
+			PTCallbackData data = new()
+			{
+				RefID = funcRef,
+				FuncPtr = funcPtr,
+				State = mainState
+			};
 
 			PTCallback del = new(async (args) =>
 			{
-				if (!mainState.IsAlive) return;
+				if (data.Released || !mainState.IsAlive) return;
 
-				(LuaState co, int coRef) = RentThread(script, handler);
+				LuaState co;
+				int coRef;
 
-				handler.GetRef(funcRef);
-				handler.XMove(co, 1);
-
-				foreach (object? arg in args)
+				lock (mainState)
 				{
-					PushValueToLua(co, arg);
+					(co, coRef) = RentThread(script, mainState);
+
+					mainState.GetRef(funcRef);
+					mainState.XMove(co, 1);
+
+					foreach (object? arg in args)
+					{
+						PushValueToLua(co, arg);
+					}
 				}
 
 				try
 				{
-					await ResumeThread(co, handler, args.Length, threadIsRooted: true);
+					await ResumeThread(co, null, args.Length, threadIsRooted: true);
 				}
 				finally
 				{
@@ -1680,14 +1696,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			}
 		;
 
-			PTCallbackData data = new()
-			{
-				RefID = funcRef,
-				HandlerRefID = handlerRef,
-				FuncPtr = funcPtr,
-				Callback = del,
-				State = mainState
-			};
+			data.Callback = del;
 
 			_ptrToCallback[funcPtr] = data;
 			_callbackToPtr[del] = funcPtr;
@@ -2139,9 +2148,8 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 	{
 		if (_callbackToPtr.TryGetValue(action, out IntPtr funcPtr) && _ptrToCallback.TryGetValue(funcPtr, out PTCallbackData callbackData))
 		{
-			LuaState lua = callbackData.State;
-			lua.Unref(callbackData.RefID);
-			lua.Unref(callbackData.HandlerRefID);
+			callbackData.Released = true;
+			callbackData.State.Unref(callbackData.RefID);
 			_ptrToCallback.Remove(callbackData.FuncPtr);
 			_callbackToPtr.Remove(action);
 			callbackData.Callback.FromScript?.LuauFunctionPointers.Remove(callbackData.FuncPtr);
@@ -2258,13 +2266,13 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		}
 	}
 
-	private struct PTCallbackData
+	private sealed class PTCallbackData
 	{
 		public int RefID { get; set; }
-		public int HandlerRefID { get; set; }
 		public IntPtr FuncPtr { get; set; }
-		public PTCallback Callback { get; set; }
-		public LuaState State { get; set; }
+		public PTCallback Callback { get; set; } = null!;
+		public LuaState State { get; set; } = null!;
+		public bool Released { get; set; }
 	}
 
 	private struct ThreadData
