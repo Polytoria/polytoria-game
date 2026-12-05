@@ -99,6 +99,20 @@ public class PTVector3 : IScriptGDObject
 		};
 	}
 
+	[ScriptMethod(ConvertParamsToGD = false)]
+	public static PTVector3 RandomUnit()
+	{
+		float angle = GD.Randf() * Mathf.Tau;
+		float y = GD.Randf() * 2f - 1f;
+		float rad = MathF.Sqrt(1f - y * y);
+		return FromGDClass(new()
+		{
+			X = Mathf.Sin(angle) * rad,
+			Y = y,
+			Z = Mathf.Cos(angle) * rad,
+		});
+	}
+
 	[ScriptMetamethod(ScriptObjectMetamethod.Add)]
 	public static PTVector3 Add(PTVector3 a, PTVector3 b)
 	{

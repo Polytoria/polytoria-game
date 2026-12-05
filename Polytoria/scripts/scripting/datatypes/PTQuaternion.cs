@@ -200,6 +200,24 @@ public class PTQuaternion : IScriptGDObject
 		return FromGDClass(basis.GetRotationQuaternion());
 	}
 
+	[ScriptMethod(ConvertParamsToGD = false)]
+	public static PTQuaternion RandomUnit()
+	{
+		float u1 = GD.Randf();
+		float u2 = GD.Randf() * Mathf.Tau;
+		float u3 = GD.Randf() * Mathf.Tau;
+		float m1 = Mathf.Sqrt(1 - u1);
+		float m2 = Mathf.Sqrt(u1);
+
+		Quaternion q = new(
+			m1 * Mathf.Sin(u2),
+			m1 * Mathf.Cos(u2),
+			m2 * Mathf.Sin(u3),
+			m2 * Mathf.Cos(u3)
+		);
+		return FromGDClass(q);
+	}
+
 	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
 	public static PTQuaternion Normalize(PTQuaternion quaternion)
 	{
