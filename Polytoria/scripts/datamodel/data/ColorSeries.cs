@@ -181,6 +181,9 @@ public readonly struct ColorSeries : IScriptObject, IData
 		return points[^1].Color;
 	}
 
+	[ScriptMetamethod(ScriptObjectMetamethod.Index)]
+	public static Color Index(ColorSeries s, float t) => s.Lerp(t);
+
 	private readonly void SortPoints()
 	{
 		points.Sort((a, b) => a.Offset.CompareTo(b.Offset));
