@@ -100,6 +100,13 @@ public class PTQuaternion : IScriptGDObject
 		return Mathf.RadToDeg(a.quat.AngleTo(b.quat));
 	}
 
+	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
+	public static float Angle(PTQuaternion q)
+	{
+		// Angle still Works with Deg
+		return Mathf.RadToDeg(q.quat.GetAngle()));
+	}
+
 	[ScriptMethod]
 	public static PTQuaternion AngleAxis(float angle, Vector3 axis)
 	{
