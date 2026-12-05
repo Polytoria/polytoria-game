@@ -104,7 +104,7 @@ public class PTQuaternion : IScriptGDObject
 	public static float Angle(PTQuaternion q)
 	{
 		// Angle still Works with Deg
-		return Mathf.RadToDeg(q.quat.GetAngle()));
+		return Mathf.RadToDeg(q.quat.GetAngle());
 	}
 
 	[ScriptMethod]
