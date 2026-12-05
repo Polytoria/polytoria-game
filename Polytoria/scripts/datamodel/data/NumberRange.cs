@@ -61,16 +61,13 @@ public struct NumberRange : IScriptObject, IData
 	[ScriptProperty] public static NumberRange Invalid { get; private set; } = new(Single.NaN, Single.NaN);
 
 	[ScriptMethod]
-	public readonly float Lerp(float t)
-	{
-		return Mathf.Lerp(Min, Max, t);
-	}
+	public readonly float Lerp(float t) => Mathf.Lerp(Min, Max, t);
 
 	[ScriptMethod]
-	public readonly float Random()
-	{
-		return Mathf.Lerp(Min, Max, GD.Randf());
-	}
+	public readonly float Random() => Mathf.Lerp(Min, Max, GD.Randf());
+
+	[ScriptMethod]
+	public readonly bool Contains(float s) => s >= Min && s <= Max;
 
 	public override readonly int GetHashCode()
 	{
@@ -135,9 +132,6 @@ public struct NumberRange : IScriptObject, IData
 	public static NumberRange DivScalarRange(NumberRange range, float s)
 		=> s < 0 ? new(range.Max / s, range.Min / s) : new(range.Min / s, range.Max / s);
 
-
-	[ScriptMetamethod(ScriptObjectMetamethod.Index)]
-	public bool Index(float s) => s >= Min && s <= Max;
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Eq)]
 	public static bool Eq(NumberRange a, NumberRange b) => a.Min == b.Min && a.Max == b.Max;

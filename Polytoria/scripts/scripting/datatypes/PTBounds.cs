@@ -90,9 +90,6 @@ public class PTBounds : IScriptGDObject
 			FromGDClass(new(b.Start / s, b.Size / s));
 
 
-	[ScriptMetamethod(ScriptObjectMetamethod.Index)]
-	public bool Index(PTVector3 l) => aabb.HasPoint(l.vector);
-
 	[ScriptMetamethod(ScriptObjectMetamethod.Eq)]
 	public static bool Eq(PTBounds a, PTBounds b) => a.aabb == b.aabb;
 

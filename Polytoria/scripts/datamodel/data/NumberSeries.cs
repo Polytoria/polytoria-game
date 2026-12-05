@@ -193,9 +193,6 @@ public readonly struct NumberSeries : IScriptObject, IData
 		return points[^1].Value;
 	}
 
-	[ScriptMetamethod(ScriptObjectMetamethod.Index)]
-	public float Index(float t) => Lerp(t);
-
 	private readonly void SortPoints()
 	{
 		points.Sort((a, b) => a.Offset.CompareTo(b.Offset));
