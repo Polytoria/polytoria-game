@@ -73,7 +73,7 @@ public class PTVector2 : IScriptGDObject
 	[ScriptMethod(ConvertParamsToGD = false)]
 	public static PTVector2 RandomUnit()
 	{
-		float angle = GD.Randf() * Mathf.Tau;
+		float angle = GD.Randf() * Single.Tau;
 		return FromGDClass(new()
 		{
 			X = Mathf.Sin(angle),

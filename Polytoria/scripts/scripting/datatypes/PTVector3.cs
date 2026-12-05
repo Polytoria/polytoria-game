@@ -102,7 +102,7 @@ public class PTVector3 : IScriptGDObject
 	[ScriptMethod(ConvertParamsToGD = false)]
 	public static PTVector3 RandomUnit()
 	{
-		float angle = GD.Randf() * Mathf.Tau;
+		float angle = GD.Randf() * Single.Tau;
 		float y = GD.Randf() * 2f - 1f;
 		float rad = MathF.Sqrt(1f - y * y);
 		return FromGDClass(new()
