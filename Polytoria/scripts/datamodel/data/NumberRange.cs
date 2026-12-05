@@ -137,7 +137,7 @@ public struct NumberRange : IScriptObject, IData
 
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Index)]
-	public static bool Index(NumberRange range, float s) => s >= range.Min && s <= range.Max;
+	public bool Index(float s) => s >= Min && s <= Max;
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Eq)]
 	public static bool Eq(NumberRange a, NumberRange b) => a.Min == b.Min && a.Max == b.Max;

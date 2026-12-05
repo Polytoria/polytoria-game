@@ -182,7 +182,7 @@ public readonly struct ColorSeries : IScriptObject, IData
 	}
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Index)]
-	public static Color Index(ColorSeries s, float t) => s.Lerp(t);
+	public Color Index(float t) => Lerp(t);
 
 	private readonly void SortPoints()
 	{

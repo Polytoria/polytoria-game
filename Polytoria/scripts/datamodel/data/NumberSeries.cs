@@ -194,7 +194,7 @@ public readonly struct NumberSeries : IScriptObject, IData
 	}
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Index)]
-	public static float Index(NumberSeries s, float t) => s.Lerp(t);
+	public float Index(float t) => Lerp(t);
 
 	private readonly void SortPoints()
 	{
