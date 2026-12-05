@@ -103,7 +103,7 @@ public struct NumberRange : IScriptObject, IData
 		=> new(range.Min + (float)s, range.Max + (float)s);
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Add)]
-	public static NumberRange AddRangeRange(NumberRange a, NumberRange b) => Merge(a,b);
+	public static NumberRange AddRangeRange(NumberRange a, NumberRange b) => Merge(a, b);
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Sub)]
 	public static NumberRange SubRangeScalar(NumberRange range, double s)
