@@ -17,12 +17,12 @@ public sealed partial class BroadcastEvent : Instance
 	private bool _networkReliable;
 
 	/// <summary>
-	/// Fires when the a message is received from the server.
+	/// Fires when a message is broadcasted by the server.
 	/// </summary>
 	[ScriptProperty] public PTSignal<NetMessage> Invoked { get; private set; } = new();
 
 	/// <summary>
-	/// Determine whether this network event should send messages to the clients reliably. It's recommended to enable this option when sending a large number of messages.
+	/// Determines whether this network event should send messages to the clients reliably. It's recommended to enable this option when sending a large number of messages.
 	/// </summary>
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool NetworkReliable
