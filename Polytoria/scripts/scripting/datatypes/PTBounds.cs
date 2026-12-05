@@ -72,22 +72,22 @@ public class PTBounds : IScriptGDObject
 		=> FromGDClass(a.aabb.Intersection(b.aabb));
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
-	public static PTBounds MulBoundsScalar(PTBounds b, float s)
+	public static PTBounds MulBoundsScalar(PTBounds b, double s)
 		=> s < 0 ?
-			FromGDClass(new((b.Start - b.Size) * -s, b.Size * -s)) :
-			FromGDClass(new(b.Start * s, b.Size * s));
+			FromGDClass(new((b.Start - b.Size) * -(float)s, b.Size * -(float)s)) :
+			FromGDClass(new(b.Start * (float)s, b.Size * (float)s));
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
-	public static PTBounds MulScalarBounds(float s, PTBounds b)
+	public static PTBounds MulScalarBounds(double s, PTBounds b)
 		=> s < 0 ?
-			FromGDClass(new((-b.Start - b.Size) * -s, b.Size * -s)) :
-			FromGDClass(new(b.Start * s, b.Size * s));
+			FromGDClass(new((-b.Start - b.Size) * -(float)s, b.Size * -(float)s)) :
+			FromGDClass(new(b.Start * (float)s, b.Size * (float)s));
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Div)]
-	public static PTBounds DivBoundsScalar(PTBounds b, float s)
+	public static PTBounds DivBoundsScalar(PTBounds b, double s)
 		=> s < 0 ?
-			FromGDClass(new((-b.Start - b.Size) / -s, b.Size / -s)) :
-			FromGDClass(new(b.Start / s, b.Size / s));
+			FromGDClass(new((-b.Start - b.Size) / -(float)s, b.Size / -(float)s)) :
+			FromGDClass(new(b.Start / (float)s, b.Size / (float)s));
 
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Eq)]

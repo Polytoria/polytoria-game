@@ -95,23 +95,23 @@ public struct NumberRange : IScriptObject, IData
 	}
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Add)]
-	public static NumberRange AddRangeScalar(NumberRange range, float s)
-		=> new(range.Min + s, range.Max + s);
+	public static NumberRange AddRangeScalar(NumberRange range, double s)
+		=> new(range.Min + (float)s, range.Max + (float)s);
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Add)]
-	public static NumberRange AddScalarRange(float s, NumberRange range)
-		=> new(range.Min + s, range.Max + s);
+	public static NumberRange AddScalarRange(double s, NumberRange range)
+		=> new(range.Min + (float)s, range.Max + (float)s);
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Add)]
 	public static NumberRange AddRangeRange(NumberRange a, NumberRange b) => Merge(a,b);
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Sub)]
-	public static NumberRange SubRangeScalar(NumberRange range, float s)
-		=> new(range.Min - s, range.Max - s);
+	public static NumberRange SubRangeScalar(NumberRange range, double s)
+		=> new(range.Min - (float)s, range.Max - (float)s);
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Sub)]
-	public static NumberRange SubScalarRange(float s, NumberRange range)
-		=> new(range.Min - s, range.Max - s);
+	public static NumberRange SubScalarRange(double s, NumberRange range)
+		=> new(range.Min - (float)s, range.Max - (float)s);
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Unm)]
 	public static NumberRange Unm(NumberRange range)
@@ -121,16 +121,16 @@ public struct NumberRange : IScriptObject, IData
 	public static NumberRange MulRangeRange(NumberRange a, NumberRange b) => Intersect(a, b);
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
-	public static NumberRange MulScalarRange(NumberRange range, float s)
-		=> s < 0 ? new(range.Max * s, range.Min * s) : new(range.Min * s, range.Max * s);
+	public static NumberRange MulScalarRange(NumberRange range, double s)
+		=> s < 0 ? new(range.Max * (float)s, range.Min * (float)s) : new(range.Min * (float)s, range.Max * (float)s);
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
-	public static NumberRange MulScalarRange(float s, NumberRange range)
-		=> s < 0 ? new(range.Max * s, range.Min * s) : new(range.Min * s, range.Max * s);
+	public static NumberRange MulScalarRange(double s, NumberRange range)
+		=> s < 0 ? new(range.Max * (float)s, range.Min * (float)s) : new(range.Min * (float)s, range.Max * (float)s);
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Div)]
-	public static NumberRange DivScalarRange(NumberRange range, float s)
-		=> s < 0 ? new(range.Max / s, range.Min / s) : new(range.Min / s, range.Max / s);
+	public static NumberRange DivScalarRange(NumberRange range, double s)
+		=> s < 0 ? new(range.Max / (float)s, range.Min / (float)s) : new(range.Min / (float)s, range.Max / (float)s);
 
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Eq)]
