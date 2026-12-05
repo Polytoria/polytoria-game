@@ -57,10 +57,19 @@ public struct NumberRange : IScriptObject, IData
 		return new() { Min = from, Max = to };
 	}
 
+	[ScriptProperty] public static NumberRange Zero { get; private set; } = new(0, 0);
+	[ScriptProperty] public static NumberRange Invalid { get; private set; } = new(Single.NaN, Single.NaN);
+
 	[ScriptMethod]
 	public readonly float Lerp(float t)
 	{
 		return Mathf.Lerp(Min, Max, t);
+	}
+
+	[ScriptMethod]
+	public readonly float Random()
+	{
+		return Mathf.Lerp(Min, Max, GD.Randf());
 	}
 
 	public override readonly int GetHashCode()
@@ -72,4 +81,64 @@ public struct NumberRange : IScriptObject, IData
 	{
 		return new NumberRange() { Min = Min, Max = Max };
 	}
+
+	[ScriptMethod(SemiStatic = true)]
+	public static NumberRange Intersect(NumberRange a, NumberRange b)
+	{
+		float min = MathF.Max(a.Min, b.Min);
+		float max = MathF.Min(a.Max, b.Max);
+		if (min > max) return Invalid;
+		return new(min, max);
+	}
+
+	[ScriptMethod(SemiStatic = true)]
+	public static NumberRange Merge(NumberRange a, NumberRange b)
+	{
+		return new(MathF.Min(a.Min, b.Min), MathF.Max(a.Max, b.Max));
+	}
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Add)]
+	public static NumberRange AddRangeScalar(NumberRange range, float s)
+		=> new(range.Min + s, range.Max + s);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Add)]
+	public static NumberRange AddScalarRange(float s, NumberRange range)
+		=> new(range.Min + s, range.Max + s);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Add)]
+	public static NumberRange AddRangeRange(NumberRange a, NumberRange b) => Merge(a,b);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Sub)]
+	public static NumberRange SubRangeScalar(NumberRange range, float s)
+		=> new(range.Min - s, range.Max - s);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Sub)]
+	public static NumberRange SubScalarRange(float s, NumberRange range)
+		=> new(range.Min - s, range.Max - s);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Unm)]
+	public static NumberRange Unm(NumberRange range)
+		=> new(-range.Max, -range.Min);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
+	public static NumberRange MulRangeRange(NumberRange a, NumberRange b) => Intersect(a, b);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
+	public static NumberRange MulScalarRange(NumberRange range, float s)
+		=> s < 0 ? new(range.Max * s, range.Min * s) : new(range.Min * s, range.Max * s);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
+	public static NumberRange MulScalarRange(float s, NumberRange range)
+		=> s < 0 ? new(range.Max * s, range.Min * s) : new(range.Min * s, range.Max * s);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Div)]
+	public static NumberRange DivScalarRange(NumberRange range, float s)
+		=> s < 0 ? new(range.Max / s, range.Min / s) : new(range.Min / s, range.Max / s);
+
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Index)]
+	public static bool Index(NumberRange range, float s) => s >= range.Min && s <= range.Max;
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Eq)]
+	public static bool Eq(NumberRange a, NumberRange b) => a.Min == b.Min && a.Max == b.Max;
 }
