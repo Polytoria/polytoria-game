@@ -135,4 +135,10 @@ public struct NumberRange : IScriptObject, IData
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Eq)]
 	public static bool Eq(NumberRange a, NumberRange b) => a.Min == b.Min && a.Max == b.Max;
+
+	[ScriptMetamethod(ScriptObjectMetamethod.ToString)]
+	public static string ToString(NumberRange v)
+	{
+		return $"<NumberRange:[{v.Min}, {v.Max}]>";
+	}
 }
