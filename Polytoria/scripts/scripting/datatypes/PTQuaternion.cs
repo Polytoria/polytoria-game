@@ -74,7 +74,11 @@ public class PTQuaternion : IScriptGDObject
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
 	public static PTVector3 MulVectorQuaternion(PTVector3 v, PTQuaternion q)
-	=> PTVector3.FromGDClass(q.quat.Normalized() * v.vector);
+		=> PTVector3.FromGDClass(q.quat.Normalized() * v.vector);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Pow)]
+	public static PTQuaternion Pow(PTQuaternion a, float s)
+		=> FromGDClass((a.quat.Log() * s).Exp());
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Eq)]
 	public static bool Eq(PTQuaternion a, PTQuaternion b)
