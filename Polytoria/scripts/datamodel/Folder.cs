@@ -11,9 +11,10 @@ using Polytoria.Datamodel.Resources;
 namespace Polytoria.Datamodel;
 
 [Instantiable]
-public sealed partial class Folder : Instance, IGroup {
+public sealed partial class Folder : Instance, IGroup
+{
 	private ImageAsset? _iconImage;
-	private Color _iconTint = Color.Color8(255, 255, 255);
+	private Color _iconTint = Colors.White;
 
 	[NoSync]
 	[Editable]
@@ -22,9 +23,9 @@ public sealed partial class Folder : Instance, IGroup {
 		get => _iconImage;
 		set
 		{
-#if CREATOR
 			if (value == _iconImage)
 				return; //nothing ever happens
+#if CREATOR
 
 			if (_iconImage != null)
 			{
@@ -69,8 +70,10 @@ public sealed partial class Folder : Instance, IGroup {
 			if (_iconTint == value)
 				return;
 			_iconTint = value;
-
+#if CREATOR
 			Explorer.RefreshTreeItem(this);
+#endif
+			OnPropertyChanged();
 		}
 	}
 

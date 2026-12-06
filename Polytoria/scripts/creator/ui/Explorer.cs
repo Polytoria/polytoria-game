@@ -45,7 +45,7 @@ public sealed partial class Explorer : TabContainer
 
 	public static void RefreshTreeItem(Instance instance, TreeItem? item = null)
 	{
-		if(item == null && !_instanceToItem.TryGetValue(instance, out item))
+		if (item == null && !_instanceToItem.TryGetValue(instance, out item))
 		{
 			return;
 		}
@@ -58,7 +58,7 @@ public sealed partial class Explorer : TabContainer
 				break;
 			case Folder folder:
 				item.SetIconModulate(0, folder.IconTint);
-				if(folder.IconImage != null)
+				if (folder.IconImage != null)
 				{
 					if (folder.IconImage.IsResourceLoaded && folder.IconImage.Resource is Texture2D icon)
 						item.SetIcon(0, icon);
