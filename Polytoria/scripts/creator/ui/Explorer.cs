@@ -6,6 +6,7 @@ using Godot;
 using Polytoria.Attributes;
 using Polytoria.Datamodel;
 using Polytoria.Datamodel.Creator;
+using Polytoria.Datamodel.Resources;
 using Polytoria.Shared;
 using System.Collections.Generic;
 using System.Reflection;
@@ -33,36 +34,40 @@ public sealed partial class Explorer : TabContainer
 
 	private const float DisabledScriptIcon = 0.45f;
 
-	private static string GetExplorterLabel(Instance instance)
+	private static string GetExplorerLabel(Instance instance)
 	{
 		if (instance is Datamodel.Script script && !script.IsEnabled)
 		{
 			return $"{script.Name} (Disabled)";
-
 		}
 		return instance.Name;
 	}
 
-	private static void RefreshScriptItem(Instance instance, TreeItem item)
+	public static void RefreshTreeItem(Instance instance, TreeItem? item = null)
 	{
-		if (instance is not Datamodel.Script script)
-		{
-			item.SetIconModulate(0, Colors.White);
-			return;
-		}
-
-		item.SetIconModulate(0, script.IsEnabled ? Colors.White : new Color(1, 1, 1, DisabledScriptIcon));
-	}
-
-	public static void RefreshTreeItem(Datamodel.Script script)
-	{
-		if (!_instanceToItem.TryGetValue(script, out TreeItem? item))
+		if(item == null && !_instanceToItem.TryGetValue(instance, out item))
 		{
 			return;
 		}
 
-		item.SetText(0, GetExplorterLabel(script));
-		RefreshScriptItem(script, item);
+		item.SetText(0, GetExplorerLabel(instance));
+		switch (instance)
+		{
+			case Datamodel.Script script:
+				item.SetIconModulate(0, script.IsEnabled ? Colors.White : new Color(1, 1, 1, DisabledScriptIcon));
+				break;
+			case Folder folder:
+				item.SetIconModulate(0, folder.IconTint);
+				if(folder.IconImage != null)
+				{
+					if (folder.IconImage.IsResourceLoaded && folder.IconImage.Resource is Texture2D icon)
+						item.SetIcon(0, icon);
+				}
+				break;
+			default:
+				item.SetIconModulate(0, Colors.White);
+				break;
+		}
 	}
 
 	public void SwitchTo(World? game)
@@ -132,13 +137,14 @@ public sealed partial class Explorer : TabContainer
 		}
 
 		item.SetIcon(0, Globals.LoadIcon(instance.ClassName));
-		item.SetText(0, GetExplorterLabel(instance));
+		item.SetText(0, GetExplorerLabel(instance));
 
 		_instanceToItem[instance] = item;
 		_itemToInstance[item] = instance;
 
 		RefreshLinked(instance);
-		RefreshScriptItem(instance, item);
+		RefreshTreeItem(instance, item);
+
 		if (instance is Dynamic dyn)
 		{
 			RefreshLocked(dyn);
@@ -259,8 +265,8 @@ public sealed partial class Explorer : TabContainer
 				if (instance.IsDeleted) return;
 				if (!Node.IsInstanceValid(item)) return;
 
-				item.SetText(0, GetExplorterLabel(instance));
-				RefreshScriptItem(instance, item);
+				item.SetText(0, GetExplorerLabel(instance));
+				RefreshTreeItem(instance, item);
 			}).CallDeferred();
 		}
 	}
@@ -511,8 +517,8 @@ public sealed partial class Explorer : TabContainer
 		// Lastly update the name in-case name got rejected
 		Callable.From(() =>
 		{
-			targetItem.SetText(0, GetExplorterLabel(instance));
-			RefreshScriptItem(instance, targetItem);
+			targetItem.SetText(0, GetExplorerLabel(instance));
+			RefreshTreeItem(instance, targetItem);
 		}).CallDeferred();
 	}
 }
