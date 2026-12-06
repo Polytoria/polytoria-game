@@ -185,7 +185,7 @@ public sealed partial class Highlight : Instance
 		get => _outlineSize;
 		set
 		{
-			value = Mathf.Clamp(value, 0.0f, 15.0f);
+			value = Mathf.Max(value, 0.0f);
 			if (Mathf.IsEqualApprox(_outlineSize, value)) return;
 			_outlineSize = value;
 			UpdateAllPartProxies();
