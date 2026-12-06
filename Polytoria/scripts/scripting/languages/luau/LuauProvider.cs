@@ -1076,7 +1076,6 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		return 0;
 	}
 
-
 	public int LuaPCall(IntPtr L)
 	{
 		LuaState state = LuaState.FromIntPtr(L);
@@ -1828,7 +1827,28 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 	public void PushEnumTable(LuaState lua, Type specifyType)
 	{
+		int fromValueFunc(IntPtr L)
+		{
+			LuaState state = LuaState.FromIntPtr(L);
+
+			if (!state.IsNumber(1))
+				return state.Error("EnumTable.FromValue expects an integer value.");
+
+			long lvalue = state.ToInteger(1);
+			int value = (int)(Math.Clamp(lvalue, int.MinValue, int.MaxValue));
+
+			if (!Enum.IsDefined(specifyType, value))
+				return state.Error("No " + specifyType.Name + " found with value " + value.ToString());
+
+			PushEnum(state, specifyType, value);
+			return 1;
+		}
+
 		lua.NewTable();
+
+		lua.PushCFunction(fromValueFunc, "FromValue");
+		lua.SetField(-2, "FromValue");
+
 		foreach (string item in Enum.GetNames(specifyType))
 		{
 			object value = Enum.Parse(specifyType, item);
@@ -1899,12 +1919,31 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 				LuaState state = LuaState.FromIntPtr(L);
 				return state.Error(caughtException.InnerException?.Message ?? caughtException.Message);
 			}
-
 			return 0;
+		}
+
+		int enumIndexFunc(IntPtr L)
+		{
+			LuaState state = LuaState.FromIntPtr(L);
+			if (state.ToString(2) != "Value")
+			{
+				state.PushNil();
+				return 1;
+			}
+
+			object? value = LuaToObject(state, 1);
+			if (value is not int)
+				return state.Error("Enum value isn't an int");
+
+			state.PushInteger((int)value);
+			return 1;
 		}
 
 		lua.PushCFunction(safeToStringFunc, "__tostring");
 		lua.SetField(-2, "__tostring");
+
+		lua.PushCFunction(enumIndexFunc, "__index");
+		lua.SetField(-2, "__index");
 
 		lua.PushBoolean(false);
 		lua.SetField(-2, "__metatable");
