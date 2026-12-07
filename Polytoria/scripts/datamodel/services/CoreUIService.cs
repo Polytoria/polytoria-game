@@ -53,7 +53,7 @@ public sealed partial class CoreUIService : Instance
 	public int ChatBubbleRenderDistance
 	{
 		get => _chatBubbleRenderDistance;
-		set {_chatBubbleRenderDistance = value; }
+		set { _chatBubbleRenderDistance = value; }
 	}
 
 	[Editable, ScriptProperty, DefaultValue(6)]
