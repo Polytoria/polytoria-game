@@ -76,7 +76,17 @@ public class PTSignal : IScriptObject
 				continue;
 			}
 
-			try { cb.InvokeOne(arg); }
+			try
+			{
+				if (_appendedArgs.TryGetValue(cb, out object?[] extraArgs) && extraArgs is { Length: > 0 })
+				{
+					cb.InvokeDirect([..extraArgs, arg]);
+				}
+				else
+				{
+					cb.InvokeOne(arg);
+				}
+			}
 			catch (Exception ex) { GD.PushError("PTCallback Length: 1 : " + ex.ToString()); }
 		}
 	}
