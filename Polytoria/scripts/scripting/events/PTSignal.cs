@@ -54,7 +54,7 @@ public class PTSignal : IScriptObject
 			object?[] cbargs = args;
 			if (_appendedArgs.TryGetValue(cb, out object?[] extraArgs))
 			{
-				if (extraArgs is { Length: > 0 }) cbargs = [..extraArgs, ..cbargs];
+				if (extraArgs is { Length: > 0 }) cbargs = [.. extraArgs, .. cbargs];
 			}
 
 			try { cb.InvokeDirect(cbargs); }
@@ -80,7 +80,7 @@ public class PTSignal : IScriptObject
 			{
 				if (_appendedArgs.TryGetValue(cb, out object?[] extraArgs) && extraArgs is { Length: > 0 })
 				{
-					cb.InvokeDirect([..extraArgs, arg]);
+					cb.InvokeDirect([.. extraArgs, arg]);
 				}
 				else
 				{
