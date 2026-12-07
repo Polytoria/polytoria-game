@@ -1539,12 +1539,13 @@ public partial class NetworkedObject : IScriptObject
 	[ScriptMethod]
 	public NetworkedObject Clone(NetworkedObject? parent = null)
 	{
-		return CloneInternal(parent, true);
+		return CloneInternal(parent, new Dictionary<NetworkedObject, NetworkedObject>(), true);
 	}
 
-	internal NetworkedObject CloneInternal(NetworkedObject? parent = null, bool isRoot = false)
+	internal NetworkedObject CloneInternal(NetworkedObject? parent = null, Dictionary<NetworkedObject, NetworkedObject>? cloneMap = null, bool isRoot = false)
 	{
 		NetworkedObject clonedRoot = NewInternal(ClassName, null, Root)!;
+		cloneMap.Add(this, clonedRoot);
 
 		// Disable auto replicate on instances
 		// NOTE: This could be reworked so it sends a chunk of networked objects.
@@ -1557,14 +1558,14 @@ public partial class NetworkedObject : IScriptObject
 		{
 			foreach (Instance item in ti.GetChildren())
 			{
-				item.CloneInternal(clonedRoot);
+				item.CloneInternal(clonedRoot, cloneMap);
 			}
 		}
 
-		// Don't call init overrides, copy properties will overrides
+		// Don't call init overrides, copy properties will override
 		clonedRoot.CallInitOverrides = false;
 
-		CopyProperties(this, clonedRoot);
+		CopyProperties(this, clonedRoot, cloneMap);
 
 		// Reassign model root
 		if (clonedRoot is Instance i && this is Instance si && si.LinkedModel != null)
@@ -1599,7 +1600,7 @@ public partial class NetworkedObject : IScriptObject
 		return clonedRoot;
 	}
 
-	public static void CopyProperties(NetworkedObject from, NetworkedObject to)
+	public static void CopyProperties(NetworkedObject from, NetworkedObject to, Dictionary<NetworkedObject, NetworkedObject>? cloneMap = null)
 	{
 		to.Root = from.Root;
 
@@ -1621,12 +1622,21 @@ public partial class NetworkedObject : IScriptObject
 					NetworkedObject cloned = baseAsset.Clone();
 					prop.Set(to, cloned);
 				}
-				// Handle referenced child
-				else if (val is Instance i && from is Instance fi && i.IsDescendantOf(fi))
+				// Handle references
+				else if (val is Instance i)
 				{
-					string origin = from.GetPathTo(i);
-					NetworkedObject? newObj = to.GetNetObj(origin);
-					prop.Set(to, newObj);
+					// Handle referenced clone
+					if (cloneMap != null && cloneMap.TryGetValue(i, out NetworkedObject cloned))
+					{
+						prop.Set(to, cloned);
+					}
+					// Handle referenced child
+					else if (from is Instance fi && i.IsDescendantOf(fi))
+					{
+						string origin = from.GetPathTo(i);
+						NetworkedObject? newObj = to.GetNetObj(origin);
+						prop.Set(to, newObj);
+					}
 				}
 				// Handle IData copy
 				else if (val is IData d)
