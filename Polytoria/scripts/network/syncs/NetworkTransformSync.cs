@@ -87,6 +87,7 @@ public partial class NetworkTransformSync : Instance
 	private ulong _lastTickStep;
 	private double _frameDelta = 0.0;
 	private double _lastRejectLog = double.MinValue;
+	private double _pruneFrom = double.MinValue;
 
 	private static readonly bool _useNetworkLog = false;
 
@@ -153,17 +154,9 @@ public partial class NetworkTransformSync : Instance
 		RpcId(peerID, nameof(NetRecvChunk), rawData, true);
 	}
 
-	public void SendChunk(NetworkedObject[] netObjs, Player plr)
+	internal void SendPlaceTransforms(int peerID, Dictionary<string, byte[]> sent)
 	{
-		NetBatchTransformData[] data = PackTransforms(netObjs);
-		Dictionary<string, byte[]> sent = new(data.Length);
-
-		foreach (NetBatchTransformData d in data)
-		{
-			sent[d.NetID] = d.Value;
-		}
-
-		_sentChunks[plr.PeerID] = sent;
+		_sentChunks[peerID] = sent;
 
 		List<TransformIndexData> indices = [];
 		foreach (var (objID, index) in _transformIndices)
@@ -173,10 +166,7 @@ public partial class NetworkTransformSync : Instance
 				indices.Add(new(objID, index));
 			}
 		}
-		RpcId(plr.PeerID, nameof(NetRecvTransformIndices), (int)_indexEpoch, SerializeUtils.Serialize<TransformIndexData[]>([.. indices]));
-
-		byte[] rawData = ZstdCompressionUtils.Compress(SerializeUtils.Serialize(data));
-		RpcId(plr.PeerID, nameof(NetRecvChunk), rawData, false);
+		RpcId(peerID, nameof(NetRecvTransformIndices), (int)_indexEpoch, SerializeUtils.Serialize<TransformIndexData[]>([.. indices]));
 	}
 
 	internal void ForgetPeer(int peerID)
@@ -244,12 +234,6 @@ public partial class NetworkTransformSync : Instance
 	internal void AddScriptedMover(Dynamic dyn)
 	{
 		_scriptedMovers.Add(dyn);
-	}
-
-	public void BroadcastChunk(NetworkedObject[] netObjs)
-	{
-		byte[] rawData = ZstdCompressionUtils.Compress(SerializeUtils.Serialize(PackTransforms(netObjs)));
-		Rpc(nameof(NetRecvChunk), rawData, false);
 	}
 
 	private static NetBatchTransformData[] PackTransforms(NetworkedObject[] netObjs)
@@ -350,6 +334,12 @@ public partial class NetworkTransformSync : Instance
 		return TransformPayloadDto.ToArray(dyn.GetLocalTransform());
 	}
 
+	internal void PreStoreReplicateTransform(string objID, byte[] transform, int fromPeer)
+	{
+		if (_pendingTransforms.ContainsKey(objID)) return;
+		_pendingTransforms[objID] = new() { Transform = TransformPayloadDto.FromArray(transform), FromPeer = fromPeer };
+	}
+
 	internal void RecvReplicateTransform(string objID, byte[] transform, int fromPeer)
 	{
 		RecvUpdateTransformHandler(objID, TransformPayloadDto.FromArray(transform), fromPeer, true, false);
@@ -375,17 +365,29 @@ public partial class NetworkTransformSync : Instance
 
 	private void PrunePendingTransforms()
 	{
-		if (_pendingTransforms.Count == 0) return;
+		if (_pendingTransforms.Count == 0 || !NetService.IsReplicationDone) return;
 		double now = World.LocalClock;
+		if (_pruneFrom == double.MinValue) _pruneFrom = now;
 		foreach (var (objID, pending) in _pendingTransforms)
 		{
-			if (now - pending.At > PendingTransformTimeout) _pendingTransforms.Remove(objID);
+			if (now - Mathf.Max(pending.At, _pruneFrom) > PendingTransformTimeout) _pendingTransforms.Remove(objID);
 		}
 	}
 
 	internal void DropPendingTransform(string objID)
 	{
 		_pendingTransforms.Remove(objID);
+	}
+
+	internal void DropPendingTransformBefore(string objID, double packedAt)
+	{
+		if (_pendingTransforms.TryGetValue(objID, out var pending) && pending.SentAt <= packedAt) _pendingTransforms.Remove(objID);
+	}
+
+	internal void QueueReplicateTransform(string objID, byte[] transform)
+	{
+		if (_pendingTransforms.ContainsKey(objID)) return;
+		_pendingTransforms[objID] = new() { Transform = TransformPayloadDto.FromArray(transform), FromPeer = 1 };
 	}
 
 	internal void ApplyPendingTransforms(Dynamic dyn)
@@ -1161,7 +1163,7 @@ public partial class NetworkTransformSync : Instance
 			}
 			else if (!NetService.ReplicateSync.IsRemoved(objID))
 			{
-				_pendingTransforms[objID] = new() { Transform = entry.Transform, FromPeer = RemoteSenderId };
+				_pendingTransforms[objID] = new() { Transform = entry.Transform, FromPeer = RemoteSenderId, SentAt = baseTime };
 			}
 		}
 	}
@@ -1257,6 +1259,7 @@ public partial class NetworkTransformSync : Instance
 		public int FromPeer;
 		public int ToPeer = -1;
 		public double At = World.LocalClock;
+		public double SentAt;
 	}
 
 	[MemoryPackable]

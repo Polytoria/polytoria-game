@@ -6,7 +6,6 @@ using Polytoria.Attributes;
 using Polytoria.Client.Settings;
 using Polytoria.Client.UI;
 using Polytoria.Scripting;
-using Polytoria.Shared;
 using System.Threading.Tasks;
 
 namespace Polytoria.Datamodel.Services;
@@ -156,7 +155,7 @@ public sealed partial class CoreUIService : Instance
 	{
 		if (Root.Network.IsServer || Root.SessionType != World.SessionTypeEnum.Client) { return; }
 
-		CoreUIRoot coreUI = Globals.CreateInstanceFromScene<CoreUIRoot>(CoreUIPath);
+		CoreUIRoot coreUI = Godot.ResourceLoader.Load<Godot.PackedScene>(CoreUIPath).Instantiate<CoreUIRoot>();
 		coreUI.Root = Root;
 		coreUI.Service = this;
 		CoreUI = coreUI;
