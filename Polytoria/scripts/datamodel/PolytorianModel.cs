@@ -593,12 +593,22 @@ public sealed partial class PolytorianModel : CharacterModel
 	public void StartRagdoll(Vector3? force = null)
 	{
 		force ??= Vector3.Zero;
+		if (Root?.Network != null && !HasAuthority)
+		{
+			NetStartRagdoll(force.Value);
+			return;
+		}
 		Rpc(nameof(NetStartRagdoll), force.Value);
 	}
 
 	[ScriptMethod]
 	public void StopRagdoll()
 	{
+		if (Root?.Network != null && !HasAuthority)
+		{
+			NetStopRagdoll();
+			return;
+		}
 		Rpc(nameof(NetStopRagdoll));
 	}
 

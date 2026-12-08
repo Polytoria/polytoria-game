@@ -1055,7 +1055,7 @@ public sealed partial class Player : NPC
 		Tool tool = (Tool)netObj;
 
 		Character?.SetBlendValue(CharacterModel.CharacterModelBlendEnum.ToolHoldRight, 0);
-		tool.Parent = Inventory;
+		if (!tool.IsDeleted) tool.Parent = Inventory;
 		HoldingTool = null;
 		tool.InvokeUnequipped();
 		InternalDetachTool();
