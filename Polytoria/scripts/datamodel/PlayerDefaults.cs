@@ -13,6 +13,7 @@ public sealed partial class PlayerDefaults : HiddenBase
 	private float _maxHealth;
 	private float _walkSpeed;
 	private float _jumpPower;
+	private float _maxSlopeAngle;
 	private Color _chatColor;
 	private bool _chatColorsEnabled;
 	private float _respawnTime;
@@ -75,6 +76,17 @@ public sealed partial class PlayerDefaults : HiddenBase
 	}
 
 	[Editable, ScriptProperty]
+	public float MaxSlopeAngle
+	{
+		get => _maxSlopeAngle;
+		set
+		{
+			_maxSlopeAngle = value;
+			OnPropertyChanged();
+		}
+	}
+
+	[Editable, ScriptProperty]
 	public float RespawnTime
 	{
 		get => _respawnTime;
@@ -103,6 +115,7 @@ public sealed partial class PlayerDefaults : HiddenBase
 		get => _chatColorsEnabled;
 		set { _chatColorsEnabled = value; OnPropertyChanged(); }
 	}
+	
 	[Editable, ScriptProperty]
 	public bool CanMove
 	{
@@ -262,6 +275,7 @@ public sealed partial class PlayerDefaults : HiddenBase
 		MaxHealth = 100f;
 		WalkSpeed = 16f;
 		JumpPower = 36f;
+		MaxSlopeAngle = 80f;
 		ChatColor = new Color(1, 1, 1);
 		ChatColorsEnabled = true;
 		RespawnTime = 5.0f;
