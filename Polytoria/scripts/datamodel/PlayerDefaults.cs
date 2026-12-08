@@ -115,7 +115,7 @@ public sealed partial class PlayerDefaults : HiddenBase
 		get => _chatColorsEnabled;
 		set { _chatColorsEnabled = value; OnPropertyChanged(); }
 	}
-	
+
 	[Editable, ScriptProperty]
 	public bool CanMove
 	{
