@@ -200,6 +200,13 @@ public sealed partial class Lighting : Instance
 		}
 	}
 
+	public override void InitOverrides()
+	{
+		base.InitOverrides();
+		AmbientColor = new(.25f, .25f, .25f);
+		AmbientSource = AmbientSourceEnum.Color;
+	}
+
 	[Editable, ScriptProperty, Obsolete("Replaced with SunLight.Brightness")]
 	public float SunBrightness
 	{
