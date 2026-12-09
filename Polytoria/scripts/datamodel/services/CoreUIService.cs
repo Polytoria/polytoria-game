@@ -16,6 +16,7 @@ public sealed partial class CoreUIService : Instance
 	private const string CoreUIPath = "res://scenes/client/ui/core_ui.tscn";
 
 	private int _chatBubbleRenderDistance = 40;
+	private int _hotbarSize = 6;
 	private bool _useUserCard = true;
 	private bool _useChat = true;
 	private bool _useHealthBar = true;
@@ -52,6 +53,17 @@ public sealed partial class CoreUIService : Instance
 	{
 		get => _chatBubbleRenderDistance;
 		set { _chatBubbleRenderDistance = value; }
+	}
+
+	[Editable, ScriptProperty, DefaultValue(6)]
+	public int HotbarSize
+	{
+		get => _hotbarSize;
+		set
+		{
+			CoreUI?.Inventory?.MaximumToolSlot = value;
+			_hotbarSize = value;
+		}
 	}
 
 	[Editable, ScriptProperty, ScriptLegacyProperty("UserCardEnabled")]
@@ -133,6 +145,7 @@ public sealed partial class CoreUIService : Instance
 			CoreUI.ChatButton.Visible = UseChat;
 			CoreUI.HealthBar.Visible = UseHealthBar;
 			CoreUI.Leaderboard.Visible = UseLeaderboard;
+			CoreUI.Inventory.MaximumToolSlot = HotbarSize;
 			CoreUI.Inventory.Visible = UseHotbar;
 			CoreUI.InventoryButton.Visible = UseBackpack;
 			if (!UseBackpack)
