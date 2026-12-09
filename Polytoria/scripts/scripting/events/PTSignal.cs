@@ -26,6 +26,8 @@ public class PTSignal : IScriptObject
 
 	private HashSet<PTCallback>? _ptSet;
 
+	private readonly Dictionary<PTCallback, object?[]> _appendedArgs = [];
+
 	private static readonly Dictionary<Script, List<PTSignal>> _subscribedScripts = [];
 
 	internal bool HasConnections => _ptCallbacks is { Count: > 0 };
@@ -49,7 +51,13 @@ public class PTSignal : IScriptObject
 				continue;
 			}
 
-			try { cb.InvokeDirect(args); }
+			object?[] cbargs = args;
+			if (_appendedArgs.TryGetValue(cb, out object?[] extraArgs))
+			{
+				if (extraArgs is { Length: > 0 }) cbargs = [.. extraArgs, .. cbargs];
+			}
+
+			try { cb.InvokeDirect(cbargs); }
 			catch (Exception ex) { GD.PushError($"PTCallback Length: {args.Length} : " + ex.ToString()); }
 		}
 	}
@@ -68,7 +76,17 @@ public class PTSignal : IScriptObject
 				continue;
 			}
 
-			try { cb.InvokeOne(arg); }
+			try
+			{
+				if (_appendedArgs.TryGetValue(cb, out object?[] extraArgs) && extraArgs is { Length: > 0 })
+				{
+					cb.InvokeDirect([.. extraArgs, arg]);
+				}
+				else
+				{
+					cb.InvokeOne(arg);
+				}
+			}
 			catch (Exception ex) { GD.PushError("PTCallback Length: 1 : " + ex.ToString()); }
 		}
 	}
@@ -105,7 +123,7 @@ public class PTSignal : IScriptObject
 	}
 
 	[ScriptMethod]
-	public PTSignalConnection Connect(PTCallback action)
+	public PTSignalConnection Connect(PTCallback action, params object?[] extra)
 	{
 		PTSignalConnection sc = new() { Callback = action, Signal = this };
 
@@ -113,6 +131,7 @@ public class PTSignal : IScriptObject
 		if (!_ptSet.Add(action)) return sc;
 		(_ptCallbacks ??= []).Add(action);
 		action.SignalConnections++;
+		_appendedArgs.Add(action, extra);
 		if (action.FromScript != null)
 		{
 			AddThisSignalToScript(action.FromScript);
