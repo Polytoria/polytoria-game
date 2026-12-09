@@ -1175,16 +1175,7 @@ public partial class NetworkedObject : IScriptObject
 
 	private void BroadcastReplicate()
 	{
-		// wait one frame so it's ready
-		Callable.From(() =>
-		{
-			if (IsDeleted)
-			{
-				if (DeletedAsChild && NetworkedObjectID != "") Root?.Network?.ReplicateSync.SendNetReplicateRemove(this);
-				return;
-			}
-			SendNetReplicate(true);
-		}).CallDeferred();
+		SendNetReplicate(true);
 	}
 
 	private void SendNetReplicate(bool isSyncOnce = false)
