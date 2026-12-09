@@ -287,42 +287,6 @@ public class LuaMetatable : LuaObject
 		string? key = null;
 		int atom = -1;
 
-		if (targetObject is Instance instance)
-		{
-			LuaType t = state.Type(2);
-
-			// Index child
-			Instance? child = null;
-
-			if (t == LuaType.String)
-			{
-				string? indexK = key = state.ToAtomString(2, out atom);
-
-				if (indexK != null)
-				{
-					if (script.Compatibility)
-					{
-						child = instance.LegacyFindChild(indexK);
-					}
-					else
-					{
-						child = instance.FindChild(indexK);
-					}
-				}
-			}
-			else if (t == LuaType.Number)
-			{
-				int indexK = (int)state.ToNumber(2) - 1;
-				child = instance.FindChildByIndex(indexK);
-			}
-
-			if (child != null)
-			{
-				LangProvider.PushValueToLua(state, child);
-				return 1;
-			}
-		}
-
 		// stack[1] = table
 		// stack[2] = key
 		key ??= state.ToAtomString(2, out atom);
@@ -433,6 +397,42 @@ public class LuaMetatable : LuaObject
 
 			targetState.XMove(state, 1);
 			return 1;
+		}
+
+		// Index child
+		if (targetObject is Instance instance)
+		{
+			LuaType t = state.Type(2);
+
+			Instance? child = null;
+
+			if (t == LuaType.String)
+			{
+				string? indexK = key = state.ToAtomString(2, out atom);
+
+				if (indexK != null)
+				{
+					if (script.Compatibility)
+					{
+						child = instance.LegacyFindChild(indexK);
+					}
+					else
+					{
+						child = instance.FindChild(indexK);
+					}
+				}
+			}
+			else if (t == LuaType.Number)
+			{
+				int indexK = (int)state.ToNumber(2) - 1;
+				child = instance.FindChildByIndex(indexK);
+			}
+
+			if (child != null)
+			{
+				LangProvider.PushValueToLua(state, child);
+				return 1;
+			}
 		}
 
 		state.PushNil();
