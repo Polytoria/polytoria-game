@@ -37,6 +37,7 @@ public sealed partial class NetworkReplicateSync : Instance
 	private double _removedSweep;
 	private readonly HashSet<NetReplicateData> _worldReplicateSet = [];
 	private readonly Dictionary<NetworkedObject, bool> _pendingSends = [];
+	internal int WaitingReplicates;
 
 	private static readonly bool _useNetworkLog = false;
 
@@ -329,18 +330,19 @@ public sealed partial class NetworkReplicateSync : Instance
 
 		if (_pendingSends.Count == 0)
 		{
-			Callable.From(FlushNetReplicates).CallDeferred();
+			Callable.From(() => FlushNetReplicates()).CallDeferred();
 		}
 
 		_pendingSends[netObj] = isSyncOnce || _pendingSends.GetValueOrDefault(netObj);
 	}
 
-	private void FlushNetReplicates()
+	internal void FlushNetReplicates(bool onlyInTree = false)
 	{
 		if (_pendingSends.Count == 0) return;
 
 		List<NetReplicateData> data = new(_pendingSends.Count);
 		List<string>? removed = null;
+		List<(NetworkedObject, bool)>? notInTree = null;
 
 		foreach ((NetworkedObject netObj, bool isSyncOnce) in _pendingSends)
 		{
@@ -353,6 +355,12 @@ public sealed partial class NetworkReplicateSync : Instance
 				continue;
 			}
 			if (!netObj.ShouldReplicate) continue;
+
+			if (onlyInTree && netObj.GDNode != null && GodotObject.IsInstanceValid(netObj.GDNode) && !netObj.GDNode.IsInsideTree())
+			{
+				(notInTree ??= []).Add((netObj, isSyncOnce));
+				continue;
+			}
 
 			try
 			{
@@ -374,9 +382,26 @@ public sealed partial class NetworkReplicateSync : Instance
 
 		_pendingSends.Clear();
 
+		if (notInTree != null)
+		{
+			foreach ((NetworkedObject netObj, bool isSyncOnce) in notInTree)
+			{
+				_pendingSends[netObj] = isSyncOnce;
+			}
+			Callable.From(() => FlushNetReplicates()).CallDeferred();
+		}
+
 		if (data.Count != 0)
 		{
-			Rpc(nameof(NetRecvReplicate), ZstdCompressionUtils.Compress(SerializeUtils.Serialize<NetReplicateData[]>([.. data])));
+			byte[] rawData = ZstdCompressionUtils.Compress(SerializeUtils.Serialize<NetReplicateData[]>([.. data]));
+			if (NetService.IsServer)
+			{
+				NetService.NetInstance?.BroadcastMessage(BuildRpcPacket(nameof(NetRecvReplicate), rawData), TransferMode.Reliable);
+			}
+			else
+			{
+				Rpc(nameof(NetRecvReplicate), rawData);
+			}
 		}
 
 		if (removed == null) return;
@@ -389,7 +414,7 @@ public sealed partial class NetworkReplicateSync : Instance
 
 	public void SendNetReplicateRemove(NetworkedObject netobj, long peerID = -1)
 	{
-		FlushNetReplicates();
+		FlushNetReplicates(true);
 
 		if (peerID != -1)
 		{
@@ -423,7 +448,9 @@ public sealed partial class NetworkReplicateSync : Instance
 			}
 		}
 
+		WaitingReplicates++;
 		await Globals.Singleton.WaitFrame();
+		WaitingReplicates--;
 
 		foreach (NetReplicateData data in netObjsData)
 		{
@@ -564,7 +591,9 @@ public sealed partial class NetworkReplicateSync : Instance
 		ulong seq = _recvSeq;
 		MarkRemoved(nodePath, seq);
 
+		WaitingReplicates++;
 		await Globals.Singleton.WaitFrame();
+		WaitingReplicates--;
 
 		NetworkedObject? targetObj = NetService.Root.GetNetObjectFromID(nodePath);
 
