@@ -87,7 +87,7 @@ public abstract partial class Entity : RigidBody
 		}
 	}
 
-	private float _lastVolume = 1;
+	private float _lastVolume = -1;
 	private void PropertyChangedListener(string propertyName)
 	{
 		switch (propertyName)
@@ -96,6 +96,11 @@ public abstract partial class Entity : RigidBody
 				OnPropertyChanged("Volume");
 				break;
 			case "Volume":
+				if (_lastVolume < 0)
+				{
+					_lastVolume = Volume;
+					break;
+				}
 				float vol = Volume;
 				Mass *= vol / _lastVolume;
 				_lastVolume = vol;
