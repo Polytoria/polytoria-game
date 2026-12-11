@@ -198,9 +198,13 @@ public partial class UIScrollView : UIContainer
 		{
 			var hScroll = _scrollContainer.GetHScrollBar();
 			var vScroll = _scrollContainer.GetVScrollBar();
-			_scrollContainer.EnsureControlVisible(instance.NodeControl);
-			hScroll.Value += (int)Math.Floor(offset?.X ?? 0);
-			vScroll.Value += (int)Math.Floor(offset?.Y ?? 0);
+			var content = _scrollContainer.GetChild<Control>(0);
+			Vector2 targetPos = instance.NodeControl.GlobalPosition - content.GlobalPosition;
+			Vector2 targetCenter = targetPos + (instance.AbsoluteSize / 2.0f) - (AbsoluteSize / 2.0f);
+			Scroll(
+				targetCenter.X + (int)Math.Floor(offset?.X ?? 0), 
+				targetCenter.Y + (int)Math.Floor(offset?.Y ?? 0)
+			);
 		}).CallDeferred();
 	}
 
