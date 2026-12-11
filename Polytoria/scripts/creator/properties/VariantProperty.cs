@@ -45,6 +45,7 @@ public sealed partial class VariantProperty : Control, IProperty<Variant>
 
 	public void RefreshEditability()
 	{
+		if (!IsNodeReady()) return;
 		_variantEnumNode.Disabled = !Editable;
 		if (_valueNode is IProperty prop)
 		{

@@ -77,6 +77,7 @@ public sealed partial class Bitmap32Property : FoldableContainer, IProperty<uint
 		set
 		{
 			field = value;
+			if (!IsNodeReady()) return;
 			bool disabled = !value;
 			foreach (Node n in _buttonGrid.GetChildren())
 			{

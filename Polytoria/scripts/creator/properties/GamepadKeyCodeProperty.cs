@@ -46,6 +46,7 @@ public sealed partial class GamepadKeyCodeProperty : OptionButton, IProperty<Key
 		set
 		{
 			field = value;
+			if (!IsNodeReady()) return;
 			Disabled = !value;
 		}
 	} = true;

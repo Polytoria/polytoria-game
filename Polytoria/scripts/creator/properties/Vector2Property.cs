@@ -58,6 +58,7 @@ public sealed partial class Vector2Property : HBoxContainer, IProperty<Vector2>
 
 	public void RefreshEditability()
 	{
+		if (!IsNodeReady()) return;
 		_x.Editable = Editable;
 		_y.Editable = Editable;
 	}

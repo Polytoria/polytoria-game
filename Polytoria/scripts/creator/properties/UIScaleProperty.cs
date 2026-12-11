@@ -56,6 +56,7 @@ public sealed partial class UIScaleProperty : HBoxContainer, IProperty<UIScale>
 
 	public void RefreshEditability()
 	{
+		if (!IsNodeReady()) return;
 		_offset.Editable = Editable;
 		_scale.Editable = Editable;
 	}

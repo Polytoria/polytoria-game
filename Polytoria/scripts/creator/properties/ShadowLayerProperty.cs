@@ -67,6 +67,7 @@ public sealed partial class ShadowLayerProperty : MarginContainer, IProperty<Sha
 
 	public void RefreshEditability()
 	{
+		if (!IsNodeReady()) return;
 		_offsetX.Editable = Editable;
 		_offsetY.Editable = Editable;
 		_radius.Editable = Editable;

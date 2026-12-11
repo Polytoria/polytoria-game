@@ -62,6 +62,7 @@ public sealed partial class ColorSeriesProperty : Control, IProperty<ColorSeries
 
 	public void RefreshEditability()
 	{
+		if (!IsNodeReady()) return;
 		_addButton.Disabled = !Editable;
 		foreach (Node n in _points.GetChildren())
 		{

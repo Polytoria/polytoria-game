@@ -52,6 +52,7 @@ public sealed partial class ColorProperty : Button, IProperty<Color>
 		set
 		{
 			field = value;
+			if (!IsNodeReady()) return;
 			Disabled = !value;
 		}
 	} = true;

@@ -47,6 +47,7 @@ public sealed partial class BooleanProperty : CheckBox, IProperty<bool>
 		set
 		{
 			field = value;
+			if (!IsNodeReady()) return;
 			Disabled = !value;
 		}
 	} = true;

@@ -51,6 +51,7 @@ public sealed partial class EnumProperty : OptionButton, IProperty<int>
 		set
 		{
 			field = value;
+			if (!IsNodeReady()) return;
 			Disabled = !value;
 		}
 	} = true;

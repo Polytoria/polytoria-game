@@ -61,6 +61,7 @@ public sealed partial class ShadowLayerArrayProperty : VBoxContainer, IProperty<
 
 	public void RefreshEditability()
 	{
+		if (!IsNodeReady()) return;
 		_addButton.Disabled = !Editable;
 		foreach (Node n in _layersContainer.GetChildren())
 		{

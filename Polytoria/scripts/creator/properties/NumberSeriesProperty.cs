@@ -63,6 +63,7 @@ public sealed partial class NumberSeriesProperty : Control, IProperty<NumberSeri
 
 	public void RefreshEditability()
 	{
+		if (!IsNodeReady()) return;
 		_addButton.Disabled = !Editable;
 		foreach (Node n in _points.GetChildren())
 		{

@@ -50,6 +50,7 @@ public sealed partial class BaseAssetProperty : Control, IProperty<BaseAsset?>
 		set
 		{
 			field = value;
+			if (!IsNodeReady()) return;
 			_removeButton.Disabled = !value;
 			_addMenu.Disabled = !value;
 			Refresh();

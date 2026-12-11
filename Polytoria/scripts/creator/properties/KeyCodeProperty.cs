@@ -53,6 +53,7 @@ public sealed partial class KeyCodeProperty : Button, IProperty<KeyCodeEnum>
 		set
 		{
 			field = value;
+			if (!IsNodeReady()) return;
 			Disabled = !value;
 		}
 	} = true;

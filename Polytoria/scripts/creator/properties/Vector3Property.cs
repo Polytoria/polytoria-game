@@ -61,6 +61,7 @@ public sealed partial class Vector3Property : HBoxContainer, IProperty<Vector3>
 
 	public void RefreshEditability()
 	{
+		if (!IsNodeReady()) return;
 		_x.Editable = Editable;
 		_y.Editable = Editable;
 		_z.Editable = Editable;

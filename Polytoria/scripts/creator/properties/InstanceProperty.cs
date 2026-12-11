@@ -59,6 +59,7 @@ public sealed partial class InstanceProperty : Button, IProperty<Instance?>
 		set
 		{
 			field = value;
+			if (!IsNodeReady()) return;
 			Disabled = !value;
 		}
 	} = true;

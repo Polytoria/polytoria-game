@@ -56,6 +56,7 @@ public sealed partial class NumberRangeProperty : Control, IProperty<NumberRange
 
 	public void RefreshEditability()
 	{
+		if (!IsNodeReady()) return;
 		_minBox.Editable = Editable;
 		_maxBox.Editable = Editable;
 	}
