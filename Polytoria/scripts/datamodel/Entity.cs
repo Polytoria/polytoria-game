@@ -76,6 +76,16 @@ public abstract partial class Entity : RigidBody
 	[VisibleProperty, ScriptProperty]
 	public virtual float Volume => 0;
 
+	[Editable, ScriptProperty]
+	public float Density
+	{
+		get => Mass / Volume;
+		set
+		{
+			Mass = value * Volume;
+		}
+	}
+
 	public override void Init()
 	{
 		base.Init();
