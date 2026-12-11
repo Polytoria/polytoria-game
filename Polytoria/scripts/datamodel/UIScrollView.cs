@@ -196,8 +196,6 @@ public partial class UIScrollView : UIContainer
 	{
 		Callable.From(() =>
 		{
-			var hScroll = _scrollContainer.GetHScrollBar();
-			var vScroll = _scrollContainer.GetVScrollBar();
 			var content = _scrollContainer.GetChild<Control>(0);
 			Vector2 targetPos = instance.NodeControl.GlobalPosition - content.GlobalPosition;
 			Vector2 targetCenter = targetPos + (instance.AbsoluteSize / 2.0f) - (AbsoluteSize / 2.0f);
