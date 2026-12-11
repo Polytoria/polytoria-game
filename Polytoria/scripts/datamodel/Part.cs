@@ -177,7 +177,7 @@ public partial class Part : Entity
 			ShapeEnum.Frame => 12 * 0.1f * 0.1f * 0.8f + 8 * 0.1f * 0.1f * 0.1f, // edge thickness = 0.1
 			ShapeEnum.Octant => MathF.PI * 0.5f / 3f, // 8th of a sphere, but 2³ = 8 times larger
 			ShapeEnum.Torus => MathF.PI * MathF.PI / 25f, // = (2 * π² * 0.5² * 2) / 25
-			// tube radius: 0.5, radius to tube center: 2
+														  // tube radius: 0.5, radius to tube center: 2
 			ShapeEnum.BeveledCorner => 2f / 3f, // integral(0, 1){sqrt(1 - x²)² * dx}
 			ShapeEnum.ConcaveCorner => 5f / 3f - MathF.PI * 0.5f, // integral(0, 1){(1 - sqrt(1 - x²))² * dx}
 			ShapeEnum.TriangleCorner => 1f / 6f,

@@ -10,4 +10,4 @@ namespace Polytoria.Attributes;
 /// Mark this property as visible in Creator
 /// </summary>
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class VisiblePropertyAttribute : Attribute {}
+public sealed class VisiblePropertyAttribute : Attribute { }
