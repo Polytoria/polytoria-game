@@ -74,7 +74,11 @@ public class PTQuaternion : IScriptGDObject
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
 	public static PTVector3 MulVectorQuaternion(PTVector3 v, PTQuaternion q)
-	=> PTVector3.FromGDClass(q.quat.Normalized() * v.vector);
+		=> PTVector3.FromGDClass(q.quat.Normalized() * v.vector);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Pow)]
+	public static PTQuaternion Pow(PTQuaternion a, double s)
+		=> FromGDClass((a.quat.Log() * (float)s).Exp());
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Eq)]
 	public static bool Eq(PTQuaternion a, PTQuaternion b)
@@ -94,6 +98,13 @@ public class PTQuaternion : IScriptGDObject
 	{
 		// Angle still Works with Deg
 		return Mathf.RadToDeg(a.quat.AngleTo(b.quat));
+	}
+
+	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
+	public static float Angle(PTQuaternion q)
+	{
+		// Angle still Works with Deg
+		return Mathf.RadToDeg(q.quat.GetAngle());
 	}
 
 	[ScriptMethod]
@@ -198,6 +209,24 @@ public class PTQuaternion : IScriptGDObject
 
 		var basis = Basis.LookingAt(-forward, upwards);
 		return FromGDClass(basis.GetRotationQuaternion());
+	}
+
+	[ScriptMethod(ConvertParamsToGD = false)]
+	public static PTQuaternion RandomUnit()
+	{
+		float u1 = GD.Randf();
+		float u2 = GD.Randf() * Mathf.Tau;
+		float u3 = GD.Randf() * Mathf.Tau;
+		float m1 = Mathf.Sqrt(1 - u1);
+		float m2 = Mathf.Sqrt(u1);
+
+		Quaternion q = new(
+			m1 * Mathf.Sin(u2),
+			m1 * Mathf.Cos(u2),
+			m2 * Mathf.Sin(u3),
+			m2 * Mathf.Cos(u3)
+		);
+		return FromGDClass(q);
 	}
 
 	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]

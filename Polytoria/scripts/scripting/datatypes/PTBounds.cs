@@ -43,11 +43,67 @@ public class PTBounds : IScriptGDObject
 		return FromGDClass(new(position, size));
 	}
 
+	[ScriptMetamethod(ScriptObjectMetamethod.Add)]
+	public static PTBounds AddBoundsVector(PTBounds bounds, PTVector3 offset)
+		=> FromGDClass(new(bounds.Start + offset.vector, bounds.Size));
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Add)]
+	public static PTBounds AddVectorBounds(PTVector3 offset, PTBounds bounds)
+		=> FromGDClass(new(bounds.Start + offset.vector, bounds.Size));
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Add)]
+	public static PTBounds AddBoundsBounds(PTBounds a, PTBounds b)
+		=> FromGDClass(a.aabb.Merge(b.aabb));
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Sub)]
+	public static PTBounds SubBoundsVector(PTBounds bounds, PTVector3 offset)
+		=> FromGDClass(new(bounds.Start - offset.vector, bounds.Size));
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Sub)]
+	public static PTBounds SubVectorBounds(PTVector3 offset, PTBounds bounds)
+		=> FromGDClass(new(offset.vector - bounds.Start - bounds.Size, bounds.Size));
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Unm)]
+	public static PTBounds Unm(PTBounds b)
+		=> FromGDClass(new(-b.Start - b.Size, b.Size));
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
+	public static PTBounds MulBoundsBounds(PTBounds a, PTBounds b)
+		=> FromGDClass(a.aabb.Intersection(b.aabb));
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
+	public static PTBounds MulBoundsScalar(PTBounds b, double s)
+		=> s < 0 ?
+			FromGDClass(new((b.Start - b.Size) * -(float)s, b.Size * -(float)s)) :
+			FromGDClass(new(b.Start * (float)s, b.Size * (float)s));
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
+	public static PTBounds MulScalarBounds(double s, PTBounds b)
+		=> s < 0 ?
+			FromGDClass(new((-b.Start - b.Size) * -(float)s, b.Size * -(float)s)) :
+			FromGDClass(new(b.Start * (float)s, b.Size * (float)s));
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Div)]
+	public static PTBounds DivBoundsScalar(PTBounds b, double s)
+		=> s < 0 ?
+			FromGDClass(new((-b.Start - b.Size) / -(float)s, b.Size / -(float)s)) :
+			FromGDClass(new(b.Start / (float)s, b.Size / (float)s));
+
+
 	[ScriptMetamethod(ScriptObjectMetamethod.Eq)]
-	public static bool Eq(PTBounds a, PTBounds b)
-	{
-		return a.aabb == b.aabb;
-	}
+	public static bool Eq(PTBounds a, PTBounds b) => a.aabb == b.aabb;
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Lt)]
+	public static bool LtBoundsBounds(PTBounds l, PTBounds g) => g.aabb.Encloses(l.aabb);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Lt)]
+	public static bool LtVectorBounds(PTVector3 l, PTBounds g) => g.aabb.HasPoint(l.vector);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Le)]
+	public static bool LeBoundsBounds(PTBounds l, PTBounds g) => g.aabb.Encloses(l.aabb);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Le)]
+	public static bool LeVectorBounds(PTVector3 l, PTBounds g) => g.aabb.HasPoint(l.vector);
 
 	[ScriptMetamethod(ScriptObjectMetamethod.ToString)]
 	public static string ToString(PTBounds? v)
