@@ -21,6 +21,9 @@ public partial class NPC : Physical
 	private const float NavigationDistance = 2.25f;
 	public const float BodyRotateLerp = 10f;
 	private const float StepHeight = 1.5f;
+	private const float StepLagMax = 2f;
+	private const float StepLagRate = 15f;
+	private float _stepLag;
 	private Tool? _holdingTool;
 	private Seat? _sittingIn;
 	private CharacterModel? _sitPoseModel;
@@ -496,7 +499,7 @@ public partial class NPC : Physical
 
 	public override Node CreateGDNode()
 	{
-		return new CharacterBody3D() { FloorMaxAngle = Mathf.DegToRad(80f) };
+		return new CharacterBody3D() { FloorMaxAngle = Mathf.DegToRad(80f), FloorSnapLength = StepHeight + 0.05f };
 	}
 
 	public override void InitGDNode()
@@ -802,7 +805,9 @@ public partial class NPC : Physical
 			if (this is not Player)
 			{
 				CharBody3D.Velocity = Velocity;
+				float altitudeBefore = CharBody3D.GlobalPosition.Dot(Vertical);
 				CharBody3D.MoveAndSlide();
+				TrackSnapDrop(altitudeBefore, isOnFloor);
 			}
 
 			if (isOnFloor != _lastOnFloorState)
@@ -869,6 +874,43 @@ public partial class NPC : Physical
 		}
 		IsDead = true;
 		Died.Invoke();
+	}
+
+	public override void Process(double delta)
+	{
+		base.Process(delta);
+		if (_stepLag == 0f) return;
+
+		float previousLag = _stepLag;
+		_stepLag = Mathf.Lerp(_stepLag, 0f, MathUtils.ExpDecay((float)delta, StepLagRate));
+		if (Mathf.Abs(_stepLag) < 0.001f) _stepLag = 0f;
+		ShiftStepVisuals(Vertical * (previousLag - _stepLag));
+	}
+
+	private void AddStepLag(float altitudeChange)
+	{
+		if (Mathf.IsZeroApprox(altitudeChange)) return;
+
+		float newLag = Mathf.Clamp(_stepLag + altitudeChange, -StepLagMax, StepLagMax);
+		ShiftStepVisuals(Vertical * (_stepLag - newLag));
+		_stepLag = newLag;
+	}
+
+	internal void TrackSnapDrop(float altitudeBefore, bool wasOnFloor)
+	{
+		float drop = CharBody3D.GlobalPosition.Dot(Vertical) - altitudeBefore;
+		if (wasOnFloor && CharBody3D.IsOnFloor() && drop < -0.01f)
+		{
+			AddStepLag(drop);
+		}
+	}
+
+	protected virtual void ShiftStepVisuals(Vector3 shift)
+	{
+		if (Character is PolytorianModel model)
+		{
+			model.Pivot.GlobalPosition += shift;
+		}
 	}
 
 	[ScriptMethod]
@@ -958,8 +1000,10 @@ public partial class NPC : Physical
 				Vector3 stepUpPoint = SetAxisOf(p, Vertical, hitPos.Dot(Vertical) + 0.01f) + stepTestDir;
 				Vector3 stepUpPointOffset = stepUpPoint - SetAxisOf(p, Vertical, groundAltitude);
 
+				float altitudeBefore = CharBody3D.GlobalPosition.Dot(Vertical);
 				CharBody3D.GlobalPosition += stepUpPointOffset;
 				CharBody3D.Velocity = desiredVelocity;
+				AddStepLag(CharBody3D.GlobalPosition.Dot(Vertical) - altitudeBefore);
 
 				return true;
 			}
