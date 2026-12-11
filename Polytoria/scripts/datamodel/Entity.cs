@@ -73,6 +73,9 @@ public abstract partial class Entity : RigidBody
 		}
 	}
 
+	[VisibleProperty, ScriptProperty]
+	public virtual float Volume => 0;
+
 	public override void Init()
 	{
 		base.Init();

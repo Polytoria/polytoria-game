@@ -157,6 +157,49 @@ public partial class Part : Entity
 		}
 	}
 
+	private static float GetVolumeFactor(ShapeEnum shape)
+	{
+		return shape switch
+		{
+			ShapeEnum.Brick => 1,
+			ShapeEnum.Sphere => MathF.PI * 0.5f / 3f,
+			ShapeEnum.Cylinder => MathF.PI * 0.5f * 0.5f, // extruded circle
+			ShapeEnum.Cone => MathF.PI * 0.5f * 0.5f / 3f, // Corner but with circle instead of square base
+			ShapeEnum.Wedge => 0.5f,
+			ShapeEnum.Corner => 1f / 3f,
+			ShapeEnum.Bevel => MathF.PI * 0.5f * 0.5f, // quarter of a circle, but 2² = 4 times larger
+			ShapeEnum.Concave => 1 - MathF.PI * 0.5f * 0.5f, // complement of the above
+			ShapeEnum.Truss =>
+				12f * 0.1f * 0.1f * 0.8f + 8f * 0.1f * 0.1f * 0.1f + // frame part
+				4f * (0.8f * 0.8f - 0.7f * 0.7f) * 0.1f, // crossbeams part
+			ShapeEnum.Frame => 12 * 0.1f * 0.1f * 0.8f + 8 * 0.1f * 0.1f * 0.1f, // edge thickness = 0.1
+			ShapeEnum.Octant => MathF.PI * 0.5f / 3f, // 8th of a sphere, but 2³ = 8 times larger
+			ShapeEnum.Torus => MathF.PI * MathF.PI / 25f, // = (2 * π² * 0.5² * 2) / 25
+			// tube radius: 0.5, radius to tube center: 2
+			ShapeEnum.BeveledCorner => 2f / 3f, // integral(0, 1){sqrt(1 - x²)² * dx}
+			ShapeEnum.ConcaveCorner => 5f / 3f - MathF.PI * 0.5f, // integral(0, 1){(1 - sqrt(1 - x²))² * dx}
+			ShapeEnum.TriangleCorner => 1f / 6f,
+			ShapeEnum.TriangleConcaveCorner => 1f + MathF.PI * (2f * Mathf.Sqrt2 / 3f - 1.25f),
+			//   ___-o-
+			//  |c/   |
+			// o/  i  |
+			// ||_____|
+			// slice at the middle depth
+
+			// 3 shapes: inner, corner (target), outer
+			//   outer (one of the 3 other parts of the sphere octant lying outside the cube with radius = sqrt(2))
+			// corner = 1 - inner
+			// inner = (inner + 2 outer) - 2 outer
+			// outer = (inner + 3 outer) - (inner + 2 outer)
+			// (inner + 3 outer) = (π * radius³ * 4/3)/8 // sphere/8
+			// (inner + 2 outer) = integral(0, 1){π * sqrt(radius² - x²)² * dx} = π * 5/3
+			_ => 1
+		};
+	}
+
+	[VisibleProperty, ScriptProperty]
+	public override float Volume => Size.X * Size.Y * Size.Z * GetVolumeFactor(Shape);
+
 	internal bool IsHeld = false;
 
 	internal void UpdateShape()
