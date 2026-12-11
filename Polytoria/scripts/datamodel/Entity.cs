@@ -83,7 +83,6 @@ public abstract partial class Entity : RigidBody
 		set
 		{
 			Mass = value * Volume;
-			OnPropertyChanged();
 		}
 	}
 
@@ -104,6 +103,9 @@ public abstract partial class Entity : RigidBody
 				float vol = Volume;
 				Mass *= vol / _lastVolume;
 				_lastVolume = vol;
+				break;
+			case "Mass":
+				OnPropertyChanged("Density");
 				break;
 		}
 	}
