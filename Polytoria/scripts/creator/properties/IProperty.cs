@@ -8,6 +8,7 @@ namespace Polytoria.Creator.Properties;
 
 public interface IProperty
 {
+	bool Editable { get; set; }
 	event Action<object?>? ValueChanged;
 	Type PropertyType { get; set; }
 

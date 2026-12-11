@@ -41,6 +41,17 @@ public sealed partial class BooleanProperty : CheckBox, IProperty<bool>
 		SetPressedNoSignal(_value);
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			if (!IsNodeReady()) return;
+			Disabled = !value;
+		}
+	} = true;
+
 	public override void _Ready()
 	{
 		Refresh();

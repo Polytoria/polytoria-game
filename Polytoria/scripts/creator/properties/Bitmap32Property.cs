@@ -71,6 +71,24 @@ public sealed partial class Bitmap32Property : FoldableContainer, IProperty<uint
 		}
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			if (!IsNodeReady()) return;
+			bool disabled = !value;
+			foreach (Node n in _buttonGrid.GetChildren())
+			{
+				if (n is Button btn)
+				{
+					btn.Disabled = disabled;
+				}
+			}
+		}
+	} = true;
+
 	public override void _Ready()
 	{
 		_buttonGrid = GetNode<GridContainer>("Buttons");

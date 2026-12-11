@@ -51,6 +51,29 @@ public sealed partial class NumberSeriesProperty : Control, IProperty<NumberSeri
 		RefreshList();
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			RefreshEditability();
+		}
+	} = true;
+
+	public void RefreshEditability()
+	{
+		if (!IsNodeReady()) return;
+		_addButton.Disabled = !Editable;
+		foreach (Node n in _points.GetChildren())
+		{
+			if (n is NumberSeriesPoint point)
+			{
+				point.Editable = Editable;
+			}
+		}
+	}
+
 	private void RefreshPreview()
 	{
 		_previewRect.Texture = _value.ToCurveTexture();
@@ -112,6 +135,7 @@ public sealed partial class NumberSeriesProperty : Control, IProperty<NumberSeri
 		_addButton.Pressed += OnAdd;
 
 		Refresh();
+		RefreshEditability();
 	}
 
 	private void OnAdd()

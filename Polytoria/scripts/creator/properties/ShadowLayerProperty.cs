@@ -55,6 +55,27 @@ public sealed partial class ShadowLayerProperty : MarginContainer, IProperty<Sha
 		_blendMode.Select((int)_value.BlendMode);
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			RefreshEditability();
+		}
+	} = true;
+
+	public void RefreshEditability()
+	{
+		if (!IsNodeReady()) return;
+		_offsetX.Editable = Editable;
+		_offsetY.Editable = Editable;
+		_radius.Editable = Editable;
+		_spread.Editable = Editable;
+		_colorBtn.Disabled = !Editable;
+		_blendMode.Disabled = !Editable;
+	}
+
 	public override void _Ready()
 	{
 		_colorBtn = GetNode<Button>("VBox/Row1/Color");
@@ -70,6 +91,7 @@ public sealed partial class ShadowLayerProperty : MarginContainer, IProperty<Sha
 		WireEvents();
 		SetNotifyTransform(true);
 		Refresh();
+		RefreshEditability();
 	}
 
 	public override void _Notification(int what)
