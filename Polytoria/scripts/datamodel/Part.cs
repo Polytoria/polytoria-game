@@ -101,6 +101,8 @@ public partial class Part : Entity
 				UpdateShape();
 			}
 			OnPropertyChanged();
+
+			OnPropertyChanged("Volume");
 		}
 	}
 
