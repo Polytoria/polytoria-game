@@ -76,7 +76,7 @@ public abstract partial class Entity : RigidBody
 	[VisibleProperty, ScriptProperty]
 	public virtual float Volume => 1;
 
-	[Editable, ScriptProperty]
+	[Editable, ScriptProperty, SaveIgnore]
 	public float Density
 	{
 		get => Mass / Volume;
