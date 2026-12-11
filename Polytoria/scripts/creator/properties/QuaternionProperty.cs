@@ -51,6 +51,24 @@ public sealed partial class QuaternionProperty : HBoxContainer, IProperty<Quater
 		_w.SetValueNoSignal(value.W);
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			RefreshEditability();
+		}
+	} = true;
+
+	public void RefreshEditability()
+	{
+		_x.Editable = Editable;
+		_y.Editable = Editable;
+		_z.Editable = Editable;
+		_w.Editable = Editable;
+	}
+
 	public override void _Ready()
 	{
 		_x = GetNode<SpinBox>("X");
@@ -64,6 +82,7 @@ public sealed partial class QuaternionProperty : HBoxContainer, IProperty<Quater
 		ConnectAxis(_w, axisIndex: 3);
 
 		Refresh();
+		RefreshEditability();
 	}
 
 	private void ConnectAxis(SpinBox spinBox, int axisIndex)

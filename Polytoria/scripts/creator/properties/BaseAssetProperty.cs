@@ -44,6 +44,18 @@ public sealed partial class BaseAssetProperty : Control, IProperty<BaseAsset?>
 	private Button _removeButton = null!;
 	private PopupMenu _addMenuPopup = null!;
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			_removeButton.Disabled = !value;
+			_addMenu.Disabled = !value;
+			Refresh();
+		}
+	} = true;
+
 	public void Refresh()
 	{
 		ClearProperty();
@@ -73,7 +85,7 @@ public sealed partial class BaseAssetProperty : Control, IProperty<BaseAsset?>
 
 			foreach (PropertyInfo property in baseAsset.GetEditableProperties())
 			{
-				_propertyLayout.AddChild(UI.Properties.CreatePropertyControl([baseAsset], property));
+				_propertyLayout.AddChild(UI.Properties.CreatePropertyControl([baseAsset], property, Editable));
 			}
 		}
 		else

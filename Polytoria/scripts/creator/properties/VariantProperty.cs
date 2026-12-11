@@ -21,6 +21,8 @@ public sealed partial class VariantProperty : Control, IProperty<Variant>
 	[Export] private Control _controlNode = null!;
 	private Control? _valueNode;
 
+	private bool _editable = true;
+
 	public Variant Value
 	{
 		get => _value;
@@ -28,6 +30,25 @@ public sealed partial class VariantProperty : Control, IProperty<Variant>
 		{
 			_value = value;
 			Apply();
+		}
+	}
+
+	public bool Editable
+	{
+		get => _editable;
+		set
+		{
+			_editable = value;
+			RefreshEditability();
+		}
+	}
+
+	public void RefreshEditability()
+	{
+		_variantEnumNode.Disabled = !Editable;
+		if (_valueNode is IProperty prop)
+		{
+			prop.Editable = Editable;
 		}
 	}
 
@@ -94,6 +115,7 @@ public sealed partial class VariantProperty : Control, IProperty<Variant>
 		}
 
 		Refresh();
+		RefreshEditability();
 	}
 
 	private void OnInnerValueChanged(object? inner)

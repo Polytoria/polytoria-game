@@ -45,6 +45,16 @@ public sealed partial class EnumProperty : OptionButton, IProperty<int>
 		Selected = Value;
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			Disabled = !value;
+		}
+	} = true;
+
 	public override void _Ready()
 	{
 		CreatorEnumOptionsAttribute? options = PropertyType.GetCustomAttribute<CreatorEnumOptionsAttribute>();

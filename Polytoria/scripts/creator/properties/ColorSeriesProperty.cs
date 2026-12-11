@@ -50,6 +50,28 @@ public sealed partial class ColorSeriesProperty : Control, IProperty<ColorSeries
 		RefreshList();
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			RefreshEditability();
+		}
+	} = true;
+
+	public void RefreshEditability()
+	{
+		_addButton.Disabled = !Editable;
+		foreach (Node n in _points.GetChildren())
+		{
+			if (n is ColorSeriesPoint point)
+			{
+				point.Editable = Editable;
+			}
+		}
+	}
+
 	private void RefreshPreview()
 	{
 		_previewRect.Texture = _value.ToGradientTexture1D();
@@ -115,6 +137,7 @@ public sealed partial class ColorSeriesProperty : Control, IProperty<ColorSeries
 		_addButton.Pressed += OnAdd;
 
 		Refresh();
+		RefreshEditability();
 	}
 
 	private void OnAdd()

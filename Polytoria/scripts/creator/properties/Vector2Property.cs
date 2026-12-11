@@ -46,6 +46,22 @@ public sealed partial class Vector2Property : HBoxContainer, IProperty<Vector2>
 		_y.SetValueNoSignal(value.Y);
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			RefreshEditability();
+		}
+	} = true;
+
+	public void RefreshEditability()
+	{
+		_x.Editable = Editable;
+		_y.Editable = Editable;
+	}
+
 	public override void _Ready()
 	{
 		_x = GetNode<SpinBox>("X");
@@ -55,6 +71,7 @@ public sealed partial class Vector2Property : HBoxContainer, IProperty<Vector2>
 		ConnectAxis(_y, axisIndex: 1);
 
 		Refresh();
+		RefreshEditability();
 	}
 
 	private void ConnectAxis(SpinBox spinBox, int axisIndex)

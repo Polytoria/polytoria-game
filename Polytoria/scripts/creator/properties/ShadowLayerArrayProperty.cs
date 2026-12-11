@@ -49,6 +49,29 @@ public sealed partial class ShadowLayerArrayProperty : VBoxContainer, IProperty<
 		}
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			RefreshEditability();
+		}
+	} = true;
+
+	public void RefreshEditability()
+	{
+		_addButton.Disabled = !Editable;
+		foreach (Node n in _layersContainer.GetChildren())
+		{
+			if (n is ShadowLayerProperty prop)
+			{
+				prop.Editable = Editable;
+			}
+		}
+	}
+
+
 	public override void _Ready()
 	{
 		_layersContainer = GetNode<VBoxContainer>("Layers");
@@ -63,6 +86,7 @@ public sealed partial class ShadowLayerArrayProperty : VBoxContainer, IProperty<
 		};
 
 		Refresh();
+		RefreshEditability();
 	}
 
 	private Node CreateLayerRow(int index)

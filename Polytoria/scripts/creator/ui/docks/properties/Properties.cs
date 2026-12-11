@@ -25,6 +25,7 @@ public sealed partial class Properties : TabContainer
 	}
 
 	private static readonly Type _editable = typeof(EditableAttribute);
+	private static readonly Type _visibleProperty = typeof(VisiblePropertyAttribute);
 	private static readonly Type _obsolete = typeof(Attributes.ObsoleteAttribute);
 	private PackedScene _propertiesPacked = GD.Load<PackedScene>("res://scenes/creator/docks/properties/properties_view.tscn");
 	private static readonly Texture2D _arrowDown = GD.Load<Texture2D>("res://assets/textures/ui-icons/chevron-down.svg");
@@ -164,7 +165,9 @@ public sealed partial class Properties : TabContainer
 
 		foreach (PropertyInfo property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
 		{
-			if (!property.IsDefined(_editable, false)) continue;
+			bool canEdit = property.IsDefined(_editable, false);
+			bool canSee = canEdit || property.IsDefined(_visibleProperty, false);
+			if (!canSee) continue;
 			if (property.IsDefined(_obsolete, false)) continue;
 
 			// Skip if is hidden
@@ -178,7 +181,7 @@ public sealed partial class Properties : TabContainer
 			List<NetworkedObject> targets = multiple != null ? new(multiple) : [instance];
 			try
 			{
-				layout.AddChild(CreatePropertyControl(targets, property));
+				layout.AddChild(CreatePropertyControl(targets, property, canEdit));
 			}
 			catch (Exception ex)
 			{
@@ -270,7 +273,7 @@ public sealed partial class Properties : TabContainer
 		arrow.Texture = folded ? _arrowRight : _arrowDown;
 	}
 
-	public static Control CreatePropertyControl(List<NetworkedObject> networkedObjects, PropertyInfo property)
+	public static Control CreatePropertyControl(List<NetworkedObject> networkedObjects, PropertyInfo property, bool editable)
 	{
 		HBoxContainer container = new();
 		PropertyLabel t = new()
@@ -289,6 +292,7 @@ public sealed partial class Properties : TabContainer
 		var editableAttr = property.GetCustomAttribute<EditableAttribute>();
 
 		IProperty input = Globals.LoadProperty(property.PropertyType, editableAttr?.CustomPropertyControl);
+		input.Editable = editable;
 		Control c = (Control)input;
 		c.SizeFlagsStretchRatio = 0.6f;
 

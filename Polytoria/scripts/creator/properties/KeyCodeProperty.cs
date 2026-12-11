@@ -47,6 +47,16 @@ public sealed partial class KeyCodeProperty : Button, IProperty<KeyCodeEnum>
 		Text = _listening ? "Press a key..." : UIInteractionPrompt.GetKeyLabel(Value);
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			Disabled = !value;
+		}
+	} = true;
+
 	public override void _Ready()
 	{
 		Pressed += OnPressed;

@@ -44,6 +44,22 @@ public sealed partial class NumberRangeProperty : Control, IProperty<NumberRange
 		_maxBox.SetValueNoSignal(Value.Max);
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			RefreshEditability();
+		}
+	} = true;
+
+	public void RefreshEditability()
+	{
+		_minBox.Editable = Editable;
+		_maxBox.Editable = Editable;
+	}
+
 	public override void _Ready()
 	{
 		_minBox = GetNode<SpinBox>("Min");
@@ -62,5 +78,6 @@ public sealed partial class NumberRangeProperty : Control, IProperty<NumberRange
 		};
 
 		Refresh();
+		RefreshEditability();
 	}
 }

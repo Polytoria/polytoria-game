@@ -46,6 +46,16 @@ public sealed partial class ColorProperty : Button, IProperty<Color>
 		_preview.BgColor = _value;
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			Disabled = !value;
+		}
+	} = true;
+
 	public override void _Ready()
 	{
 		_preview = (StyleBoxFlat)GetNode<Panel>("Panel").GetThemeStylebox("panel");
