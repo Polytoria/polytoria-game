@@ -200,7 +200,7 @@ public partial class UIScrollView : UIContainer
 			Vector2 targetPos = instance.NodeControl.GlobalPosition - content.GlobalPosition;
 			Vector2 targetCenter = targetPos + (instance.AbsoluteSize / 2.0f) - (AbsoluteSize / 2.0f);
 			Scroll(
-				targetCenter.X + (int)Math.Floor(offset?.X ?? 0), 
+				targetCenter.X + (int)Math.Floor(offset?.X ?? 0),
 				targetCenter.Y + (int)Math.Floor(offset?.Y ?? 0)
 			);
 		}).CallDeferred();
