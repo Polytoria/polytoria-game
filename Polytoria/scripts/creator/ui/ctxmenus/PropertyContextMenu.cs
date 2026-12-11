@@ -16,7 +16,7 @@ public partial class PropertyContextMenu : ContextMenu
 	{
 		base._Ready();
 		AddIconItem("copy", "Copy Property", 1);
-		AddIconItem("clipboard", "Paste Property", 2);
+		if (Target.PropertyPair.Editable) AddIconItem("clipboard", "Paste Property", 2);
 		AddIconItem("", "Copy Property Name", 3);
 
 		// Disable paste if no clipboard, or is not the same type
