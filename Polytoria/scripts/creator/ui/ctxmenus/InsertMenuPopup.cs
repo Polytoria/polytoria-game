@@ -57,6 +57,7 @@ public partial class InsertMenuPopup : PopupPanel
 			"InteractionPrompt",
 			"NetworkEvent",
 			"BindableEvent",
+			"BroadcastEvent"
 		},
 		[new() { Title = "Values", RecommendOn = [typeof(Folder)] }] = new()
 		{
