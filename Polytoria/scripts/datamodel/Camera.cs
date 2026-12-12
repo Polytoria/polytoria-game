@@ -73,7 +73,7 @@ public sealed partial class Camera : Dynamic
 
 	internal Camera3D Camera3D = null!;
 	internal bool IsTurning => _turning;
-	private PhysicsIntersectRayResult3D rayResult3D = new ();
+	private PhysicsIntersectRayResult3D rayResult3D = new();
 
 	[Editable, ScriptProperty, DefaultValue(CameraModeEnum.Follow)]
 	public CameraModeEnum Mode
