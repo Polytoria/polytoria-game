@@ -37,6 +37,7 @@ public partial class Part : Entity
 		base.Init();
 		GDNode3D.AddChild(_collider = new(), false, Node.InternalMode.Back);
 		SetRemoteLinkTarget(_collider, GDNode3D);
+		ShapeToPhysical.Add(_collider, this);
 
 		if (_debugFace)
 		{
