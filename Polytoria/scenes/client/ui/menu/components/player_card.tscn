@@ -22,11 +22,11 @@ custom_minimum_size = Vector2(0, 80)
 size_flags_horizontal = 3
 theme_override_styles/panel = SubResource("StyleBoxFlat_n5wx0")
 script = ExtResource("1_0b11k")
+_unmutedIcon = ExtResource("4_spk")
+_mutedIcon = ExtResource("5_spkm")
 _reportButton = NodePath("Layout/Layout/Report")
 _profileButton = NodePath("Layout/Layout/Profile")
 _muteButton = NodePath("Layout/Layout/Mute")
-_unmutedIcon = ExtResource("4_spk")
-_mutedIcon = ExtResource("5_spkm")
 
 [node name="Layout" type="HBoxContainer" parent="." unique_id=381112069]
 layout_mode = 2

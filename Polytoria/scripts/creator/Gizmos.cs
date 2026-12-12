@@ -58,6 +58,7 @@ public sealed partial class Gizmos : Node
 	private readonly Dictionary<Dynamic, Transform3D> _initialRelativeTransforms = [];
 	private Transform3D _pivotStart;
 	private CreatorHistory _history = null!;
+	private PhysicsIntersectRayResult3D rayResult3D = new();
 
 	public void Attach(World game)
 	{
@@ -482,12 +483,12 @@ public sealed partial class Gizmos : Node
 		query.CollideWithBodies = true;
 		query.CollisionMask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3);
 
-		Godot.Collections.Dictionary? intersection = Root.World3D.DirectSpaceState.IntersectRay(query);
+		bool hit = Root.World3D.DirectSpaceState.IntersectRayInto(query, rayResult3D);
 
 		Dynamic? hoveringOn = null;
-		if (intersection.Count > 0)
+		if (hit)
 		{
-			Node collider = (Node)(GodotObject)intersection["collider"];
+			Node collider = (Node)rayResult3D.Collider;
 			hoveringOn = Dynamic.GetDynFromCreatorBounds(collider);
 			if (hoveringOn == null && collider is CollisionObject3D colObj)
 			{
@@ -815,12 +816,12 @@ public sealed partial class Gizmos : Node
 
 		query.Exclude = excludeArray;
 
-		Godot.Collections.Dictionary intersection = Root.World3D.DirectSpaceState.IntersectRay(query);
+		bool hit = Root.World3D.DirectSpaceState.IntersectRayInto(query, rayResult3D);
 
-		if (intersection.Count > 0)
+		if (hit)
 		{
-			Vector3 pos = (Vector3)intersection["position"];
-			Vector3 hitNormal = (Vector3)intersection["normal"];
+			Vector3 pos = rayResult3D.Position;
+			Vector3 hitNormal = rayResult3D.Normal;
 			float snapAmount = CreatorService.Interface.MoveSnapping;
 
 			Dynamic primary = DragSelected.Contains(_dragTarget!) ? _dragTarget! : DragSelected[0];

@@ -54,6 +54,18 @@ corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
 expand_margin_bottom = 2.0
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_holddarken"]
+bg_color = Color(0, 0, 0, 0.28235295)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_holdfill"]
+bg_color = Color(1, 1, 1, 1)
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gbck0"]
 content_margin_left = 8.0
 content_margin_top = 8.0
@@ -70,18 +82,6 @@ corner_radius_top_right = 8
 corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
 expand_margin_bottom = 2.0
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_holddarken"]
-bg_color = Color(0, 0, 0, 0.28235295)
-corner_radius_top_left = 8
-corner_radius_top_right = 8
-corner_radius_bottom_right = 8
-corner_radius_bottom_left = 8
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_holdfill"]
-bg_color = Color(1, 1, 1, 1)
-corner_radius_bottom_right = 8
-corner_radius_bottom_left = 8
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gwnx0"]
 content_margin_left = 8.0
@@ -560,14 +560,16 @@ theme_override_styles/hover = SubResource("StyleBoxFlat_tesjd")
 theme_override_styles/disabled = SubResource("StyleBoxFlat_02xn0")
 text = "Purchase"
 
-[node name="HoldDarken" type="Panel" parent="Pivot/Pivot/Panel/Layout/Layout/Options/Purchase"]
+[node name="HoldDarken" type="Panel" parent="Pivot/Pivot/Panel/Layout/Layout/Options/Purchase" unique_id=1878383195]
 layout_mode = 1
+anchors_preset = 9
 anchor_bottom = 1.0
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_holddarken")
 
-[node name="HoldFill" type="Panel" parent="Pivot/Pivot/Panel/Layout/Layout/Options/Purchase"]
+[node name="HoldFill" type="Panel" parent="Pivot/Pivot/Panel/Layout/Layout/Options/Purchase" unique_id=698549955]
 layout_mode = 1
+anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_top = -4.0

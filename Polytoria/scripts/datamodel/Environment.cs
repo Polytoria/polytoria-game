@@ -9,6 +9,7 @@ using Polytoria.Shared;
 using Polytoria.Utils;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace Polytoria.Datamodel;
 
@@ -68,6 +69,10 @@ public sealed partial class Environment : Instance
 
 	private NavigationRegion3D _navRegion = null!;
 	private NavigationMesh _navMesh = null!;
+	private PhysicsIntersectRayResult3D rayResult3D = new();
+	private PhysicsIntersectShapeResult3D shapeResult3D = new();
+	private PhysicsCastMotionResult3D motionResult3D = new();
+	private PhysicsGetRestInfoResult3D restInfoResult3D = new();
 
 	[Editable, ScriptProperty]
 	public Vector3 Gravity
@@ -268,7 +273,7 @@ public sealed partial class Environment : Instance
 			Exclude = PhysicalsToArray(ignoreList),
 		};
 
-		return Root.World3D.DirectSpaceState.IntersectRay(query).Count == 0;
+		return Root.World3D.DirectSpaceState.IntersectRayInto(query, rayResult3D);
 	}
 
 	[ScriptMethod]
@@ -293,22 +298,22 @@ public sealed partial class Environment : Instance
 		while (true)
 		{
 			query.Exclude = ignoreRids;
-			Godot.Collections.Dictionary result = spaceState.IntersectRay(query);
+			bool hit = spaceState.IntersectRayInto(query, rayResult3D);
 
-			if (result.Count == 0) break;
+			if (!hit) break;
 
-			Rid colliderRid = (Rid)result["rid"];
+			Rid colliderRid = rayResult3D.ColliderRid;
 			ignoreRids.Add(colliderRid);
 
-			Node collider = (Node)(GodotObject)result["collider"];
+			Node collider = (Node)rayResult3D.Collider;
 			Instance? instance = ColliderToInstance(collider);
 			if (instance is Physical p)
 			{
 				if ((p.RayPassthrough & passthroughMask) != 0) continue;
 			}
 
-			Vector3 hitPos = (Vector3)result["position"];
-			Vector3 normal = (Vector3)result["normal"];
+			Vector3 hitPos = rayResult3D.Position;
+			Vector3 normal = rayResult3D.Normal;
 			return new()
 			{
 				Origin = origin,
@@ -337,23 +342,22 @@ public sealed partial class Environment : Instance
 
 		while (true)
 		{
-			Godot.Collections.Dictionary result = spaceState.IntersectRay(new PhysicsRayQueryParameters3D
+			bool hit = spaceState.IntersectRayInto(new PhysicsRayQueryParameters3D
 			{
 				From = origin,
 				To = origin + direction.Normalized() * maxDistance,
 				CollideWithAreas = true,
 				CollideWithBodies = true,
 				Exclude = ignoreRids
-			});
+			}, rayResult3D);
 
-			if (result.Count == 0)
-				break;
+			if (!hit) break;
 
-			Vector3 hitPos = (Vector3)result["position"];
-			Vector3 normal = (Vector3)result["normal"];
-			Rid colliderRid = (Rid)result["rid"];
+			Vector3 hitPos = rayResult3D.Position;
+			Vector3 normal = rayResult3D.Normal;
+			Rid colliderRid = rayResult3D.ColliderRid;
 			ignoreRids.Add(colliderRid);
-			Node collider = (Node)(GodotObject)result["collider"];
+			Node collider = (Node)rayResult3D.Collider;
 
 			rayResults.Add(new()
 			{
@@ -393,21 +397,21 @@ public sealed partial class Environment : Instance
 		while (true)
 		{
 			query.Exclude = ignoreRids;
-			Godot.Collections.Dictionary result = spaceState.IntersectRay(query);
+			bool hit = spaceState.IntersectRayInto(query, rayResult3D);
 
-			if (result.Count == 0) break;
+			if (!hit) break;
 
-			Node collider = (Node)(GodotObject)result["collider"];
+			Node collider = (Node)rayResult3D.Collider;
 			Instance? instance = ColliderToInstance(collider);
-			Rid colliderRid = (Rid)result["rid"];
+			Rid colliderRid = rayResult3D.ColliderRid;
 			ignoreRids.Add(colliderRid);
 
 			// possibly janky workaround for CanCollide=true parts being hit twice
 			if (instance != null && instance == prevInstance) continue;
 			prevInstance = instance;
 
-			Vector3 hitPos = (Vector3)result["position"];
-			Vector3 normal = (Vector3)result["normal"];
+			Vector3 hitPos = rayResult3D.Position;
+			Vector3 normal = rayResult3D.Normal;
 			rayResults.Add(new()
 			{
 				Origin = origin,
@@ -492,17 +496,19 @@ public sealed partial class Environment : Instance
 			query.Exclude = PhysicalsToArray(ignoreList);
 		}
 
-		Godot.Collections.Array<Godot.Collections.Dictionary> results = spaceState.IntersectShape(query, MaxOverlaps);
+		shapeResult3D.MaxIntersections = MaxOverlaps;
+		bool hit = spaceState.IntersectShapeInto(query, shapeResult3D);
 		HashSet<Instance> intersects = [];
 
-		foreach (Godot.Collections.Dictionary result in results)
+		int count = shapeResult3D.GetIntersectionCount();
+		for (int i = 0; i < count; i++)
 		{
-			Node collider = (Node)(GodotObject)result["collider"];
-			Instance? i = ColliderToInstance(collider);
+			Node collider = (Node)shapeResult3D.GetCollider(i);
+			Instance? instance = ColliderToInstance(collider);
 
-			if (i != null)
+			if (instance != null)
 			{
-				intersects.Add(i);
+				intersects.Add(instance);
 			}
 		}
 
@@ -560,24 +566,24 @@ public sealed partial class Environment : Instance
 			query.Exclude = ignoreRids;
 
 			// where do we hit?
-			float[] fractions = spaceState.CastMotion(query);
-			float collisionFraction = fractions[1];
+			spaceState.CastMotionInto(query, motionResult3D);
+			float collisionFraction = motionResult3D.SafeFraction;
 			if (collisionFraction == 1f) break; // moved all of the way, no collision
 
 			// what do we hit?
 			query.Transform = transform.Translated(motion * (collisionFraction + 1e-5f));
-			Godot.Collections.Dictionary result = spaceState.GetRestInfo(query);
-			if (result.Count == 0) break;
+			bool hit = spaceState.GetRestInfoInto(query, restInfoResult3D);
+			if (!hit) break;
 
-			Rid colliderRid = (Rid)result["rid"];
+			Rid colliderRid = restInfoResult3D.ColliderRid;
 			ignoreRids.Add(colliderRid);
 
 			// GetRestInfo doesn't provide the collider, grab it manually
-			Node collider = (Node)GodotObject.InstanceFromId((ulong)result["collider_id"])!;
+			Node collider = (Node)GodotObject.InstanceFromId(restInfoResult3D.ColliderId)!;
 			Instance? instance = ColliderToInstance(collider);
 
-			Vector3 hitPos = (Vector3)result["point"];
-			Vector3 normal = (Vector3)result["normal"];
+			Vector3 hitPos = restInfoResult3D.Point;
+			Vector3 normal = restInfoResult3D.Normal;
 			results.Add(new()
 			{
 				Origin = transform.Origin,

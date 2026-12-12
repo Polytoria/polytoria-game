@@ -73,6 +73,7 @@ public sealed partial class Camera : Dynamic
 
 	internal Camera3D Camera3D = null!;
 	internal bool IsTurning => _turning;
+	private PhysicsIntersectRayResult3D rayResult3D = new();
 
 	[Editable, ScriptProperty, DefaultValue(CameraModeEnum.Follow)]
 	public CameraModeEnum Mode
@@ -550,11 +551,11 @@ public sealed partial class Camera : Dynamic
 				// Fliter only clipping layers
 				_clipQuery.CollisionMask = Entity.CameraClipCollisionLayerMask;
 
-				using Dictionary result = spaceState.IntersectRay(_clipQuery);
+				bool hit = spaceState.IntersectRayInto(_clipQuery, rayResult3D);
 
-				if (result.Count > 0)
+				if (hit)
 				{
-					Vector3 hitPoint = (Vector3)result["position"];
+					Vector3 hitPoint = rayResult3D.Position;
 
 					float hitDist = origin.DistanceTo(hitPoint) - ClipSafeMargin;
 					finalizedZoom = Mathf.Max(0, hitDist);

@@ -6,6 +6,7 @@ using Godot;
 using Polytoria.Client.Networking;
 using Polytoria.Utils.DTOs;
 using System.Collections.Generic;
+using System.Reflection.Emit;
 
 namespace Polytoria.Datamodel;
 
@@ -41,6 +42,8 @@ public sealed class NetMotion(Dynamic dyn)
 	private const float MoverSpeed = 8f;
 	private const float FallTolerance = 0.4f;
 
+	private static PhysicsCastMotionResult3D motionResult3D = new();
+	private static PhysicsIntersectShapeResult3D shapeResult3D = new();
 	private static PhysicsShapeQueryParameters3D? _hitQuery;
 	private static ulong _moverFrame = ulong.MaxValue;
 	private static ulong _castFrame = ulong.MaxValue;
@@ -765,13 +768,13 @@ public sealed class NetMotion(Dynamic dyn)
 			{
 				if (budgeted && CastBudgetSpent) return clearTime;
 				ulong start = Time.GetTicksUsec();
-				float[] cast = space.CastMotion(query);
+				space.CastMotionInto(query, motionResult3D);
 				AddCastTime(start);
-				if (cast[0] >= 1) break;
-				if (!IsMoverHit(space, query, cast[1], rid))
+				if (motionResult3D.SafeFraction >= 1) break;
+				if (!IsMoverHit(space, query, motionResult3D.UnsafeFraction, rid))
 				{
 					hit = true;
-					return segmentStart + (segmentEnd - segmentStart) * cast[0];
+					return segmentStart + (segmentEnd - segmentStart) * motionResult3D.SafeFraction;
 				}
 			}
 			clearTime = segmentEnd;
@@ -814,16 +817,18 @@ public sealed class NetMotion(Dynamic dyn)
 		Transform3D castStart = query.Transform;
 		query.Transform = castStart.Translated(query.Motion * reach);
 		ulong start = Time.GetTicksUsec();
-		var hits = space.IntersectShape(query, 8);
+		shapeResult3D.MaxIntersections = 8;
+		bool hit = space.IntersectShapeInto(query, shapeResult3D);
 		AddCastTime(start);
 		query.Transform = castStart;
-		if (hits.Count == 0) return false;
-		foreach (var hit in hits)
+		if (!hit) return false;
+		int count = shapeResult3D.GetIntersectionCount();
+		for (int i = 0; i < count; i++)
 		{
-			Rid rid = (Rid)hit["rid"];
+			Rid rid = shapeResult3D.GetColliderRid(i);
 			if (rid != self)
 			{
-				if (hit["collider"].AsGodotObject() is not Node node) return false;
+				if (shapeResult3D.GetCollider(i) is not Node node) return false;
 				if (NetworkedObject.GetNetObjFromProxy(node) is not Physical physical || IsSettled(physical)) return false;
 			}
 			_moverRids.Add(rid);
@@ -834,10 +839,13 @@ public sealed class NetMotion(Dynamic dyn)
 
 	private static bool IsStartBlocked(PhysicsDirectSpaceState3D space, PhysicsShapeQueryParameters3D query, Rid self)
 	{
-		foreach (var hit in space.IntersectShape(query, 8))
+		shapeResult3D.MaxIntersections = 8;
+		space.IntersectShapeInto(query, shapeResult3D);
+		int count = shapeResult3D.GetIntersectionCount();
+		for (int i = 0; i < count; i++)
 		{
-			if ((Rid)hit["rid"] == self) continue;
-			if (hit["collider"].AsGodotObject() is not Node node) return true;
+			if (shapeResult3D.GetColliderRid(i) == self) continue;
+			if (shapeResult3D.GetCollider(i) is not Node node) return true;
 			if (NetworkedObject.GetNetObjFromProxy(node) is not Physical physical || IsSettled(physical)) return true;
 		}
 		return false;

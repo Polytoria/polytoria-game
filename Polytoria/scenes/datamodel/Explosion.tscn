@@ -37,9 +37,6 @@ shading_mode = 0
 vertex_color_use_as_albedo = true
 billboard_mode = 3
 billboard_keep_scale = true
-particles_anim_h_frames = 1
-particles_anim_v_frames = 1
-particles_anim_loop = false
 
 [sub_resource type="BoxMesh" id="BoxMesh_if2bs"]
 material = SubResource("StandardMaterial3D_qpgj2")
