@@ -836,7 +836,7 @@ public sealed partial class Player : NPC
 		if (!Root.Network.IsServer) return; // Respawn on server only
 
 		// Respawn on client
-		await Globals.Singleton.WaitAsync(RespawnTime);
+		await Globals.Singleton.WaitAsync(Mathf.Max(RespawnTime, 0.001f));
 		if (IsDeleted) return;
 		Respawn();
 	}
@@ -1055,7 +1055,7 @@ public sealed partial class Player : NPC
 		Tool tool = (Tool)netObj;
 
 		Character?.SetBlendValue(CharacterModel.CharacterModelBlendEnum.ToolHoldRight, 0);
-		tool.Parent = Inventory;
+		if (!tool.IsDeleted) tool.Parent = Inventory;
 		HoldingTool = null;
 		tool.InvokeUnequipped();
 		InternalDetachTool();
@@ -1082,6 +1082,7 @@ public sealed partial class Player : NPC
 		StaminaRegen = Root.PlayerDefaults.StaminaRegen;
 		StaminaBurn = Root.PlayerDefaults.StaminaBurn;
 		JumpPower = Root.PlayerDefaults.JumpPower;
+		MaxSlopeAngle = Root.PlayerDefaults.MaxSlopeAngle;
 		RespawnTime = Root.PlayerDefaults.RespawnTime;
 		KeepInventory = Root.PlayerDefaults.KeepInventory;
 		UseHeadTurning = Root.PlayerDefaults.UseHeadTurning;
@@ -1101,6 +1102,7 @@ public sealed partial class Player : NPC
 		Health = MaxHealth;
 		Anchored = false;
 
+		if (Root.Network.IsServer) Root.Network.PropSync.BroadcastBatchedProps();
 		Rpc(nameof(NetRespawned));
 	}
 

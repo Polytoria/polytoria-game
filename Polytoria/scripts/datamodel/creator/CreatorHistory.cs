@@ -5,6 +5,7 @@
 using Godot;
 using Polytoria.Attributes;
 using Polytoria.Scripting;
+using Polytoria.Shared;
 using System;
 using System.Collections.Generic;
 
@@ -31,7 +32,14 @@ public sealed partial class CreatorHistory : Instance
 
 		foreach (PTCallback callback in action.UndoCallbacks)
 		{
-			callback?.Invoke();
+			try
+			{
+				callback?.Invoke();
+			}
+			catch (Exception ex)
+			{
+				PT.PrintErr(ex);
+			}
 		}
 
 		_redoStack.Push(action);
@@ -49,7 +57,14 @@ public sealed partial class CreatorHistory : Instance
 
 		foreach (PTCallback callback in action.DoCallbacks)
 		{
-			callback?.Invoke();
+			try
+			{
+				callback?.Invoke();
+			}
+			catch (Exception ex)
+			{
+				PT.PrintErr(ex);
+			}
 		}
 
 		_undoStack.Push(action);

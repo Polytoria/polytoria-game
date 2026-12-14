@@ -290,6 +290,17 @@ public partial class NPC : Physical
 	}
 
 	[Editable, ScriptProperty]
+	public float MaxSlopeAngle
+	{
+		get => Mathf.RadToDeg(CharBody3D.FloorMaxAngle);
+		set
+		{
+			CharBody3D.FloorMaxAngle = Mathf.DegToRad(value);
+			OnPropertyChanged();
+		}
+	}
+
+	[Editable, ScriptProperty]
 	public PlayerMovementModeEnum MovementMode
 	{
 		get => _movementMode;

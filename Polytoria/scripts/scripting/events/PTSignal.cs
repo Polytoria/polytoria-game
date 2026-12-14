@@ -112,6 +112,7 @@ public class PTSignal : IScriptObject
 		_ptSet ??= [];
 		if (!_ptSet.Add(action)) return sc;
 		(_ptCallbacks ??= []).Add(action);
+		action.SignalConnections++;
 		if (action.FromScript != null)
 		{
 			AddThisSignalToScript(action.FromScript);
@@ -227,8 +228,10 @@ public class PTSignal : IScriptObject
 	public void Disconnect(PTCallback action)
 	{
 		if (_ptSet?.Remove(action) != true) return;
-		_ptCallbacks?.Remove(action);
-		ScriptService.FreePTCallback(action);
+		int index = _ptCallbacks?.LastIndexOf(action) ?? -1;
+		if (index >= 0) _ptCallbacks!.RemoveAt(index);
+		if (--action.SignalConnections <= 0)
+			ScriptService.FreePTCallback(action);
 
 		if (action.FromScript != null)
 		{
@@ -471,7 +474,7 @@ public class PTSignal : IScriptObject
 		{
 			foreach (var cb in _ptCallbacks)
 			{
-				if (cb != null && !cb.Disposed)
+				if (cb != null && !cb.Disposed && --cb.SignalConnections <= 0)
 				{
 					ScriptService.FreePTCallback(cb);
 				}

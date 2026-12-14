@@ -316,6 +316,7 @@ public sealed partial class Properties : TabContainer
 			Dictionary<NetworkedObject, object?> previewOldValues = [];
 
 			NetworkedObject first = networkedObjects[0];
+			if (first.IsDeleted) return;
 			input.SetValue(property.GetValue(first));
 			World root = first.Root;
 

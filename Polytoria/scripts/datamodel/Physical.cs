@@ -621,9 +621,9 @@ public partial class Physical : Dynamic
 		if (!_canTouch)
 		{
 			_canTouch = true;
-			PT.CallOnMainThread(() =>
+			PT.CallDeferred(() =>
 			{
-				PhysicalArea?.Monitoring = true;
+				PhysicalArea?.Monitoring = _canTouch;
 			});
 		}
 	}
@@ -633,9 +633,9 @@ public partial class Physical : Dynamic
 		if (_canTouch)
 		{
 			_canTouch = false;
-			PT.CallOnMainThread(() =>
+			PT.CallDeferred(() =>
 			{
-				PhysicalArea?.Monitoring = false;
+				PhysicalArea?.Monitoring = _canTouch;
 			});
 		}
 	}
