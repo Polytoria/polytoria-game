@@ -23,6 +23,7 @@ public partial class TextEditorRoot : Node
 	private const int DiagDelay = 500;
 
 	[Export] public TextEditorField CodeEditor = null!;
+	internal FontVariation? CodeEditorFont { get; private set; }
 	public TextEditorContainer Container = null!;
 	public bool Saved = false;
 
@@ -92,8 +93,11 @@ public partial class TextEditorRoot : Node
 		CodeEditor.GetMenu().AddItem("Format Script", id: FormatMenuId);
 		CodeEditor.GetMenu().IdPressed += OnContextMenuIdPressed;
 
+		CodeEditorFont = CodeEditor.GetThemeFont("font") as FontVariation;
+
 		CreatorSettingsService.Instance.Changed += OnCreatorSettingChanged;
 		ApplyIndentSettings();
+		ApplyFontSettings();
 
 		CodeEditor.GuiInput += OnCodeEditGUIInput;
 
@@ -142,6 +146,21 @@ public partial class TextEditorRoot : Node
 		{
 			ApplyIndentSettings();
 		}
+
+		if (e.Key == CreatorSettingKeys.CodeEditor.EditorLigatures)
+		{
+			ApplyFontSettings();
+		}
+	}
+
+	private void ApplyFontSettings()
+	{
+		var ts = TextServerManager.GetPrimaryInterface();
+		var features = CodeEditorFont?.OpentypeFeatures;
+		features?[ts.NameToTag("calt")] = CreatorSettingsService.Instance.Get<bool>(CreatorSettingKeys.CodeEditor.EditorLigatures) ? 1 : 0;
+		CodeEditorFont?.OpentypeFeatures = features;
+		CodeEditor.RemoveThemeFontOverride("font");
+		CodeEditor.AddThemeFontOverride("font", CodeEditorFont);
 	}
 
 	private void ApplyIndentSettings()
