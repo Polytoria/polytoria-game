@@ -155,6 +155,24 @@ public static class CreatorSettingsRegistry
 				]
 			});
 
+		defs.Add(CreatorSettingKeys.CodeEditor.EditorLigatures,
+			new SettingDef<bool>
+			{
+				Key = CreatorSettingKeys.CodeEditor.EditorLigatures,
+				SectionKey = "code_editor",
+				Label = "Joined Letters (Ligatures)",
+				Description = "Joins multiple letters together like /=, ==, ~=",
+				ValueKind = SettingValueKind.Bool,
+				ControlKind = SettingControlKind.Toggle,
+				DefaultValue = true,
+				Conditions = [
+					new SettingCondition<PreferredEditorEnum>() {
+						Target = CreatorSettingKeys.CodeEditor.PreferredEditor,
+						Predicate = x => x == PreferredEditorEnum.BuiltIn
+					}
+				]
+			});
+
 		defs.Add(CreatorSettingKeys.CodeEditor.FormatOnSave,
 			new SettingDef<bool>
 			{
