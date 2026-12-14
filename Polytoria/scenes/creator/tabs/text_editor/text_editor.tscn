@@ -20,6 +20,13 @@ CodeEdit/styles/focus = SubResource("StyleBoxEmpty_bcejg")
 CodeEdit/styles/normal = SubResource("StyleBoxFlat_hi0he")
 CodeEdit/styles/read_only = SubResource("StyleBoxEmpty_bcejg")
 
+[sub_resource type="FontVariation" id="FontVariation_cx2cl"]
+base_font = ExtResource("1_aql85")
+variation_face_index = 500
+opentype_features = {
+1667329140: 1
+}
+
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_aql85"]
 content_margin_left = 8.0
 content_margin_top = 8.0
@@ -55,6 +62,7 @@ layout_mode = 2
 size_flags_vertical = 3
 theme_override_colors/selection_color = Color(0.5, 0.5, 0.5, 0.30588236)
 theme_override_colors/word_highlighted_color = Color(0.80099994, 0.9, 0.9, 0.08627451)
+theme_override_fonts/font = SubResource("FontVariation_cx2cl")
 text = "print(\"hi\")"
 minimap_draw = true
 caret_blink = true
