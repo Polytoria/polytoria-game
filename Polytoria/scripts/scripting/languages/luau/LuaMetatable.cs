@@ -8,6 +8,7 @@ using Polytoria.Datamodel;
 using Polytoria.Datamodel.Data;
 using Polytoria.Datamodel.Services;
 using Polytoria.Scripting.Datatypes;
+using Polytoria.Scripting.Libraries;
 using Polytoria.Shared;
 using System;
 using System.Collections;
@@ -23,6 +24,15 @@ namespace Polytoria.Scripting.Luau;
 
 public class LuaMetatable : LuaObject
 {
+	// Each nested call needs its own storage. Keep common, short calls on the stack.
+	private const int InlineArgumentCount = 4;
+
+	[InlineArray(InlineArgumentCount)]
+	private struct ArgumentBuffer
+	{
+		private object? _first;
+	}
+
 	private const string VectorPrelude = """
 		local magnitude = vector.magnitude
 		local dot = vector.dot
@@ -141,9 +151,12 @@ public class LuaMetatable : LuaObject
 	private static readonly Dictionary<MethodInfo, MethodInvocationData> _methodInvocationCache = [];
 
 	private readonly Dictionary<(string, bool), int> _staticFunctionRefs = [];
+	private int _componentTag;
+	private bool _isInstantiable;
 	private MemberEntry?[] _members = [];
 	private MemberEntry?[] _legacyMembers = [];
 	private readonly Dictionary<(string, bool), MemberEntry> _namedMembers = [];
+	private static readonly MemberEntry MissingMember = new() { Methods = new() { Methods = [] } };
 
 	public LuaState Lua = null!;
 	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)]
@@ -155,7 +168,7 @@ public class LuaMetatable : LuaObject
 	public bool HasToString = false;
 	public bool HasCustomNameCall = false;
 
-	private async void AsyncExec(Script script, object? targetObject, LuaState state, MethodInfo targetMethod, Func<object?, object?[], object?>? invoker, object?[] args, TaskCompletionSource<int> tcs)
+	private async void AsyncExec(Script script, object? targetObject, LuaState state, MethodInfo targetMethod, ScriptInterfaceInvokers.MethodInvoker? invoker, object?[] args, TaskCompletionSource<int> tcs)
 	{
 		object invokeResult;
 		try
@@ -271,10 +284,24 @@ public class LuaMetatable : LuaObject
 		}
 	}
 
+	private bool TryInlineComponent(LuaState state, bool write)
+	{
+		string? key = state.ToAtomString(2, out int atom);
+		if (key is not { Length: 1 }) return false;
+
+		MemberEntry member = GetMember(key, atom, false);
+		if (member.Property?.PropertyType != typeof(float) || (write && !member.HasSetter)
+			|| member.Access.Permissions != ScriptPermissionFlags.None || member.Access.ObsoleteMessage != null)
+			return false;
+
+		return LuauProvider.TryAccessComponent(state, _componentTag, key[0], write);
+	}
+
 	public virtual int Index(IntPtr L)
 	{
 		LuaState state = LuaState.FromIntPtr(L);
 		Script script = LuauProvider.GetScriptInstance(state);
+		if (_componentTag != 0 && !script.Compatibility && TryInlineComponent(state, write: false)) return 1;
 
 		object? targetObject = LangProvider.LuaToObject(state, 1, false);
 
@@ -330,53 +357,50 @@ public class LuaMetatable : LuaObject
 		if (key == null) { return 0; }
 
 		// Handle Object.New for NetworkedObjects
-		if (key == "New")
+		if (key == "New" && _isInstantiable)
 		{
-			if (TargetType.IsDefined(typeof(InstantiableAttribute)))
-			{
-				if (TryPushStaticFunction(state, key, script.Compatibility))
-					return 1;
+			if (TryPushStaticFunction(state, key, script.Compatibility))
+				return 1;
 
-				int newFunc(IntPtr L)
+			int newFunc(IntPtr L)
+			{
+				LuaState state = LuaState.FromIntPtr(L);
+				Script script = LuauProvider.GetScriptInstance(state);
+				NetworkedObject? parentTo = null;
+				object? parentObj = LangProvider.LuaToObject(state, 1);
+
+				if (parentObj is NetworkedObject p)
+				{
+					parentTo = p;
+				}
+
+				LangProvider.PushValueToLua(state, NetworkedObject.NewFromScript(script, TargetType.Name, parentTo));
+				return 1;
+			}
+
+			int safeNewFunc(IntPtr L)
+			{
+				Exception? caughtException;
+
+				try
+				{
+					return newFunc(L);
+				}
+				catch (Exception ex)
+				{
+					caughtException = ex;
+				}
+
+				if (caughtException != null)
 				{
 					LuaState state = LuaState.FromIntPtr(L);
-					Script script = LuauProvider.GetScriptInstance(state);
-					NetworkedObject? parentTo = null;
-					object? parentObj = LangProvider.LuaToObject(state, 1);
-
-					if (parentObj is NetworkedObject p)
-					{
-						parentTo = p;
-					}
-
-					LangProvider.PushValueToLua(state, NetworkedObject.NewFromScript(script, TargetType.Name, parentTo));
-					return 1;
+					return state.Error(caughtException.InnerException?.Message ?? caughtException.Message);
 				}
 
-				int safeNewFunc(IntPtr L)
-				{
-					Exception? caughtException;
-
-					try
-					{
-						return newFunc(L);
-					}
-					catch (Exception ex)
-					{
-						caughtException = ex;
-					}
-
-					if (caughtException != null)
-					{
-						LuaState state = LuaState.FromIntPtr(L);
-						return state.Error(caughtException.InnerException?.Message ?? caughtException.Message);
-					}
-
-					return 0;
-				}
-
-				return PushStaticFunction(state, key, script.Compatibility, safeNewFunc);
+				return 0;
 			}
+
+			return PushStaticFunction(state, key, script.Compatibility, safeNewFunc);
 		}
 
 		MemberEntry member = GetMember(key, atom, script.Compatibility);
@@ -403,10 +427,10 @@ public class LuaMetatable : LuaObject
 				PT.PrintWarn($"{prop.Name} is obsolete. {accessData.ObsoleteMessage}");
 			}
 
-			object? value = script.Compatibility
-				? prop.GetValue(targetObject)
-				: (accessData.Getter ?? throw new InvalidOperationException($"{prop.Name} has no generated getter"))(targetObject!);
-			LangProvider.PushValueToLua(state, value);
+			if (script.Compatibility)
+				LangProvider.PushValueToLua(state, prop.GetValue(targetObject));
+			else
+				(accessData.Getter ?? throw new InvalidOperationException($"{prop.Name} has no generated getter"))(LangProvider, state, targetObject!);
 
 			return 1;
 		}
@@ -449,6 +473,7 @@ public class LuaMetatable : LuaObject
 		}
 
 		Script script = LuauProvider.GetScriptInstance(state);
+		if (_componentTag != 0 && !script.Compatibility && TryInlineComponent(state, write: true)) return 0;
 
 		object? targetObject = LangProvider.LuaToObject(state, 1, false);
 
@@ -469,18 +494,9 @@ public class LuaMetatable : LuaObject
 		{
 			if (member.HasSetter)
 			{
-				// Read value
-				object? propSetTo = LangProvider.LuaToObject(state, 3, getAsFunction: true);
-				object? convertedValue = ScriptService.ConvertToPropertyType(propSetTo, prop.PropertyType);
-
-				if (convertedValue == null && !IsNullableType(prop.PropertyType))
-				{
-					throw new Exception("member " + prop.Name + " cannot be assigned to nil.");
-				}
-
 				if (script.Compatibility)
 				{
-					prop.SetValue(targetObject, convertedValue);
+					prop.SetValue(targetObject, LangProvider.ReadProperty(state, prop.PropertyType, prop.Name));
 				}
 				else
 				{
@@ -489,7 +505,7 @@ public class LuaMetatable : LuaObject
 					{
 						throw new Exception("member " + prop.Name + " cannot be assigned to.");
 					}
-					accessData.Setter(targetObject!, convertedValue);
+					accessData.Setter(LangProvider, state, targetObject!);
 				}
 				LuauProvider.WriteBackInline(state, 1, targetObject);
 				return 0;
@@ -561,7 +577,8 @@ public class LuaMetatable : LuaObject
 		int firstArgument = isFallback ? 3 : 2;
 
 		int argumentCount = Math.Max(0, top - firstArgument + 1) + (methodInfos.SemiStatic ? 1 : 0);
-		object?[] args = new object?[argumentCount];
+		ArgumentBuffer buffer = default;
+		scoped Span<object?> args = argumentCount <= InlineArgumentCount ? buffer[..argumentCount] : new object?[argumentCount];
 		int argumentIndex = 0;
 
 		// Push self if function is semi-static.
@@ -664,6 +681,8 @@ public class LuaMetatable : LuaObject
 
 	public virtual void RegisterMetamethods()
 	{
+		_componentTag = LuauProvider.ComponentTag(TargetType);
+		_isInstantiable = TargetType.IsDefined(typeof(InstantiableAttribute));
 		var grouped = ScriptService.GetMetamethods(TargetType)
 			.GroupBy(x => x.Attribute.Metamethod);
 
@@ -723,6 +742,8 @@ public class LuaMetatable : LuaObject
 			int metamethodFunc(IntPtr L)
 			{
 				LuaState state = LuaState.FromIntPtr(L);
+				if (_componentTag != 0 && LangProvider.TryInlineBinary(state, _componentTag, attr.Metamethod))
+					return 1;
 
 				object? targetObject = LangProvider.LuaToObject(state, 1, false);
 
@@ -749,7 +770,8 @@ public class LuaMetatable : LuaObject
 					return 1;
 				}
 
-				object?[] args = new object?[argsCount];
+				ArgumentBuffer buffer = default;
+				scoped Span<object?> args = argsCount <= InlineArgumentCount ? buffer[..argsCount] : new object?[argsCount];
 				int argIndex = 0;
 				for (int i = 0; i < argsCount; i++)
 				{
@@ -770,14 +792,14 @@ public class LuaMetatable : LuaObject
 					{
 						throw new InvalidOperationException("attempt to compare with a nil value");
 					}
-					Array.Resize(ref args, argIndex);
+					args = args[..argIndex];
 				}
 
 				MethodInfo m = ResolveOverload(methods, overloads, args, out bool hasParams, out MethodInvocationData invocation) ?? throw new Exception("couldn't find metamethod with matching overload");
 
 				try
 				{
-					val = invocation.Invoker is { } invoker ? invoker(targetObject, args) : m.Invoke(targetObject, args);
+					val = invocation.Invoker is { } invoker ? invoker(targetObject, args) : m.Invoke(targetObject, args.ToArray());
 
 					// Handle __iter: push an iterator function, nil, nil
 					if (attr.Metamethod is ScriptObjectMetamethod.Iter)
@@ -952,7 +974,7 @@ public class LuaMetatable : LuaObject
 		return false;
 	}
 
-	private int ProcessMethod(LuaState state, Script script, ScriptService.MethodsCacheData methodInfos, List<OverloadEntry> overloads, object? targetObject, string key, object?[] args)
+	private int ProcessMethod(LuaState state, Script script, ScriptService.MethodsCacheData methodInfos, List<OverloadEntry> overloads, object? targetObject, string key, ReadOnlySpan<object?> args)
 	{
 		int argsCount = args.Length;
 
@@ -989,11 +1011,21 @@ public class LuaMetatable : LuaObject
 			PT.PrintWarn($"{targetMethod.Name} is obsolete. {invocationData.ObsoleteMessage}");
 		}
 
+		if (!script.Compatibility && invocationData.PassThrough && invocationData.Invoker is { } direct)
+		{
+			LangProvider.PushValueToLua(state, direct(targetObject, args));
+			return 1;
+		}
+
 		// Prepare args array formatted for params
 		ParameterInfo[] parametersFinal = invocationData.Parameters;
 		int callerParamIndex = invocationData.CallerParamIndex;
 
-		object?[] invokeArgs = new object?[parametersFinal.Length];
+		// Reflection needs an array and async invocations may outlive this stack frame.
+		ArgumentBuffer buffer = default;
+		object?[]? array = script.Compatibility || invocationData.IsAsync || parametersFinal.Length > InlineArgumentCount
+			? new object?[parametersFinal.Length] : null;
+		scoped Span<object?> invokeArgs = array == null ? buffer[..parametersFinal.Length] : array;
 
 		if (hasParams)
 		{
@@ -1006,9 +1038,9 @@ public class LuaMetatable : LuaObject
 				invokeArgs[i] = ScriptService.ConvertToPropertyType(args[i], parametersFinal[i].ParameterType);
 
 			// Convert params args
-			Array paramsArray = new object[paramsCount];
+			object?[] paramsArray = new object?[paramsCount];
 			for (int i = 0; i < paramsCount; i++)
-				paramsArray.SetValue(ScriptService.ConvertToPropertyType(args[fixedParamCount + i], paramsElementType), i);
+				paramsArray[i] = ScriptService.ConvertToPropertyType(args[fixedParamCount + i], paramsElementType);
 
 			invokeArgs[^1] = paramsArray;
 		}
@@ -1041,13 +1073,13 @@ public class LuaMetatable : LuaObject
 		{
 			TaskCompletionSource<int> tcs = new();
 			LuauProvider.SetYieldTask(state, tcs.Task);
-			AsyncExec(script, targetObject, state, targetMethod, invocationData.Invoker, invokeArgs, tcs);
+			AsyncExec(script, targetObject, state, targetMethod, invocationData.Invoker, array!, tcs);
 			return state.Yield(1);
 		}
 		else
 		{
 			object? result = script.Compatibility
-				? targetMethod.Invoke(targetObject, invokeArgs)
+				? targetMethod.Invoke(targetObject, array)
 				: (invocationData.Invoker ?? throw new InvalidOperationException($"{targetMethod.Name} has no generated invoker"))(targetObject, invokeArgs);
 			LangProvider.PushValueToLua(state, result);
 			return 1;
@@ -1089,19 +1121,23 @@ public class LuaMetatable : LuaObject
 		return result;
 	}
 
-	private static bool IsNullableType(Type type)
-	{
-		// Reference types are always nullable
-		if (!type.IsValueType) return true;
-
-		// Check for Nullable<T> (e.g. int?, float?)
-		return Nullable.GetUnderlyingType(type) != null;
-	}
-
 	private LuaFunction NewMethodFunction(string key, MemberEntry member, object? targetObject, Script? script)
 	{
 		bool isStatic = targetObject == null;
 		ScriptService.MethodsCacheData methodInfos = member.Methods;
+		bool constructor = isStatic && _componentTag != 0 && key == "New";
+		bool parseJson = isStatic && TargetType == typeof(LuaLibJSON) &&
+			methodInfos.Methods is [{ Name: nameof(LuaLibJSON.Parse) }];
+		if (constructor || parseJson)
+		{
+			foreach (MethodInfo method in methodInfos.Methods)
+			{
+				var info = GetMethodInvocationData(method);
+				if (!method.IsStatic || info.IsAsync || info.Permissions != ScriptPermissionFlags.None ||
+					info.ObsoleteMessage != null || info.CallerParamIndex >= 0)
+					constructor = parseJson = false;
+			}
+		}
 
 		int methodFunc(IntPtr L)
 		{
@@ -1114,6 +1150,16 @@ public class LuaMetatable : LuaObject
 				throw new InvalidOperationException("target method doesn't exist (" + key + ")");
 			}
 
+			if (!caller.Compatibility)
+			{
+				if (constructor && LangProvider.TryConstructInline(state, _componentTag, top)) return 1;
+				if (parseJson && top == 1 && state.IsString(1))
+				{
+					LangProvider.PushParsedJson(state, state.ToString(1)!);
+					return 1;
+				}
+			}
+
 			object? firstArgument = null;
 			bool skipFirstArgument = false;
 			if (top > 0)
@@ -1122,7 +1168,9 @@ public class LuaMetatable : LuaObject
 				skipFirstArgument = firstArgument == targetObject;
 			}
 
-			object?[] args = new object?[top - (skipFirstArgument ? 1 : 0)];
+			int argumentCount = top - (skipFirstArgument ? 1 : 0);
+			ArgumentBuffer buffer = default;
+			scoped Span<object?> args = argumentCount <= InlineArgumentCount ? buffer[..argumentCount] : new object?[argumentCount];
 			int argumentIndex = 0;
 			if (top > 0 && !skipFirstArgument)
 				args[argumentIndex++] = firstArgument;
@@ -1189,6 +1237,7 @@ public class LuaMetatable : LuaObject
 
 		PropertyInfo? prop = ScriptService.GetScriptPropertyOfName(TargetType, key, compatibility);
 		ScriptService.MethodsCacheData methods = ScriptService.ResolveMethods(TargetType, key, compatibility);
+		if (prop == null && methods.Methods.Length == 0) return MissingMember;
 		MemberEntry member = new()
 		{
 			Property = prop,
@@ -1205,7 +1254,7 @@ public class LuaMetatable : LuaObject
 				Array.Resize(ref members, Math.Max(atom + 1, members.Length * 2));
 			members[atom] = member;
 		}
-		else if (prop != null || methods.Methods.Length > 0)
+		else
 		{
 			_namedMembers[(key, compatibility)] = member;
 		}
@@ -1213,7 +1262,7 @@ public class LuaMetatable : LuaObject
 		return member;
 	}
 
-	private static MethodInfo? ResolveOverload(MethodInfo[] methods, List<OverloadEntry> entries, object?[] args, out bool hasParams, out MethodInvocationData invocation)
+	private static MethodInfo? ResolveOverload(MethodInfo[] methods, List<OverloadEntry> entries, ReadOnlySpan<object?> args, out bool hasParams, out MethodInvocationData invocation)
 	{
 		hasParams = false;
 		invocation = default;
@@ -1231,13 +1280,29 @@ public class LuaMetatable : LuaObject
 
 		MethodInfo? result = ResolveOverloadUncached(methods, args, out hasParams);
 		if (result != null)
+		{
 			invocation = GetMethodInvocationData(result);
+			// This overload entry is keyed by the exact argument types, including nulls.
+			// Cache whether the synchronous invoker can consume the input span unchanged.
+			if (!hasParams && !invocation.IsAsync && invocation.CallerParamIndex < 0 &&
+				invocation.Parameters.Length == args.Length)
+			{
+				int i = 0;
+				while (i < args.Length && (args[i] == null || invocation.Parameters[i].ParameterType.IsInstanceOfType(args[i])))
+					i++;
+				if (i == args.Length) invocation = invocation with { PassThrough = true };
+			}
+		}
 		if (entries.Count < 16)
-			entries.Add(new(Array.ConvertAll(args, static a => a?.GetType()), result, hasParams, invocation));
+		{
+			Type?[] types = new Type?[args.Length];
+			for (int i = 0; i < args.Length; i++) types[i] = args[i]?.GetType();
+			entries.Add(new(types, result, hasParams, invocation));
+		}
 		return result;
 	}
 
-	private static MethodInfo? ResolveOverloadUncached(MethodInfo[] methods, object?[] args, out bool hasParams)
+	private static MethodInfo? ResolveOverloadUncached(MethodInfo[] methods, ReadOnlySpan<object?> args, out bool hasParams)
 	{
 		hasParams = false;
 
@@ -1310,7 +1375,7 @@ public class LuaMetatable : LuaObject
 
 	private readonly record struct OverloadEntry(Type?[] ArgTypes, MethodInfo? Method, bool HasParams, MethodInvocationData Invocation)
 	{
-		public bool Matches(object?[] args)
+		public bool Matches(ReadOnlySpan<object?> args)
 		{
 			if (ArgTypes.Length != args.Length) return false;
 
@@ -1324,8 +1389,8 @@ public class LuaMetatable : LuaObject
 	private readonly record struct PropertyAccessData(
 		ScriptPermissionFlags Permissions,
 		string? ObsoleteMessage,
-		Func<object, object?>? Getter,
-		Action<object, object?>? Setter);
+		ScriptInterfaceInvokers.PropertyAccessor? Getter,
+		ScriptInterfaceInvokers.PropertyAccessor? Setter);
 
 	private readonly record struct MethodInvocationData(
 		ParameterInfo[] Parameters,
@@ -1333,5 +1398,6 @@ public class LuaMetatable : LuaObject
 		ScriptPermissionFlags Permissions,
 		string? ObsoleteMessage,
 		bool IsAsync,
-		Func<object?, object?[], object?>? Invoker);
+		ScriptInterfaceInvokers.MethodInvoker? Invoker,
+		bool PassThrough = false);
 }

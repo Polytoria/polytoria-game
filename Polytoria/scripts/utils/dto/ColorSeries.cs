@@ -140,7 +140,8 @@ public class ColorSeriesJsonConverter : JsonConverter<ColorSeries>
 		{
 			writer.WriteStartObject();
 			writer.WriteNumber("Offset", value.GetOffset(i));
-			writer.WriteString("Color", value.GetColor(i).ToHtml());
+			writer.WritePropertyName("Color");
+			ColorJsonConverter.WriteHex(writer, value.GetColor(i));
 			writer.WriteEndObject();
 		}
 

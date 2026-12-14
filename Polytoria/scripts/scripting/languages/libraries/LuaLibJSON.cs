@@ -16,7 +16,7 @@ public class LuaLibJSON : IScriptObject
 	[ScriptMethod("parse")]
 	public static dynamic? Parse(string str)
 	{
-		JsonDocument doc = JsonDocument.Parse(str);
+		using JsonDocument doc = JsonDocument.Parse(str);
 		JsonElement root = doc.RootElement;
 
 		return JsonElementToObject(root);
@@ -34,7 +34,7 @@ public class LuaLibJSON : IScriptObject
 		switch (element.ValueKind)
 		{
 			case JsonValueKind.Object:
-				Dictionary<string, object> dict = [];
+				Dictionary<string, object> dict = new(element.GetPropertyCount());
 				foreach (JsonProperty prop in element.EnumerateObject())
 				{
 					object? v = JsonElementToObject(prop.Value);
@@ -44,7 +44,7 @@ public class LuaLibJSON : IScriptObject
 				return dict;
 
 			case JsonValueKind.Array:
-				List<object> list = [];
+				List<object> list = new(element.GetArrayLength());
 				foreach (JsonElement item in element.EnumerateArray())
 				{
 					object? v = JsonElementToObject(item);

@@ -123,7 +123,7 @@ public sealed class DatamodelMetaGenerator : IIncrementalGenerator
 		}
 
 		bool isEditable = false, hasSaveInclude = false, hasCloneInclude = false,
-			hasCloneIgnore = false, hasSaveIgnore = false, isObsolete = false;
+			hasCloneIgnore = false, hasSaveIgnore = false, isObsolete = false, hasDefault = false;
 
 		foreach (AttributeData attr in prop.GetAttributes())
 		{
@@ -135,6 +135,7 @@ public sealed class DatamodelMetaGenerator : IIncrementalGenerator
 			else if (name == CloneIgnoreAttributeFullName) hasCloneIgnore = true;
 			else if (name == SaveIgnoreAttributeFullName) hasSaveIgnore = true;
 			else if (name == ObsoleteAttributeFullName) isObsolete = true;
+			else if (name == "Polytoria.Attributes.DefaultValueAttribute") hasDefault = true;
 		}
 
 		string declaringType = containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
@@ -152,10 +153,13 @@ public sealed class DatamodelMetaGenerator : IIncrementalGenerator
 				"meta properties need an assembly visible setter"));
 		}
 
+		// IData structs can carry mutable data and must keep their custom clone logic.
+		bool plainValue = prop.Type.IsValueType && prop.Type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T
+			&& !prop.Type.AllInterfaces.Any(static i => i.ToDisplayString() == "Polytoria.Datamodel.Interfaces.IData");
 		return new MetaPropEntry(declaringType, prop.Name, propType,
 			isEditable, hasSaveInclude, hasCloneInclude, hasCloneIgnore, hasSaveIgnore, isObsolete,
 			DerivesFromType(prop.Type, FileLinkAssetFullName),
-			DerivesFromType(prop.Type, NetworkedObjectFullName));
+			DerivesFromType(prop.Type, NetworkedObjectFullName), plainValue, hasDefault);
 	}
 
 	private static bool DerivesFromType(ITypeSymbol type, string fullName)
@@ -246,6 +250,15 @@ public sealed class DatamodelMetaGenerator : IIncrementalGenerator
 		writer.WriteLine($"IsObjectRef = {entry.IsObjectRef.ToString().ToLowerInvariant()},");
 		writer.WriteLine($"GetValue = {WriteGetter(entry)},");
 		writer.WriteLine($"SetValue = {WriteSetter(entry)},");
+		if (entry.PlainValue)
+		{
+			string owner = entry.DeclaringTypeFullName;
+			string name = entry.PropertyName;
+			if ((entry.IsEditable || entry.HasCloneInclude) && !entry.HasCloneIgnore)
+				writer.WriteLine($"CopyValue = static (from, to) => (({owner})to).{name} = (({owner})from).{name},");
+			if (entry.HasDefault && !entry.HasSaveIgnore)
+				writer.WriteLine($"GetNonDefault = static (obj, expected) => BoxNonDefault((({owner})obj).{name}, expected),");
+		}
 		writer.Indent--;
 		writer.WriteLine("},");
 	}
@@ -273,11 +286,13 @@ public sealed class DatamodelMetaGenerator : IIncrementalGenerator
 		public readonly bool IsObsolete;
 		public readonly bool IsFileLink;
 		public readonly bool IsObjectRef;
+		public readonly bool PlainValue;
+		public readonly bool HasDefault;
 		public readonly Diagnostic? Diagnostic;
 
 		public MetaPropEntry(string declaringTypeFullName, string propertyName, string propertyTypeFullName,
 			bool isEditable, bool hasSaveInclude, bool hasCloneInclude, bool hasCloneIgnore, bool hasSaveIgnore,
-			bool isObsolete, bool isFileLink, bool isObjectRef)
+			bool isObsolete, bool isFileLink, bool isObjectRef, bool plainValue, bool hasDefault)
 		{
 			DeclaringTypeFullName = declaringTypeFullName;
 			PropertyName = propertyName;
@@ -290,6 +305,8 @@ public sealed class DatamodelMetaGenerator : IIncrementalGenerator
 			IsObsolete = isObsolete;
 			IsFileLink = isFileLink;
 			IsObjectRef = isObjectRef;
+			PlainValue = plainValue;
+			HasDefault = hasDefault;
 			Diagnostic = null;
 		}
 
@@ -306,6 +323,8 @@ public sealed class DatamodelMetaGenerator : IIncrementalGenerator
 			IsObsolete = false;
 			IsFileLink = false;
 			IsObjectRef = false;
+			PlainValue = false;
+			HasDefault = false;
 			Diagnostic = diagnostic;
 		}
 	}

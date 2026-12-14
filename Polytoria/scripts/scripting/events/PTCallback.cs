@@ -6,7 +6,6 @@ using Polytoria.Attributes;
 using Polytoria.Scripting.Luau;
 using Polytoria.Shared;
 using System;
-using System.Collections.Generic;
 using Script = Polytoria.Datamodel.Script;
 
 namespace Polytoria.Scripting;
@@ -22,14 +21,7 @@ public class PTCallback(Action<object?[]> target) : IDisposable, IScriptObject
 	private bool _disposed = false;
 	public bool Disposed => _disposed;
 
-	public void Invoke(params object?[] args)
-	{
-		if (_disposed) return;
-		PT.CallOnMainThread(() =>
-		{
-			TargetAction.Invoke(args);
-		});
-	}
+	public void Invoke(params object?[] args) => InvokeDirect(args);
 
 	public void InvokeDirect(object?[] args)
 	{
@@ -39,11 +31,11 @@ public class PTCallback(Action<object?[]> target) : IDisposable, IScriptObject
 			TargetAction.Invoke(args);
 			return;
 		}
-		PT.CallOnMainThread(() =>
-		{
-			TargetAction.Invoke(args);
-		});
+		Schedule(args);
 	}
+
+	// Keep the captured arguments out of the main-thread dispatch path.
+	private void Schedule(object?[] args) => PT.CallOnMainThread(() => TargetAction.Invoke(args));
 
 	internal void InvokeOne(object? arg)
 	{
@@ -61,26 +53,18 @@ public class PTCallback(Action<object?[]> target) : IDisposable, IScriptObject
 			return;
 		}
 
-		PT.CallOnMainThread(() =>
-		{
-			TargetAction.Invoke([arg]);
-		});
+		Schedule([arg]);
 	}
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Call), HandlesLuaState]
 	public int LuaCall(LuaState state)
 	{
-		int top = state.GetTop();
-		int argsCount = top;
-
-		List<object?> argList = [];
-		for (int i = 1; i <= top; i++)
+		object?[] args = new object?[state.GetTop()];
+		for (int i = 0; i < args.Length; i++)
 		{
-			argList.Add(LuauProvider.Singleton.LuaToObject(state, i + 1, getAsFunction: true));
+			args[i] = LuauProvider.Singleton.LuaToObject(state, i + 2, getAsFunction: true);
 		}
-		object?[] args = [.. argList];
-
-		TargetAction.Invoke(args ?? []);
+		TargetAction.Invoke(args);
 
 		return 0;
 	}

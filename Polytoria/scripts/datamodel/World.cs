@@ -207,10 +207,29 @@ public sealed partial class World : Instance
 	[ScriptProperty]
 	public decimal ServerTime => (decimal)NetTime;
 
+	// Synchronous process hooks, transform batches and individual Lua resumes cannot
+	// advance the engine frame. Sample each clock on demand once within these scopes.
+	[ThreadStatic] private static int _clockDepth;
+	[ThreadStatic] private static bool _localClockSampled;
+	[ThreadStatic] private static bool _physicsClockSampled;
+
+	internal readonly ref struct FrameClocks
+	{
+		public FrameClocks() => _clockDepth++;
+
+		public void Dispose()
+		{
+			if (--_clockDepth != 0) return;
+			_localClockSampled = false;
+			_physicsClockSampled = false;
+		}
+	}
+
 	internal static double LocalClock
 	{
 		get
 		{
+			if (_localClockSampled) return _clock;
 			ulong frame = Engine.GetProcessFrames();
 			if (frame != _clockFrame)
 			{
@@ -218,6 +237,7 @@ public sealed partial class World : Instance
 				_previousClock = _clock;
 				_clock = Time.GetTicksUsec() / 1e6;
 			}
+			_localClockSampled = _clockDepth != 0;
 			return _clock;
 		}
 	}
@@ -226,6 +246,7 @@ public sealed partial class World : Instance
 	{
 		get
 		{
+			if (_physicsClockSampled) return _physicsClock;
 			ulong frame = Engine.GetPhysicsFrames();
 			if (frame != _physicsClockFrame)
 			{
@@ -235,6 +256,7 @@ public sealed partial class World : Instance
 				_physicsClock = _physicsClockFrame == 0 || next < now - 0.1 ? now : Mathf.Min(next, now);
 				_physicsClockFrame = frame;
 			}
+			_physicsClockSampled = _clockDepth != 0;
 			return _physicsClock;
 		}
 	}
@@ -343,7 +365,7 @@ public sealed partial class World : Instance
 	public override void Process(double delta)
 	{
 		UpTime += (decimal)delta;
-		Rendered.Invoke(delta);
+		if (Rendered.HasConnections) Rendered.Invoke(delta);
 
 		// Clock sync
 		if (Network != null)

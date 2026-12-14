@@ -19,6 +19,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
 namespace Polytoria.Datamodel.Services;
@@ -28,8 +29,12 @@ public sealed partial class ScriptService : Instance
 {
 	private const DynamicallyAccessedMemberTypes DynamicallyAccessedTypes = DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods;
 
-	private static readonly Dictionary<CacheKey, MethodsCacheData> _methodsCache = [];
-	private static readonly Dictionary<CacheKey, PropertyInfo?> _propertyCache = [];
+	// Index exposed names once per type and mode. Never retain arbitrary failed lookups
+	// from a script (for example, probing a part for dynamically named children).
+	private const BindingFlags ScriptMembers = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy;
+	private static readonly Dictionary<(Type, bool), Dictionary<string, MethodsCacheData>> _methodsCache = [];
+	private static readonly Dictionary<(Type, bool), Dictionary<string, PropertyInfo>> _propertyCache = [];
+	private static readonly MethodsCacheData NoMethods = new() { Methods = [] };
 	private static readonly Dictionary<Type, (MethodInfo, ScriptMetamethodAttribute)[]> _metaMethodCache = [];
 
 	// Dictionary of all data type exposed to scripting
@@ -129,7 +134,7 @@ public sealed partial class ScriptService : Instance
 
 	public static Dictionary<string, IScriptObject?> GetStaticObjects(World root, Script? script = null)
 	{
-		Dictionary<string, IScriptObject?> dir = new()
+		Dictionary<string, IScriptObject?> dir = new(32)
 		{
 			{ "Environment", root.Environment },
 			{ "Lighting", root.Lighting },
@@ -196,40 +201,24 @@ public sealed partial class ScriptService : Instance
 		string name,
 		bool compat = false)
 	{
-		CacheKey cacheKey = new() { Type = type, Key = name, IsCompatibility = compat };
-
-		// Try to get from cache first
-		if (_propertyCache.TryGetValue(cacheKey, out PropertyInfo? cached))
-			return cached;
-
-		PropertyInfo? result = null;
-
-		PropertyInfo[] props = type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy);
-
-		if (!compat)
+		if (!_propertyCache.TryGetValue((type, compat), out var properties))
 		{
-			result = props.FirstOrDefault(p =>
-				p.IsDefined(typeof(ScriptPropertyAttribute), false) &&
-				p.Name == name);
-		}
-		else
-		{
-			// try legacy properties first
-			// and then case-insensitive ScriptPropertyAttribute
-			result = props.FirstOrDefault(p =>
+			properties = new(compat ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+			PropertyInfo[] all = type.GetProperties(ScriptMembers);
+			// A legacy alias takes precedence over a regular name with the same spelling.
+			if (compat)
 			{
-				ScriptLegacyPropertyAttribute? legacyAttr = p.GetCustomAttribute<ScriptLegacyPropertyAttribute>();
-				return legacyAttr != null &&
-					   legacyAttr.PropertyName.Equals(name, StringComparison.OrdinalIgnoreCase);
-			}) ?? props.FirstOrDefault(p =>
-					p.IsDefined(typeof(ScriptPropertyAttribute), false) &&
-					p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+				foreach (PropertyInfo prop in all)
+					if (prop.GetCustomAttribute<ScriptLegacyPropertyAttribute>() is { } legacy)
+						properties.TryAdd(legacy.PropertyName, prop);
+			}
+			foreach (PropertyInfo prop in all)
+				if (prop.IsDefined(typeof(ScriptPropertyAttribute), false))
+					properties.TryAdd(prop.Name, prop);
+
+			_propertyCache[(type, compat)] = properties;
 		}
-
-		// Cache result
-		_propertyCache.TryAdd(cacheKey, result);
-
-		return result;
+		return properties.GetValueOrDefault(name);
 	}
 
 	public static void FreePTCallback(PTCallback action)
@@ -486,56 +475,44 @@ public sealed partial class ScriptService : Instance
 	internal static MethodsCacheData ResolveMethods([DynamicallyAccessedMembers(DynamicallyAccessedTypes)] Type type, string key, bool compatibility)
 #pragma warning restore IL2114 // 'DynamicallyAccessedMembersAttribute' on a type or one of its base types references a member which has 'DynamicallyAccessedMembersAttribute' requirements.
 	{
-		CacheKey cacheKey = new() { Type = type, Key = key, IsCompatibility = compatibility };
-
-		if (_methodsCache.TryGetValue(cacheKey, out MethodsCacheData cached))
+		if (!_methodsCache.TryGetValue((type, compatibility), out var methods))
 		{
-			return cached;
+			var comparer = compatibility ? StringComparer.CurrentCultureIgnoreCase : StringComparer.Ordinal;
+			methods = new(comparer);
+			Dictionary<string, MethodsCacheData>? legacy = compatibility ? new(comparer) : null;
+
+			foreach (MethodInfo method in type.GetMethods(ScriptMembers))
+			{
+				bool exposed = method.IsDefined(typeof(ScriptMethodAttribute));
+				if (!exposed && !compatibility) continue;
+				var attr = exposed ? method.GetCustomAttribute<ScriptMethodAttribute>() : null;
+				var old = method.IsDefined(typeof(ScriptLegacyMethodAttribute))
+					? method.GetCustomAttribute<ScriptLegacyMethodAttribute>() : null;
+				if (legacy != null && old?.MethodName != null)
+					AddOverload(legacy, old.MethodName, method, attr, old);
+				if (attr == null) continue;
+				AddOverload(methods, method.Name, method, attr, old);
+				if (attr.MethodName != null && !comparer.Equals(method.Name, attr.MethodName))
+					AddOverload(methods, attr.MethodName, method, attr, old);
+			}
+
+			// Prefer the entire legacy overload group when there is one.
+			if (legacy != null)
+				foreach (var pair in legacy) methods[pair.Key] = pair.Value;
+
+			_methodsCache[(type, compatibility)] = methods;
 		}
+		return methods.GetValueOrDefault(key, NoMethods);
+	}
 
-		// Get all methods once
-		MethodInfo[] methods = type.GetMethods(
-			BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy
-		);
-
-		IEnumerable<MethodInfo> methodInfos = compatibility
-			? methods.Where(m =>
-				m.IsDefined(typeof(ScriptLegacyMethodAttribute)) &&
-				m.GetCustomAttribute<ScriptLegacyMethodAttribute>()?.MethodName?.Equals(key, StringComparison.CurrentCultureIgnoreCase) == true)
-			: methods.Where(m =>
-				m.IsDefined(typeof(ScriptMethodAttribute)) &&
-				(m.Name.Equals(key) ||
-				 m.GetCustomAttribute<ScriptMethodAttribute>()?.MethodName == key));
-
-		if (compatibility && !methodInfos.Any())
-		{
-			methodInfos = methods.Where(m =>
-				m.IsDefined(typeof(ScriptMethodAttribute)) &&
-				(m.Name.Equals(key, StringComparison.CurrentCultureIgnoreCase) ||
-				 m.GetCustomAttribute<ScriptMethodAttribute>()?.MethodName?.Equals(key, StringComparison.CurrentCultureIgnoreCase) == true));
-		}
-
-		bool convertParamsToGD = methodInfos.Any(m =>
-			m.GetCustomAttributes<ScriptMethodAttribute>().Any(attr => attr.ConvertParamsToGD == true) ||
-			m.GetCustomAttributes<ScriptLegacyMethodAttribute>().Any(attr => attr.ConvertParamsToGD == true));
-
-		bool getParamsAsFunction = methodInfos.Any(m =>
-			m.GetCustomAttributes<ScriptMethodAttribute>().Any(attr => attr.GetParamsAsFunction == true));
-
-		bool semiStatic = methodInfos.Any(m =>
-			m.GetCustomAttributes<ScriptMethodAttribute>().Any(attr => attr.SemiStatic == true));
-
-		MethodsCacheData cacheData = new()
-		{
-			Methods = [.. methodInfos],
-			ConvertParamsToGD = convertParamsToGD,
-			GetParamsAsFunction = getParamsAsFunction,
-			SemiStatic = semiStatic,
-		};
-
-		_methodsCache[cacheKey] = cacheData;
-
-		return cacheData;
+	private static void AddOverload(Dictionary<string, MethodsCacheData> methods, string name, MethodInfo method,
+		ScriptMethodAttribute? attr, ScriptLegacyMethodAttribute? legacy)
+	{
+		ref MethodsCacheData group = ref CollectionsMarshal.GetValueRefOrAddDefault(methods, name, out bool exists);
+		group.Methods = exists ? [.. group.Methods, method] : [method];
+		group.ConvertParamsToGD |= attr?.ConvertParamsToGD == true || legacy?.ConvertParamsToGD == true;
+		group.GetParamsAsFunction |= attr?.GetParamsAsFunction == true;
+		group.SemiStatic |= attr?.SemiStatic == true;
 	}
 
 	// --------------- HANDLE INSTANCE FOR TYPES ---------------
@@ -656,33 +633,5 @@ public sealed partial class ScriptService : Instance
 		public bool ConvertParamsToGD;
 		public bool GetParamsAsFunction;
 		public bool SemiStatic;
-	}
-
-	private struct CacheKey : IEquatable<CacheKey>
-	{
-		public Type Type;
-		public string Key;
-		public bool IsCompatibility;
-
-		public readonly bool Equals(CacheKey other)
-		{
-			return Type == other.Type &&
-				   Key == other.Key &&
-				   IsCompatibility == other.IsCompatibility;
-		}
-
-		public override readonly bool Equals(object? obj)
-		{
-			return obj is CacheKey other && Equals(other);
-		}
-
-		public override readonly int GetHashCode()
-		{
-			return HashCode.Combine(
-				Type,
-				Key,
-				IsCompatibility
-			);
-		}
 	}
 }

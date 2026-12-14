@@ -7,8 +7,8 @@ using Polytoria.Attributes;
 using Polytoria.Datamodel;
 using Polytoria.Datamodel.Creator;
 using Polytoria.Shared;
+using Polytoria.Utils;
 using System.Collections.Generic;
-using System.Reflection;
 
 namespace Polytoria.Creator.UI;
 
@@ -74,7 +74,7 @@ public sealed partial class Explorer : TabContainer
 	public void Insert(Instance instance)
 	{
 		// If excluded from explorer, return
-		if (instance.GetType().IsDefined(typeof(ExplorerExcludeAttribute)))
+		if (instance.GetType().IsDefinedCached(typeof(ExplorerExcludeAttribute), true))
 		{
 			return;
 		}
@@ -125,7 +125,7 @@ public sealed partial class Explorer : TabContainer
 			item.Collapsed = true;
 
 			// Renameable
-			if (!instance.GetType().IsDefined(typeof(StaticAttribute)) && instance is not Datamodel.Script)
+			if (!instance.GetType().IsDefinedCached(typeof(StaticAttribute), true) && instance is not Datamodel.Script)
 			{
 				item.SetEditable(0, true);
 			}
@@ -136,6 +136,8 @@ public sealed partial class Explorer : TabContainer
 
 		_instanceToItem[instance] = item;
 		_itemToInstance[item] = instance;
+		// Only displayed instances need a listener. Instance cleanup disconnects it on deletion.
+		instance.Renamed.Connect(() => Rename(instance));
 
 		RefreshLinked(instance);
 		RefreshScriptItem(instance, item);
@@ -166,7 +168,7 @@ public sealed partial class Explorer : TabContainer
 		Instance? current = instance.Parent;
 		while (current != null)
 		{
-			if (current.GetType().IsDefined(typeof(ExplorerExcludeAttribute)))
+			if (current.GetType().IsDefinedCached(typeof(ExplorerExcludeAttribute), true))
 			{
 				return true;
 			}

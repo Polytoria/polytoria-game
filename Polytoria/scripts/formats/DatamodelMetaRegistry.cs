@@ -2,7 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+using Polytoria.Attributes;
 using Polytoria.Datamodel;
+using Polytoria.Shared;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -26,6 +28,9 @@ public sealed class DatamodelMetaProp
 	public required Func<NetworkedObject, object?>? GetValue { get; init; }
 	public required Action<NetworkedObject, object?>? SetValue { get; init; }
 
+	internal Action<NetworkedObject, NetworkedObject>? CopyValue { get; init; }
+	internal Func<NetworkedObject, object, object?>? GetNonDefault { get; init; }
+
 	public object? Get(NetworkedObject obj) => GetValue!(obj);
 
 	public void Set(NetworkedObject obj, object? value) => SetValue!(obj, value);
@@ -35,6 +40,11 @@ internal static partial class DatamodelMetaRegistry
 {
 	private static readonly Dictionary<Type, DatamodelMetaProp[]> _declaredProps = [];
 	private static readonly ConcurrentDictionary<Type, Dictionary<string, DatamodelMetaProp>> _resolvedProps = [];
+	private static readonly ConcurrentDictionary<Type, SaveSchema> _saveProps = [];
+	private static readonly ConcurrentDictionary<Type, DatamodelMetaProp[]> _cloneProps = [];
+
+	internal readonly record struct SaveProperty(DatamodelMetaProp Property, object? DefaultValue);
+	internal readonly record struct SaveSchema(SaveProperty[] Properties, int InitialCapacity);
 
 	static DatamodelMetaRegistry()
 	{
@@ -65,6 +75,51 @@ internal static partial class DatamodelMetaRegistry
 
 		return map;
 	}
+
+	// Save maps omit defaults. Box only the values that actually enter the map.
+	private static object? BoxNonDefault<T>(T value, object expected) where T : struct =>
+		expected is T other && EqualityComparer<T>.Default.Equals(other, value) ? null : value;
+
+	internal static SaveSchema GetSaveSchema(Type type) => _saveProps.GetOrAdd(type, static t =>
+	{
+		List<SaveProperty> results = [];
+		int capacity = 0;
+		foreach (var prop in GetProps(t).Values)
+		{
+			if (!(prop.IsEditable || prop.HasSaveInclude) || prop.IsObsolete || prop.HasSaveIgnore || !prop.Property.CanRead)
+				continue;
+
+			object? defaultValue = null;
+			if (prop.Property.GetCustomAttribute<DefaultValueAttribute>() is { } attribute)
+			{
+				try
+				{
+					defaultValue = Convert.ChangeType(attribute.DefaultValue, prop.PropertyType);
+				}
+				catch (Exception ex)
+				{
+					PT.PrintErr(ex);
+					continue;
+				}
+			}
+			// Estimate the common case once per type. Arrays such as Tags also occupy a
+			// slot when empty, while object references and omitted defaults often do not.
+			if (defaultValue == null && !prop.IsObjectRef) capacity++;
+			results.Add(new(prop, defaultValue));
+		}
+		return new([.. results], capacity);
+	});
+
+	internal static DatamodelMetaProp[] GetCloneProperties(Type type) => _cloneProps.GetOrAdd(type, static t =>
+	{
+		List<DatamodelMetaProp> results = [];
+		foreach (var prop in GetProps(t).Values)
+		{
+			if ((prop.IsEditable || prop.HasCloneInclude) && !prop.HasCloneIgnore && prop.Property.CanWrite)
+				results.Add(prop);
+		}
+		return [.. results];
+	});
 
 	internal static Dictionary<string, DatamodelMetaProp> GetProps(Type type)
 	{

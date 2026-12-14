@@ -440,6 +440,8 @@ public partial class RigidBody : Physical
 		GDRigidBody.SetIgnoreTransformNotification(false);
 	}
 
+	protected override Vector3 GetSimulatedPosition() => IsFrozen ? GetGlobalPosition() : GetSimulatedTransform().Origin;
+
 	protected override Transform3D GetSimulatedTransform()
 	{
 		if (IsFrozen || !GDRigidBody.IsInsideTree()) return GetGlobalTransform();

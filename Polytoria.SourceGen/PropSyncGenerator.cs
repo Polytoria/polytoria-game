@@ -196,7 +196,7 @@ public sealed class PropSyncGenerator : IIncrementalGenerator
 		bool arrayElementTypedSafe = type is IArrayTypeSymbol array && IsTypedSafeElement(array.ElementType);
 		bool valueTypeMemoryPackable = type.IsValueType && HasMemoryPackableAttribute(type);
 
-		return new PropTypeFacts(isObjectRef, isEnum, specialTypeEligible, isArray, arrayElementTypedSafe, valueTypeMemoryPackable);
+		return new PropTypeFacts(isObjectRef, isEnum, specialTypeEligible, isArray, arrayElementTypedSafe, valueTypeMemoryPackable, type.IsValueType);
 	}
 
 	private static PropKind ResolveKind(in PropEntry entry, IReadOnlyDictionary<string, (string Dto, string ConvertMethod)> dtoMatch)
@@ -330,11 +330,14 @@ public sealed class PropSyncGenerator : IIncrementalGenerator
 				$"static v => v is null ? [] : SerializeUtils.Serialize(({ObjectRefTypeFullName})v)",
 				$"static raw => raw.Length == 0 ? null : SerializeUtils.Deserialize<{ObjectRefTypeFullName}>(raw)"),
 			PropKind.EnumType => (
-				$"static v => v is null ? [] : SerializeUtils.Serialize(Convert.ToInt32(({entry.PropertyTypeFullName})v))",
+				$"static v => v is null ? [] : SerializeUtils.Serialize(checked((int)({entry.PropertyTypeFullName})v))",
 				$"static raw => DeserializeEnum<{entry.PropertyTypeFullName}>(raw)"),
 			PropKind.Dto => (
 				$"static v => v is null ? [] : SerializeUtils.Serialize(new {dtoMatch[entry.PropertyTypeFullName].Dto}(({entry.PropertyTypeFullName})v))",
 				$"static raw => raw.Length == 0 ? null : SerializeUtils.Deserialize<{dtoMatch[entry.PropertyTypeFullName].Dto}>(raw) is {{ }} dto ? (object?)dto.{dtoMatch[entry.PropertyTypeFullName].ConvertMethod}() : null"),
+			PropKind.Typed when entry.PropertyTypeFullName == "bool" => (
+				"static v => v is null ? [] : SerializeUtils.Serialize((bool)v)",
+				"DeserializeBoolean"),
 			PropKind.Typed => (
 				$"static v => v is null ? [] : SerializeUtils.Serialize(({entry.PropertyTypeFullName})v)",
 				$"static raw => raw.Length == 0 ? null : SerializeUtils.Deserialize<{entry.PropertyTypeFullName}>(raw)"),
@@ -354,6 +357,19 @@ public sealed class PropSyncGenerator : IIncrementalGenerator
 		writer.WriteLine($"IsObjectRef = {(kind == PropKind.ObjectRef).ToString().ToLowerInvariant()},");
 		writer.WriteLine($"GetValue = static o => (({entry.DeclaringTypeFullName})o).{entry.PropertyName},");
 		writer.WriteLine($"SetValue = static (o, v) => (({entry.DeclaringTypeFullName})o).{entry.PropertyName} = ({entry.PropertyTypeFullName})v!,");
+		// Initial replication can serialize value types straight from their getters.
+		// The object delegate is still needed for incremental changes and object references.
+		if (entry.Facts.IsValueType && kind is PropKind.Typed or PropKind.Dto or PropKind.EnumType)
+		{
+			string getter = $"(({entry.DeclaringTypeFullName})o).{entry.PropertyName}";
+			string value = kind switch
+			{
+				PropKind.EnumType => $"checked((int){getter})",
+				PropKind.Dto => $"new {dtoMatch[entry.PropertyTypeFullName].Dto}({getter})",
+				_ => getter,
+			};
+			writer.WriteLine($"SerializeCurrent = static o => SerializeUtils.Serialize({value}),");
+		}
 		writer.WriteLine($"Serialize = {serialize},");
 		writer.WriteLine($"Deserialize = {deserialize},");
 		writer.Indent--;
@@ -377,9 +393,10 @@ public sealed class PropSyncGenerator : IIncrementalGenerator
 		public readonly bool IsArray;
 		public readonly bool ArrayElementTypedSafe;
 		public readonly bool ValueTypeMemoryPackable;
+		public readonly bool IsValueType;
 
 		public PropTypeFacts(bool isObjectRef, bool isEnum, bool specialTypeEligible, bool isArray,
-			bool arrayElementTypedSafe, bool valueTypeMemoryPackable)
+			bool arrayElementTypedSafe, bool valueTypeMemoryPackable, bool isValueType)
 		{
 			IsObjectRef = isObjectRef;
 			IsEnum = isEnum;
@@ -387,6 +404,7 @@ public sealed class PropSyncGenerator : IIncrementalGenerator
 			IsArray = isArray;
 			ArrayElementTypedSafe = arrayElementTypedSafe;
 			ValueTypeMemoryPackable = valueTypeMemoryPackable;
+			IsValueType = isValueType;
 		}
 	}
 

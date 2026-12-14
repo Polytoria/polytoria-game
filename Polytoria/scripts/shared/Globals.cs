@@ -208,6 +208,7 @@ public sealed partial class Globals : Node
 	public override void _Process(double delta)
 	{
 		if (_isExiting) return;
+		using World.FrameClocks clocks = new();
 		GodotProcess?.Invoke(delta);
 		Dynamic.FlushTransformUpdates();
 		base._Process(delta);
@@ -216,6 +217,7 @@ public sealed partial class Globals : Node
 	public override void _PhysicsProcess(double delta)
 	{
 		if (_isExiting) return;
+		using World.FrameClocks clocks = new();
 		GodotPhysicsProcess?.Invoke(delta);
 		base._PhysicsProcess(delta);
 	}

@@ -33,6 +33,20 @@ internal static class TransformPacket
 	{
 		BinaryPrimitives.WriteUInt16LittleEndian(span, index);
 		transform.CopyTo(span[2..]);
+		WriteMetadata(span, time, baseTime, flags, velocity, writeSeq);
+	}
+
+	public static void WriteEntry(Span<byte> span, ushort index, PackedTransform transform, double time, double baseTime,
+		byte flags, Vector3 velocity, byte writeSeq)
+	{
+		BinaryPrimitives.WriteUInt16LittleEndian(span, index);
+		WriteVector3(span[2..], transform.Position);
+		BinaryPrimitives.WriteUInt64LittleEndian(span[14..], transform.RawRotation);
+		WriteMetadata(span, time, baseTime, flags, velocity, writeSeq);
+	}
+
+	private static void WriteMetadata(Span<byte> span, double time, double baseTime, byte flags, Vector3 velocity, byte writeSeq)
+	{
 		BinaryPrimitives.WriteInt16LittleEndian(span[22..], TimeOffset(time, baseTime));
 		span[24] = flags;
 		WriteHalfVector3(span[25..], velocity);
@@ -42,14 +56,14 @@ internal static class TransformPacket
 	public static UploadEntry ReadEntry(ReadOnlySpan<byte> entry, double baseTime)
 	{
 		ushort index = BinaryPrimitives.ReadUInt16LittleEndian(entry);
-		TransformPayloadDto transform = TransformPayloadDto.FromArray(entry.Slice(2, 20).ToArray());
+		PackedTransform transform = PackedTransform.Read(entry[2..]);
 		double time = baseTime + BinaryPrimitives.ReadInt16LittleEndian(entry[22..]) / 1000.0;
 		return new(index, transform, time, entry[24], ReadHalfVector3(entry[25..]), entry[31]);
 	}
 
 	public static int CompactEntrySize(byte[] transform, bool rest, Vector3 velocity, Vector3 spin, Vector3 origin)
 	{
-		Vector3 position = TransformPayloadDto.FromArray(transform).Position;
+		Vector3 position = ReadVector3(transform);
 		int size = CompactEntryBaseSize + (rest ? 8 : 4) + (CompactPositionMode(position, origin) == 0 ? 12 : 6);
 		if (velocity != Vector3.Zero) size += 6;
 		if (spin != Vector3.Zero) size += 3;
@@ -59,7 +73,7 @@ internal static class TransformPacket
 	public static int WriteCompactEntry(Span<byte> span, ushort index, byte[] transform, double time, double baseTime,
 		byte flags, Vector3 velocity, Vector3 spin, Vector3 origin)
 	{
-		Vector3 position = TransformPayloadDto.FromArray(transform).Position;
+		Vector3 position = ReadVector3(transform);
 		int mode = CompactPositionMode(position, origin);
 		bool hasVelocity = velocity != Vector3.Zero;
 		bool hasSpin = spin != Vector3.Zero;
@@ -76,7 +90,7 @@ internal static class TransformPacket
 		}
 		else
 		{
-			Quaternion rotation = TransformPayloadDto.FromArray(transform).Rotation;
+			Quaternion rotation = UnitQuaternionDto.FromCompressed(BinaryPrimitives.ReadUInt64LittleEndian(transform.AsSpan(12)));
 			BinaryPrimitives.WriteUInt32LittleEndian(span[length..], UnitQuaternionDto.ToCompressed32(rotation));
 			length += 4;
 		}
@@ -100,9 +114,9 @@ internal static class TransformPacket
 		}
 		if (hasSpin)
 		{
-			span[length] = (byte)(sbyte)Mathf.Clamp(Math.Round(spin.X / SpinStep), -127, 127);
-			span[length + 1] = (byte)(sbyte)Mathf.Clamp(Math.Round(spin.Y / SpinStep), -127, 127);
-			span[length + 2] = (byte)(sbyte)Mathf.Clamp(Math.Round(spin.Z / SpinStep), -127, 127);
+			span[length] = (byte)(sbyte)Math.Clamp(Math.Round(spin.X / SpinStep), -127, 127);
+			span[length + 1] = (byte)(sbyte)Math.Clamp(Math.Round(spin.Y / SpinStep), -127, 127);
+			span[length + 2] = (byte)(sbyte)Math.Clamp(Math.Round(spin.Z / SpinStep), -127, 127);
 			length += 3;
 		}
 		return length;
@@ -117,12 +131,12 @@ internal static class TransformPacket
 
 	private static bool FitsCompact(Vector3 offset)
 	{
-		return Mathf.Abs(offset.X) < CompactRange && Mathf.Abs(offset.Y) < CompactRange && Mathf.Abs(offset.Z) < CompactRange;
+		return MathF.Abs(offset.X) < CompactRange && MathF.Abs(offset.Y) < CompactRange && MathF.Abs(offset.Z) < CompactRange;
 	}
 
 	private static short TimeOffset(double time, double baseTime)
 	{
-		return (short)Mathf.Clamp(Mathf.Round((time - baseTime) * 1000), short.MinValue, short.MaxValue);
+		return (short)Math.Clamp(Math.Round((time - baseTime) * 1000), short.MinValue, short.MaxValue);
 	}
 
 	public static void WriteVector3(Span<byte> span, Vector3 value)
@@ -142,9 +156,9 @@ internal static class TransformPacket
 
 	public static void WriteHalfVector3(Span<byte> span, Vector3 value)
 	{
-		BinaryPrimitives.WriteHalfLittleEndian(span, (Half)Mathf.Clamp(value.X, -MaxNetVelocity, MaxNetVelocity));
-		BinaryPrimitives.WriteHalfLittleEndian(span[2..], (Half)Mathf.Clamp(value.Y, -MaxNetVelocity, MaxNetVelocity));
-		BinaryPrimitives.WriteHalfLittleEndian(span[4..], (Half)Mathf.Clamp(value.Z, -MaxNetVelocity, MaxNetVelocity));
+		BinaryPrimitives.WriteHalfLittleEndian(span, (Half)Math.Clamp(value.X, -MaxNetVelocity, MaxNetVelocity));
+		BinaryPrimitives.WriteHalfLittleEndian(span[2..], (Half)Math.Clamp(value.Y, -MaxNetVelocity, MaxNetVelocity));
+		BinaryPrimitives.WriteHalfLittleEndian(span[4..], (Half)Math.Clamp(value.Z, -MaxNetVelocity, MaxNetVelocity));
 	}
 
 	public static Vector3 ReadHalfVector3(ReadOnlySpan<byte> span)
@@ -155,5 +169,5 @@ internal static class TransformPacket
 		return new(x, y, z);
 	}
 
-	public readonly record struct UploadEntry(ushort Index, TransformPayloadDto Transform, double Time, byte Flags, Vector3 Velocity, byte WriteSeq);
+	public readonly record struct UploadEntry(ushort Index, PackedTransform Transform, double Time, byte Flags, Vector3 Velocity, byte WriteSeq);
 }

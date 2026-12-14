@@ -11,6 +11,7 @@ using Polytoria.Shared;
 #endif
 using Polytoria.Utils;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
@@ -110,6 +111,30 @@ public partial class InternalNetMsg : IScriptObject
 			StackTrace = payload.StackTrace
 #endif
 		};
+	}
+
+	// Keep this layout identical to InternalNetMsgPayload. MemoryPack encodes each
+	// ReadOnlyMemory<byte> like a byte[], including its length. Only the final packet
+	// escapes to the network worker, so one argument buffer can serve many packets.
+	[MemoryPackable]
+	private readonly partial record struct BinaryPayload(bool BroadcastAll, int OriginSender, string Target,
+		int TargetMethod, ReadOnlyMemory<byte>[] ByteArrays, string StackTrace);
+
+	// Large, infrequent transfers must not pin their peak capacity on a game thread.
+	internal const int MaxRetainedBufferBytes = 1024 * 1024;
+	[ThreadStatic] private static ArrayBufferWriter<byte>? _argumentBuffer;
+
+	internal static byte[] SerializeBinary(string target, int method, ReadOnlyMemory<byte> data)
+	{
+		ArrayBufferWriter<byte> buffer = _argumentBuffer ??= new();
+		buffer.ResetWrittenCount();
+		MemoryPackSerializer.Serialize(buffer, data);
+		if (buffer.Capacity > MaxRetainedBufferBytes) _argumentBuffer = null;
+		string trace = "";
+#if DEBUG
+		if (Globals.UseNetTrace) trace = System.Environment.StackTrace;
+#endif
+		return SerializeUtils.Serialize(new BinaryPayload(false, 0, target, method, [buffer.WrittenMemory], trace));
 	}
 
 	[MemoryPackable]

@@ -27,11 +27,7 @@ public static partial class PolyFormat
 {
 	public static object? SerializePropValue(object? propValue)
 	{
-		if (propValue == null) return null;
-
-		Type propType = propValue.GetType();
-
-		if (propType.IsEnum)
+		if (propValue is Enum)
 		{
 			// Enums serialized as int
 			int intValue = Convert.ToInt32(propValue);
@@ -94,20 +90,29 @@ public static partial class PolyFormat
 
 		switch (element.ValueKind)
 		{
+			case JsonValueKind.True or JsonValueKind.False when targetType == typeof(bool):
+				return element.GetBoolean();
+			case JsonValueKind.Number:
+				if (targetType == typeof(int) && element.TryGetInt32(out int i)) return i;
+				if (targetType == typeof(uint) && element.TryGetUInt32(out uint ui)) return ui;
+				if (targetType == typeof(float) && element.TryGetSingle(out float f)) return f;
+				if (targetType == typeof(double) && element.TryGetDouble(out double d)) return d;
+				break;
 			case JsonValueKind.String:
+				if (targetType == typeof(string)) return element.GetString();
 				if (targetType == typeof(Color))
-					return JsonSerializer.Deserialize(element.GetRawText(), PolyJSONGenerationContext.Default.Color);
+					return element.Deserialize(PolyJSONGenerationContext.Default.Color);
 				break;
 			case JsonValueKind.Array:
 				// Handle Vector arrays
 				if (targetType == typeof(Vector2))
-					return JsonSerializer.Deserialize(element.GetRawText(), PolyJSONGenerationContext.Default.Vector2);
+					return element.Deserialize(PolyJSONGenerationContext.Default.Vector2);
 				if (targetType == typeof(Vector3))
-					return JsonSerializer.Deserialize(element.GetRawText(), PolyJSONGenerationContext.Default.Vector3);
+					return element.Deserialize(PolyJSONGenerationContext.Default.Vector3);
 				if (targetType == typeof(Quaternion))
-					return JsonSerializer.Deserialize(element.GetRawText(), PolyJSONGenerationContext.Default.Quaternion);
+					return element.Deserialize(PolyJSONGenerationContext.Default.Quaternion);
 				if (targetType == typeof(Variant))
-					return JsonSerializer.Deserialize(element.GetRawText(), PolyJSONGenerationContext.Default.Variant);
+					return element.Deserialize(PolyJSONGenerationContext.Default.Variant);
 				break;
 		}
 
@@ -116,7 +121,7 @@ public static partial class PolyFormat
 			JsonTypeInfo? typeInfo = PolyJSONGenerationContext.Default.GetTypeInfo(targetType);
 			if (typeInfo != null)
 			{
-				return JsonSerializer.Deserialize(element.GetRawText(), typeInfo);
+				return element.Deserialize(typeInfo);
 			}
 			else
 			{
@@ -162,6 +167,7 @@ public static partial class PolyFormat
 		if (globalLoadContext != null)
 		{
 			context.LoadingModelChain = globalLoadContext.LoadingModelChain;
+			context.LoadedModel = globalLoadContext.LoadedModel;
 		}
 
 		if (data.FileType == PolyFileType.Model)
@@ -304,7 +310,7 @@ public static partial class PolyFormat
 		NetworkedObject? netObj;
 		Instance? existing = null;
 
-		if (parent is Instance preI)
+		if (loadContext.DoParentCheck && parent is Instance preI)
 		{
 			existing = preI.FindChild(obj.Name);
 		}
@@ -317,15 +323,17 @@ public static partial class PolyFormat
 				return null;
 			}
 
-			byte[]? linkedModelData = loadContext.Root.IO.ReadBytesFromID(obj.LinkedModel);
-			if (linkedModelData == null)
-			{
-				PT.PrintErr("Failed to load linked model: ", obj.LinkedModel);
-				return null;
-			}
-
+			// Nested loads share parsed files for this load only. Each occurrence still
+			// receives its own instances, property overrides and reference resolution.
 			if (!loadContext.LoadedModel.TryGetValue(obj.LinkedModel, out PolyRootData data))
 			{
+				byte[]? linkedModelData = loadContext.Root.IO.ReadBytesFromID(obj.LinkedModel);
+				if (linkedModelData == null)
+				{
+					PT.PrintErr("Failed to load linked model: ", obj.LinkedModel);
+					return null;
+				}
+
 				data = ReadRootDataBytes(linkedModelData);
 				loadContext.LoadedModel[obj.LinkedModel] = data;
 			}
@@ -429,7 +437,9 @@ public static partial class PolyFormat
 	private static void LoadEditableOverrides(PolyObject obj, Instance rootInstance, PolyLoadContext loadContext, PolyLoadContext globalLoadContext)
 	{
 		// NOTE: Retrieve via ID doesn't work for some reason
-		foreach (PolyObject child in GetDescendants(obj))
+		List<PolyObject> descendants = [];
+		CollectDescendants(obj, descendants);
+		foreach (PolyObject child in descendants)
 		{
 			if (rootInstance.FindChild(child.Name) is Instance targetByName)
 			{
@@ -455,15 +465,13 @@ public static partial class PolyFormat
 		}
 	}
 
-	private static PolyObject[] GetDescendants(PolyObject obj)
+	private static void CollectDescendants(PolyObject obj, List<PolyObject> descendants)
 	{
-		List<PolyObject> i = [];
-		i.AddRange(obj.Children);
-		foreach (PolyObject item in obj.Children)
+		descendants.AddRange(obj.Children);
+		foreach (PolyObject child in obj.Children)
 		{
-			i.AddRange(GetDescendants(item));
+			if (child.Children.Length != 0) CollectDescendants(child, descendants);
 		}
-		return [.. i];
 	}
 
 	private static void QueuePendingRef(string objID, NetworkedObject requester, DatamodelMetaProp prop, PolyLoadContext ctx)
@@ -588,25 +596,25 @@ public static partial class PolyFormat
 
 	public static PolyObject? ToPolyObject(NetworkedObject obj, PolyRoot root, bool isLinkedChild = false)
 	{
-		Dictionary<string, object?> objProps = [];
 		Type objType = obj.GetType();
-
-		if (objType.IsDefined(typeof(SaveIgnoreAttribute))) return null;
+		if (objType.IsDefinedCached(typeof(SaveIgnoreAttribute), true)) return null;
 		if (obj is Instance preI && !preI.Archivable) return null;
 
-		Dictionary<string, DatamodelMetaProp> saveProps = DatamodelMetaRegistry.GetProps(objType);
-
-		foreach (DatamodelMetaProp prop in saveProps.Values)
+		PolyObject pobj = new();
+		var schema = DatamodelMetaRegistry.GetSaveSchema(objType);
+		pobj.Properties.EnsureCapacity(schema.InitialCapacity);
+		foreach (var (prop, defaultValue) in schema.Properties)
 		{
-			if (!(prop.IsEditable || prop.HasSaveInclude)) continue;
-			if (prop.IsObsolete) continue;
-			if (prop.HasSaveIgnore) continue;
-			if (!prop.Property.CanRead) continue;
-
 			object? val; // prevent saving breaking in creator
 			try
 			{
-				val = prop.Get(obj);
+				if (defaultValue != null && prop.GetNonDefault is { } getNonDefault)
+					val = getNonDefault(obj, defaultValue);
+				else
+				{
+					val = prop.Get(obj);
+					if (defaultValue != null && Equals(defaultValue, val)) continue;
+				}
 			}
 			catch (Exception ex)
 			{
@@ -614,27 +622,6 @@ public static partial class PolyFormat
 				continue;
 			}
 			if (val == null) continue;
-
-			DefaultValueAttribute? df = prop.Property.GetCustomAttributeCached<DefaultValueAttribute>();
-			if (df != null)
-			{
-				try
-				{
-					object? convertedDefault = Convert.ChangeType(df.DefaultValue, prop.Property.PropertyType);
-
-					if (Equals(convertedDefault, val))
-					{
-						// Ignore default values
-						continue;
-					}
-				}
-				catch (Exception ex)
-				{
-					// Failed to change type, continue anyway
-					PT.PrintErr(ex);
-					continue;
-				}
-			}
 
 			if (val is FileLinkAsset fl)
 			{
@@ -661,7 +648,7 @@ public static partial class PolyFormat
 
 			try
 			{
-				objProps.Add(prop.Name, SerializePropValue(val));
+				pobj.Properties.Add(prop.Name, SerializePropValue(val));
 			}
 			catch (Exception ex)
 			{
@@ -669,17 +656,10 @@ public static partial class PolyFormat
 			}
 		}
 
-		List<PolyObject> childs = [];
-
-		PolyObject pobj = new()
-		{
-			Name = obj.Name,
-			ClassName = obj.ClassName,
-			ID = obj.ObjectID,
-			Properties = objProps,
-			IsLinkedChild = isLinkedChild
-		};
-
+		pobj.Name = obj.Name;
+		pobj.ClassName = obj.ClassName;
+		pobj.ID = obj.ObjectID;
+		pobj.IsLinkedChild = isLinkedChild;
 		if (obj is Instance instance)
 		{
 			bool includeChildren = true;
@@ -692,41 +672,22 @@ public static partial class PolyFormat
 					includeChildren = false;
 				}
 			}
-			if (includeChildren)
+			if (includeChildren && instance.Children.Count != 0)
 			{
-				foreach (Instance child in instance.GetChildren())
+				// Use a snapshot: reading a child property can invoke arbitrary game code.
+				Instance[] children = instance.GetChildren();
+				PolyObject[] saved = new PolyObject[children.Length];
+				int count = 0;
+				foreach (Instance child in children)
 				{
-					Type ct = child.GetType();
-					if (ct.GetCustomAttributeCached<SaveIgnoreAttribute>() != null) continue;
-					if (child.ModelRoot != null && instance.EditableChildren)
-					{
-						// Save editable children
-						PolyObject? cobj = ToPolyObject(child, root, false);
-						if (cobj == null) continue;
-						cobj.IsLinkedChild = false;
-						childs.Add(cobj);
-					}
-					else if (child.ModelRoot != null && root.FileType == PolyFileType.Model)
-					{
-						// Save linked children
-						PolyObject? cobj = ToPolyObject(child, root, true);
-						if (cobj == null) continue;
-						cobj.IsLinkedChild = true;
-						childs.Add(cobj);
-					}
-					else if (child.ModelRoot == null)
-					{
-						// Save children with no model root
-						PolyObject? cobj = ToPolyObject(child, root, false);
-						if (cobj == null) continue;
-						cobj.IsLinkedChild = false;
-						childs.Add(cobj);
-					}
+					bool linkedChild = child.ModelRoot != null && !instance.EditableChildren;
+					if (linkedChild && root.FileType != PolyFileType.Model) continue;
+					if (ToPolyObject(child, root, linkedChild) is { } savedChild)
+						saved[count++] = savedChild;
 				}
+				pobj.Children = count == saved.Length ? saved : saved[..count];
 			}
 		}
-
-		pobj.Children = [.. childs];
 
 		return pobj;
 	}
@@ -756,12 +717,12 @@ public static partial class PolyFormat
 
 	public static byte[] SaveCompressedPlaceAsByte(World game)
 	{
-		return CompressPolyContent(SavePlaceAsJSON(game).ToUtf8Buffer());
+		return CompressPolyContent(JsonSerializer.SerializeToUtf8Bytes(SavePlace(game), PolyJSONGenerationContext.Default.PolyRootData));
 	}
 
 	public static byte[] SaveCompressedModelAsByte(Instance instance)
 	{
-		return CompressPolyContent(SaveModelAsJSON(instance).ToUtf8Buffer());
+		return CompressPolyContent(JsonSerializer.SerializeToUtf8Bytes(SaveModel(instance), PolyJSONGenerationContext.Default.PolyRootData));
 	}
 
 	public static byte[] CompressPolyContent(byte[] data)
@@ -851,10 +812,31 @@ public static partial class PolyFormat
 		public string Name { get; set; } = "";
 		public string ClassName { get; set; } = "";
 		public string ID { get; set; } = "";
+		[JsonConverter(typeof(PolyPropertiesConverter))]
 		public Dictionary<string, object?> Properties { get; set; } = [];
 		public PolyObject[] Children { get; set; } = [];
 		public string? LinkedModel { get; set; }
 		public bool IsLinkedChild { get; set; }
+	}
+
+	// Keep one backing JSON document per property map instead of parsing each value
+	// into its own document. JsonElement.ParseValue owns its bytes after the read.
+	internal sealed class PolyPropertiesConverter : JsonConverter<Dictionary<string, object?>>
+	{
+		public override Dictionary<string, object?> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			if (reader.TokenType != JsonTokenType.StartObject) throw new JsonException("Expected a property map");
+			JsonElement map = JsonElement.ParseValue(ref reader);
+			Dictionary<string, object?> result = new(map.GetPropertyCount(), StringComparer.Ordinal);
+			foreach (JsonProperty property in map.EnumerateObject())
+				result[property.Name] = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value;
+			return result;
+		}
+
+		public override void Write(Utf8JsonWriter writer, Dictionary<string, object?> value, JsonSerializerOptions options)
+		{
+			JsonSerializer.Serialize(writer, value, options.GetTypeInfo(typeof(Dictionary<string, object>)));
+		}
 	}
 
 	public partial class PolyLoadContext

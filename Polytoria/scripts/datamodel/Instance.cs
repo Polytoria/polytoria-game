@@ -34,13 +34,13 @@ public partial class Instance : NetworkedObject
 	private string? _legacyName = null;
 	private string[] _tags = [];
 	private bool _archivable;
-	internal readonly Dictionary<string, Instance> legacyChild = [];
+	internal Dictionary<string, Instance>? legacyChild;
 	private bool _isHidden = false;
 	private bool _editableChildren;
 	private FileLinkAsset? _linkedModel;
 	private Instance? _modelRoot;
 
-	internal Dictionary<string, Instance> NameToChild = [];
+	private Dictionary<string, Instance>? _nameToChild;
 	internal HashSet<string>? DuplicateNames;
 	internal HashSet<string>? DuplicateLegacyNames;
 	internal List<Instance> Children = [];
@@ -107,26 +107,21 @@ public partial class Instance : NetworkedObject
 		}
 		set
 		{
-			NetworkedObject? oldParent = Parent;
-
 			bool isTemp = false;
 			bool chunkOverride = false;
-			bool oldParentIsTemp = false;
-			NetworkedObject[]? descendants = GetReplicateDescendants();
 
 			if (Root != null && value != null)
 			{
-				oldParentIsTemp = oldParent == Root.TemporaryContainer;
-				chunkOverride = Root.Network != null && Root.Network.IsServer && oldParentIsTemp && !AutoReplicate;
-				isTemp = value == Root.TemporaryContainer || value.IsDescendantOf(Root.TemporaryContainer);
+				Temporary temporary = Root.TemporaryContainer;
+				chunkOverride = Root.Network?.IsServer == true && Parent == temporary && !AutoReplicate;
+				isTemp = value == temporary || value.IsDescendantOf(temporary);
+			}
 
-				if (IsInTemporary && !isTemp)
-				{
-					if (chunkOverride)
-					{
-						NetworkReplicateSync.MarkChunkOverride([this, .. descendants]);
-					}
-				}
+			// Snapshot before callbacks can modify the subtree. Nothing consumes it in Temporary.
+			NetworkedObject[] descendants = isTemp ? [] : GetReplicateDescendants();
+			if (chunkOverride && !isTemp && IsInTemporary)
+			{
+				NetworkReplicateSync.MarkChunkOverride([this, .. descendants]);
 			}
 
 			NetworkParent = value;
@@ -137,13 +132,7 @@ public partial class Instance : NetworkedObject
 				// Broadcast chunk if is replicated from Temporary
 				if (chunkOverride)
 				{
-					// Call on next frame for descendants to finish initialize
-					// this is kinda hacky
-					Callable.From(() =>
-					{
-						if (IsDeleted) return;
-						Root.Network.ReplicateSync.BroadcastChunk([this, .. Array.FindAll(descendants, d => !d.IsDeleted)]);
-					}).CallDeferred();
+					BroadcastChunkDeferred(descendants);
 				}
 
 				// Rerun name enforcement in case of reparenting from temp
@@ -167,6 +156,16 @@ public partial class Instance : NetworkedObject
 				}
 			}
 		}
+	}
+
+	private void BroadcastChunkDeferred(NetworkedObject[] descendants)
+	{
+		// Defer until descendants finish initializing.
+		Callable.From(() =>
+		{
+			if (IsDeleted) return;
+			Root.Network.ReplicateSync.BroadcastChunk([this, .. Array.FindAll(descendants, static d => !d.IsDeleted)]);
+		}).CallDeferred();
 	}
 
 	[CloneInclude, ScriptLegacyProperty("Name"), SyncVar]
@@ -350,14 +349,16 @@ public partial class Instance : NetworkedObject
 			string[] oldTags = _tags;
 			_tags = value;
 
-			foreach (string tag in value.Except(oldTags))
+			if (_tagAdded?.HasConnections == true)
 			{
-				TagAdded.Invoke(tag);
+				foreach (string tag in value.Except(oldTags))
+					_tagAdded.InvokeOne(tag);
 			}
 
-			foreach (string tag in oldTags.Except(value))
+			if (_tagRemoved?.HasConnections == true)
 			{
-				TagRemoved.Invoke(tag);
+				foreach (string tag in oldTags.Except(value))
+					_tagRemoved.InvokeOne(tag);
 			}
 
 			OnPropertyChanged();
@@ -382,16 +383,34 @@ public partial class Instance : NetworkedObject
 
 	public bool IsInTemporary => IsDescendantOfClass<Temporary>();
 
-	[ScriptProperty] public PTSignal<Instance> ChildAdded { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Instance> ChildRemoved { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Instance> ChildDeleting { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Instance> ChildDeleted { get; private set; } = new();
-	[ScriptProperty] public PTSignal<string> TagAdded { get; private set; } = new();
-	[ScriptProperty] public PTSignal<string> TagRemoved { get; private set; } = new();
+	internal PTSignal<Instance>? ChildAddedSignal;
+	internal PTSignal<Instance>? ChildRemovedSignal;
+	internal PTSignal<Instance>? ChildDeletingSignal;
+	internal PTSignal<Instance>? ChildDeletedSignal;
+	private PTSignal<string>? _tagAdded;
+	private PTSignal<string>? _tagRemoved;
+
+	[ScriptProperty, IgnoreCleanup] public PTSignal<Instance> ChildAdded { get => ChildAddedSignal ??= new(); private set => ChildAddedSignal = value; }
+	[ScriptProperty, IgnoreCleanup] public PTSignal<Instance> ChildRemoved { get => ChildRemovedSignal ??= new(); private set => ChildRemovedSignal = value; }
+	[ScriptProperty, IgnoreCleanup] public PTSignal<Instance> ChildDeleting { get => ChildDeletingSignal ??= new(); private set => ChildDeletingSignal = value; }
+	[ScriptProperty, IgnoreCleanup] public PTSignal<Instance> ChildDeleted { get => ChildDeletedSignal ??= new(); private set => ChildDeletedSignal = value; }
+	[ScriptProperty, IgnoreCleanup] public PTSignal<string> TagAdded { get => _tagAdded ??= new(); private set => _tagAdded = value; }
+	[ScriptProperty, IgnoreCleanup] public PTSignal<string> TagRemoved { get => _tagRemoved ??= new(); private set => _tagRemoved = value; }
+
+	internal override void DisconnectSignals()
+	{
+		base.DisconnectSignals();
+		ChildAddedSignal?.DisconnectAll(false);
+		ChildRemovedSignal?.DisconnectAll(false);
+		ChildDeletingSignal?.DisconnectAll(false);
+		ChildDeletedSignal?.DisconnectAll(false);
+		_tagAdded?.DisconnectAll(false);
+		_tagRemoved?.DisconnectAll(false);
+	}
 
 	internal void AddLegacyNameToParent()
 	{
-		if (_legacyName != null && Parent != null && !Parent.legacyChild.TryAdd(_legacyName, this))
+		if (_legacyName != null && Parent != null && !(Parent.legacyChild ??= []).TryAdd(_legacyName, this))
 		{
 			(Parent.DuplicateLegacyNames ??= []).Add(_legacyName);
 		}
@@ -399,7 +418,7 @@ public partial class Instance : NetworkedObject
 
 	internal void RemoveLegacyNameFromParent()
 	{
-		if (_legacyName != null && Parent != null && Parent.legacyChild.TryGetValue(_legacyName, out Instance? current) && current == this)
+		if (_legacyName != null && Parent?.legacyChild?.TryGetValue(_legacyName, out Instance? current) == true && current == this)
 		{
 			Parent.legacyChild.Remove(_legacyName);
 
@@ -421,7 +440,7 @@ public partial class Instance : NetworkedObject
 
 	internal void AddNameToParent()
 	{
-		if (Name != null && Parent != null && !Parent.NameToChild.TryAdd(Name, this))
+		if (Name != null && Parent != null && !(Parent._nameToChild ??= []).TryAdd(Name, this))
 		{
 			(Parent.DuplicateNames ??= []).Add(Name);
 		}
@@ -429,9 +448,9 @@ public partial class Instance : NetworkedObject
 
 	internal void RemoveNameFromParent()
 	{
-		if (Parent != null && Name != null && Parent.NameToChild.TryGetValue(Name, out Instance? current) && current == this)
+		if (Name != null && Parent?._nameToChild?.TryGetValue(Name, out Instance? current) == true && current == this)
 		{
-			Parent.NameToChild.Remove(Name);
+			Parent._nameToChild.Remove(Name);
 
 			if (Parent.DuplicateNames?.Contains(Name) != true)
 				return;
@@ -440,7 +459,7 @@ public partial class Instance : NetworkedObject
 			{
 				if (child != this && child.Name == Name)
 				{
-					Parent.NameToChild[Name] = child;
+					Parent._nameToChild[Name] = child;
 					return;
 				}
 			}
@@ -452,27 +471,53 @@ public partial class Instance : NetworkedObject
 	[ScriptMethod]
 	public Instance[] GetDescendants()
 	{
-		List<Instance> instances = [];
+		if (Children.Count == 0) return [];
 
+		// Size the snapshot once, without building and copying a list at every level.
+		Instance[] snapshot = new Instance[CountDescendants()];
+		CopyDescendants(snapshot, 0);
+		return snapshot;
+	}
+
+	private int CountDescendants()
+	{
+		int count = Children.Count;
 		foreach (Instance child in Children)
 		{
-			instances.Add(child);
-
-			// Recursively add descendants
-			instances.AddRange(child.GetDescendants());
+			if (child.Children.Count != 0)
+				count += child.CountDescendants();
 		}
+		return count;
+	}
 
-		return [.. instances];
+	private int CopyDescendants(Instance[] snapshot, int index)
+	{
+		foreach (Instance child in Children)
+		{
+			snapshot[index++] = child;
+			if (child.Children.Count != 0)
+				index = child.CopyDescendants(snapshot, index);
+		}
+		return index;
 	}
 
 	[ScriptMethod]
 	public Instance? FindChild(string name)
 	{
-		return name != null ? NameToChild.GetValueOrDefault(name) : null;
+		return name != null && _nameToChild != null && _nameToChild.TryGetValue(name, out Instance? child) ? child : null;
+	}
+
+	internal Instance? FindChild(ReadOnlySpan<char> name)
+	{
+		return _nameToChild != null && _nameToChild.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(name, out Instance? child)
+			? child : null;
 	}
 
 	public T? FindChild<T>(string name) where T : Instance
 	{
+		// Temporary can have duplicates. In that case the typed API follows child order.
+		if (DuplicateNames?.Contains(name) != true) return (T?)FindChild(name);
+
 		foreach (Instance child in Children)
 		{
 			if (child.Name == name)
@@ -554,12 +599,12 @@ public partial class Instance : NetworkedObject
 	{
 		if (name == null) return null;
 
-		if (legacyChild.TryGetValue(name, out Instance? val))
+		if (legacyChild?.TryGetValue(name, out Instance? val) == true)
 		{
 			return val;
 		}
 
-		if (NameToChild.TryGetValue(name, out Instance? child) && child.LegacyName == name)
+		if (_nameToChild?.TryGetValue(name, out Instance? child) == true && child.LegacyName == name)
 		{
 			return child;
 		}
@@ -570,7 +615,7 @@ public partial class Instance : NetworkedObject
 	[ScriptMethod]
 	public Instance? FindChildByClass(string className)
 	{
-		foreach (Instance child in GetChildren())
+		foreach (Instance child in Children)
 		{
 			if (child.ClassName == className)
 			{
@@ -584,7 +629,7 @@ public partial class Instance : NetworkedObject
 	[ScriptMethod]
 	public Instance? FindChildWithTag(string tag)
 	{
-		foreach (Instance child in GetChildren())
+		foreach (Instance child in Children)
 		{
 			if (child.HasTag(tag))
 			{
@@ -598,49 +643,50 @@ public partial class Instance : NetworkedObject
 	[ScriptMethod]
 	public Instance? FindDescendant(string path)
 	{
-		string[] separatedPath = path.Split('.');
+		ArgumentNullException.ThrowIfNull(path);
+		int separator = path.IndexOf('.');
+		if (separator < 0) return FindChild(path);
+
+		ReadOnlySpan<char> remaining = path;
 		Instance? inst = this;
-
-		foreach (string segment in separatedPath)
+		do
 		{
-			inst = inst.FindChild(segment);
-			if (inst == null)
-			{
-				return null;
-			}
+			inst = inst.FindChild(remaining[..separator]);
+			if (inst == null) return null;
+			remaining = remaining[(separator + 1)..];
+			separator = remaining.IndexOf('.');
 		}
-
-		return inst;
+		while (separator >= 0);
+		return inst.FindChild(remaining);
 	}
 
 	[ScriptMethod]
 	public Instance[] GetChildrenWithTag(string tag)
 	{
-		List<Instance> Children = [];
-		foreach (Instance child in GetChildren())
-		{
-			if (child.HasTag(tag))
-			{
-				Children.Add(child);
-			}
-		}
-
-		return [.. Children];
+		if (Children.Count == 0) return [];
+		List<Instance>? matches = null;
+		CollectTagged(ref matches, tag, recursive: false);
+		return matches?.ToArray() ?? [];
 	}
 
 	[ScriptMethod]
 	public Instance[] GetDescendantsWithTag(string tag)
 	{
-		List<Instance> des = [];
-		foreach (Instance child in GetDescendants())
+		if (Children.Count == 0) return [];
+		List<Instance>? matches = null;
+		CollectTagged(ref matches, tag, recursive: true);
+		return matches?.ToArray() ?? [];
+	}
+
+	private void CollectTagged(ref List<Instance>? matches, string tag, bool recursive)
+	{
+		foreach (Instance child in Children)
 		{
 			if (child.HasTag(tag))
-			{
-				des.Add(child);
-			}
+				(matches ??= []).Add(child);
+			if (recursive && child.Children.Count != 0)
+				child.CollectTagged(ref matches, tag, true);
 		}
-
-		return [.. des];
 	}
 
 	[ScriptMethod]
@@ -665,15 +711,7 @@ public partial class Instance : NetworkedObject
 	[ScriptLegacyMethod("FindChildByClass")]
 	public Instance? LegacyFindChildByClass(string className)
 	{
-		foreach (Instance child in GetChildren())
-		{
-			if (child.ClassName == XmlFormat.ConvertClassName(className))
-			{
-				return child;
-			}
-		}
-
-		return null;
+		return FindChildByClass(XmlFormat.ConvertClassName(className));
 	}
 
 	[ScriptMethod]
@@ -756,21 +794,6 @@ public partial class Instance : NetworkedObject
 		base.EnterTree();
 	}
 
-	public override void Init()
-	{
-		base.Init();
-#if CREATOR
-		Renamed.Connect(OnRenamed);
-#endif
-	}
-
-#if CREATOR
-	private void OnRenamed()
-	{
-		Explorer.Rename(this);
-	}
-#endif
-
 	public override void PostReparent()
 	{
 		base.PostReparent();
@@ -790,23 +813,23 @@ public partial class Instance : NetworkedObject
 	[ScriptMethod]
 	public Instance[] GetChildren()
 	{
-		return [.. Children];
+		return Children.ToArray();
 	}
 
 	[ScriptMethod]
 	public Instance[] GetChildrenOfClass(string className)
 	{
-		List<Instance> instances = [];
+		int count = 0;
+		foreach (Instance item in Children)
+			if (item.ClassName == className) count++;
+		if (count == 0) return [];
+		if (count == Children.Count) return GetChildren();
 
-		foreach (Instance item in GetChildren())
-		{
-			if (item.ClassName == className)
-			{
-				instances.Add(item);
-			}
-		}
-
-		return [.. instances];
+		Instance[] result = new Instance[count];
+		int index = 0;
+		foreach (Instance item in Children)
+			if (item.ClassName == className) result[index++] = item;
+		return result;
 	}
 
 	[ScriptLegacyMethod("GetChildrenOfClass")]
@@ -817,22 +840,23 @@ public partial class Instance : NetworkedObject
 
 	public T[] GetChildrenOfClass<T>() where T : Instance
 	{
-		List<T> instances = [];
-		foreach (Instance item in GetChildren())
-		{
-			if (item is T typedItem)
-			{
-				instances.Add(typedItem);
-			}
-		}
-		return [.. instances];
+		int count = 0;
+		foreach (Instance item in Children)
+			if (item is T) count++;
+		if (count == 0) return [];
+
+		T[] result = new T[count];
+		int index = 0;
+		foreach (Instance item in Children)
+			if (item is T typedItem) result[index++] = typedItem;
+		return result;
 	}
 
 	public override void Ready()
 	{
-		foreach (Instance n in GetChildren())
+		foreach (Instance n in Children)
 		{
-			if (!legacyChild.TryAdd(n.LegacyName, n))
+			if (!(legacyChild ??= []).TryAdd(n.LegacyName, n))
 				(DuplicateLegacyNames ??= []).Add(n.LegacyName);
 		}
 
@@ -845,7 +869,6 @@ public partial class Instance : NetworkedObject
 		ModelRoot?.UnregisterModelChild(this);
 		Children.Clear();
 #if CREATOR
-		Renamed.Disconnect(OnRenamed);
 		Explorer.Remove(this);
 		Root?.CreatorContext?.Selections.Deselect(this);
 #endif

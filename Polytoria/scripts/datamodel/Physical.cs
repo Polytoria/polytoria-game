@@ -60,20 +60,57 @@ public partial class Physical : Dynamic
 	private int _touchedListenerCount = 0;
 	private bool _canTouch = false;
 
-	private readonly Dictionary<Physical, int> _touchContacts = [];
-	private readonly Dictionary<Physical, ulong> _touchEnding = [];
+	private Dictionary<Physical, int>? _touchContacts;
+	private Dictionary<Physical, ulong>? _touchEnding;
 	private ulong _touchEndCount = 0;
 
 	public List<CollisionShape3D> CollisionShapes = [];
 	public List<CollisionShape3D> AreaCollisionShapes = [];
 	public List<CollisionShape3D> CollisionRootShapes = [];
-	private readonly HashSet<CollisionShape3D> _pendingAreaShapes = [];
+	private HashSet<CollisionShape3D>? _pendingAreaShapes;
 
-	[ScriptProperty] public PTSignal<Physical> Touched { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Physical> TouchEnded { get; private set; } = new();
-	[ScriptProperty] public PTSignal MouseEnter { get; private set; } = new();
-	[ScriptProperty] public PTSignal MouseExit { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Player> Clicked { get; private set; } = new();
+	private PTSignal<Physical>? _touched, _touchEnded;
+	private PTSignal? _mouseEnter, _mouseExit;
+	private PTSignal<Player>? _clicked;
+	private bool _watchTouchSignals;
+	private Action? _pendingRootReady;
+
+	[ScriptProperty, IgnoreCleanup] public PTSignal<Physical> Touched { get => _touched ??= CreateTouchSignal<Physical>(); private set => _touched = value; }
+	[ScriptProperty, IgnoreCleanup] public PTSignal<Physical> TouchEnded { get => _touchEnded ??= CreateTouchSignal<Physical>(); private set => _touchEnded = value; }
+	[ScriptProperty, IgnoreCleanup] public PTSignal MouseEnter { get => _mouseEnter ??= new(); private set => _mouseEnter = value; }
+	[ScriptProperty, IgnoreCleanup] public PTSignal MouseExit { get => _mouseExit ??= new(); private set => _mouseExit = value; }
+	[ScriptProperty, IgnoreCleanup] public PTSignal<Player> Clicked { get => _clicked ??= CreateTouchSignal<Player>(click: true); private set => _clicked = value; }
+
+	private PTSignal<T> CreateTouchSignal<T>(bool click = false)
+	{
+		PTSignal<T> signal = new();
+		if (_watchTouchSignals) WatchTouchSignal(signal, click);
+		return signal;
+	}
+
+	private void WatchTouchSignal(PTSignal signal, bool click = false)
+	{
+		if (click) signal.Subscribed += OnClickSubscribed;
+		signal.Subscribed += OnTouchSubscribed;
+		signal.Unsubscribed += OnTouchUnsubscribed;
+	}
+
+	private void UnwatchTouchSignal(PTSignal signal, bool click = false)
+	{
+		if (click) signal.Subscribed -= OnClickSubscribed;
+		signal.Subscribed -= OnTouchSubscribed;
+		signal.Unsubscribed -= OnTouchUnsubscribed;
+	}
+
+	internal override void DisconnectSignals()
+	{
+		base.DisconnectSignals();
+		_touched?.DisconnectAll(false);
+		_touchEnded?.DisconnectAll(false);
+		_clicked?.DisconnectAll(false);
+		_mouseEnter?.DisconnectAll();
+		_mouseExit?.DisconnectAll();
+	}
 
 	public event Action<CollisionShape3D>? CollisionShapeAdded;
 	public event Action<CollisionShape3D>? CollisionShapeRemoved;
@@ -386,7 +423,7 @@ public partial class Physical : Dynamic
 		UpdateCollision();
 		UpdateFreeze();
 
-		if (!to && PhysicalArea != null)
+		if (!to && PhysicalArea != null && _pendingAreaShapes is { Count: > 0 })
 		{
 			// create pending shapes
 			foreach (var shape in _pendingAreaShapes.ToArray())
@@ -427,7 +464,7 @@ public partial class Physical : Dynamic
 				break;
 			}
 
-			if (ct.IsDefined(typeof(PhysicalRootStopAttribute), false))
+			if (ct.IsDefinedCached(typeof(PhysicalRootStopAttribute), false))
 			{
 				break;
 			}
@@ -447,15 +484,12 @@ public partial class Physical : Dynamic
 
 	public override void Init()
 	{
-		Touched.Subscribed += OnTouchSubscribed;
-		Touched.Unsubscribed += OnTouchUnsubscribed;
-
-		Clicked.Subscribed += OnClickSubscribed;
-		Clicked.Subscribed += OnTouchSubscribed;
-		Clicked.Unsubscribed += OnTouchUnsubscribed;
-
-		TouchEnded.Subscribed += OnTouchSubscribed;
-		TouchEnded.Unsubscribed += OnTouchUnsubscribed;
+		// Signals can have been read before parenting. Install the same hooks for those as
+		// for signals first read after Init, without allocating anything for untouched parts.
+		_watchTouchSignals = true;
+		if (_touched != null) WatchTouchSignal(_touched);
+		if (_clicked != null) WatchTouchSignal(_clicked, click: true);
+		if (_touchEnded != null) WatchTouchSignal(_touchEnded);
 
 		base.Init();
 
@@ -476,7 +510,7 @@ public partial class Physical : Dynamic
 			}
 			else
 			{
-				Root.Loaded.Once(OnRootReady);
+				Root.Loaded.Once(_pendingRootReady = OnRootReady);
 			}
 		}
 	}
@@ -486,7 +520,11 @@ public partial class Physical : Dynamic
 		Root?.Network?.TransformSync.Ownership.Remove(this);
 		Root?.Network?.TransformSync.EndBridge(this, false);
 		ClearCollisionBody();
-		Root?.Loaded.Disconnect(OnRootReady);
+		if (_pendingRootReady != null)
+		{
+			Root?.Loaded.Disconnect(_pendingRootReady);
+			_pendingRootReady = null;
+		}
 		// _proxyToPhysical.Remove(PhysicalArea);
 		if (GDNode != null)
 		{
@@ -514,18 +552,13 @@ public partial class Physical : Dynamic
 		AreaCollisionShapes.Clear();
 		CollisionRootShapes.Clear();
 		CollisionShapes.Clear();
-		_touchContacts.Clear();
-		_touchEnding.Clear();
+		_touchContacts?.Clear();
+		_touchEnding?.Clear();
 
-		Touched.Subscribed -= OnTouchSubscribed;
-		Touched.Unsubscribed -= OnTouchUnsubscribed;
-
-		Clicked.Subscribed -= OnClickSubscribed;
-		Clicked.Subscribed -= OnTouchSubscribed;
-		Clicked.Unsubscribed -= OnTouchUnsubscribed;
-
-		TouchEnded.Subscribed -= OnTouchSubscribed;
-		TouchEnded.Unsubscribed -= OnTouchUnsubscribed;
+		_watchTouchSignals = false;
+		if (_touched != null) UnwatchTouchSignal(_touched);
+		if (_clicked != null) UnwatchTouchSignal(_clicked, click: true);
+		if (_touchEnded != null) UnwatchTouchSignal(_touchEnded);
 
 		base.PreDelete();
 	}
@@ -611,6 +644,7 @@ public partial class Physical : Dynamic
 
 	private void OnRootReady()
 	{
+		_pendingRootReady = null;
 		UpdateFreeze();
 	}
 
@@ -928,7 +962,7 @@ public partial class Physical : Dynamic
 	{
 		if (!CollisionShapes.Contains(collisionShape)) return;
 		CollisionShapes.Remove(collisionShape);
-		_pendingAreaShapes.Remove(collisionShape);
+		_pendingAreaShapes?.Remove(collisionShape);
 
 		if (free)
 			_remoteLinkConfigs.Remove(collisionShape);
@@ -1000,7 +1034,7 @@ public partial class Physical : Dynamic
 		// If is hidden, don't create area shape yet
 		if (IsHidden && PhysicalRoot == null)
 		{
-			_pendingAreaShapes.Add(origin);
+			(_pendingAreaShapes ??= []).Add(origin);
 			return;
 		}
 
@@ -1419,20 +1453,22 @@ public partial class Physical : Dynamic
 		// Ignore player that's not ready
 		if (physical is Player plr && !plr.IsReady) return;
 
+		_touchContacts ??= [];
 		if (_touchContacts.TryGetValue(physical, out int count))
 		{
 			_touchContacts[physical] = count + 1;
-			_touchEnding.Remove(physical);
+			_touchEnding?.Remove(physical);
 			return;
 		}
 
-		foreach (Physical stale in _touchContacts.Keys.Where(p => p.IsDeleted).ToArray())
+		// Dictionary.Remove preserves active enumerators on .NET Core 3 and later.
+		foreach (var (other, _) in _touchContacts)
 		{
-			_touchContacts.Remove(stale);
+			if (other.IsDeleted) _touchContacts.Remove(other);
 		}
 
 		_touchContacts[physical] = 1;
-		Touched.Invoke(physical);
+		_touched?.InvokeOne(physical);
 	}
 
 	private void InternalInvokeTouchEnded(Physical physical, bool immediate = false)
@@ -1440,7 +1476,7 @@ public partial class Physical : Dynamic
 		// Ignore player that's not ready
 		if (physical is Player plr && !plr.IsReady) return;
 
-		if (!_touchContacts.TryGetValue(physical, out int count) || count == 0)
+		if (_touchContacts == null || !_touchContacts.TryGetValue(physical, out int count) || count == 0)
 			return;
 
 		if (count > 1)
@@ -1451,32 +1487,35 @@ public partial class Physical : Dynamic
 
 		if (immediate || !GDNode.IsInsideTree())
 		{
-			_touchEnding.Remove(physical);
+			_touchEnding?.Remove(physical);
 			_touchContacts.Remove(physical);
-			TouchEnded.Invoke(physical);
+			_touchEnded?.InvokeOne(physical);
 			return;
 		}
 
 		_touchContacts[physical] = 0;
-		_touchEndCount++;
-		ulong ending = _touchEndCount;
-		_touchEnding[physical] = ending;
+		ScheduleTouchEnd(physical, ++_touchEndCount);
+	}
+
+	private void ScheduleTouchEnd(Physical physical, ulong ending)
+	{
+		(_touchEnding ??= [])[physical] = ending;
 		GDNode.GetTree().CreateTimer(TouchEndDelay).Timeout += () => FinishTouchEnded(physical, ending);
 	}
 
 	private void FinishTouchEnded(Physical physical, ulong ending)
 	{
-		if (!_touchEnding.TryGetValue(physical, out ulong current) || current != ending)
+		if (_touchEnding == null || !_touchEnding.TryGetValue(physical, out ulong current) || current != ending)
 			return;
 
 		_touchEnding.Remove(physical);
-		_touchContacts.Remove(physical);
-		TouchEnded.Invoke(physical);
+		_touchContacts!.Remove(physical);
+		_touchEnded?.InvokeOne(physical);
 	}
 
 	private void InternalInvokeClicked(Player by)
 	{
-		Clicked.Invoke(by);
+		_clicked?.InvokeOne(by);
 	}
 
 	protected void EnsureTouchArea()
@@ -1537,20 +1576,29 @@ public partial class Physical : Dynamic
 	{
 		EnableCanTouch();
 
-		if (_touchContacts.Count == 0)
-			return [];
+		if (_touchContacts == null || _touchContacts.Count == 0) return [];
 
-		List<Physical> phys = [];
-
+		int active = 0;
 		foreach (var (physical, count) in _touchContacts)
 		{
-			if (count == 0 || physical == null || physical.IsDeleted)
-				continue;
-
-			phys.Add(physical);
+			if (count != 0 && !physical.IsDeleted) active++;
 		}
+		if (active == 0) return [];
 
-		return [.. phys];
+		Physical[] result = new Physical[active];
+		if (active == _touchContacts.Count)
+		{
+			_touchContacts.Keys.CopyTo(result, 0);
+		}
+		else
+		{
+			int index = 0;
+			foreach (var (physical, count) in _touchContacts)
+			{
+				if (count != 0 && !physical.IsDeleted) result[index++] = physical;
+			}
+		}
+		return result;
 	}
 
 	[ScriptMethod]

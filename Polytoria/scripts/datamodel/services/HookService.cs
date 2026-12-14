@@ -45,25 +45,25 @@ public sealed partial class HookService : Instance
 
 	public override void Process(double delta)
 	{
-		Updated.Invoke(delta);
+		if (Updated.HasConnections) Updated.Invoke(delta);
 		base.Process(delta);
 	}
 
 	public override void PhysicsProcess(double delta)
 	{
-		PhysicsUpdated.Invoke(delta);
+		if (PhysicsUpdated.HasConnections) PhysicsUpdated.Invoke(delta);
 		base.PhysicsProcess(delta);
 	}
 
 	private void OnFramePreDraw()
 	{
-		if (!GodotObject.IsInstanceValid(GDNode)) return;
+		if (!PreRendered.HasConnections || !GodotObject.IsInstanceValid(GDNode)) return;
 		PreRendered.Invoke(GDNode.GetProcessDeltaTime());
 	}
 
 	private void OnFramePostDraw()
 	{
-		if (!GodotObject.IsInstanceValid(GDNode)) return;
+		if (!PostRendered.HasConnections || !GodotObject.IsInstanceValid(GDNode)) return;
 		PostRendered.Invoke(GDNode.GetProcessDeltaTime());
 	}
 }

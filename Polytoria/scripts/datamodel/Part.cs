@@ -6,6 +6,7 @@ using Godot;
 using Polytoria.Attributes;
 using Polytoria.Shared;
 using System;
+using System.Runtime.CompilerServices;
 
 namespace Polytoria.Datamodel;
 
@@ -30,6 +31,13 @@ public partial class Part : Entity
 		Root?.Bridge?.MarkDirty(this);
 
 		base.EnterTree();
+	}
+
+	protected override void OnPropertyChanged([CallerMemberName] string propertyName = "", bool syncToNet = true)
+	{
+		// Rendering also needs inherited changes such as Anchored, Position and IsHidden.
+		Root?.Bridge?.OnPartPropertyChanged(this, propertyName);
+		base.OnPropertyChanged(propertyName, syncToNet);
 	}
 
 	public override void Init()
@@ -132,10 +140,9 @@ public partial class Part : Entity
 				return;
 			}
 
+			bool cameraLayerChanged = (_color.A > 0.5f) != (value.A > 0.5f);
 			_color = value;
-			//GD.PushWarning("Set color: ", _color);
-
-			UpdateCamLayer();
+			if (cameraLayerChanged) UpdateCamLayer();
 			OnPropertyChanged();
 		}
 	}
@@ -167,7 +174,7 @@ public partial class Part : Entity
 		PostCollisionShapeUpdate(_collider);
 	}
 
-	private Aabb PointsToBound(Vector3[] points, Basis transform)
+	private static Aabb PointsToBound(ReadOnlySpan<Vector3> points, Basis transform)
 	{
 		Aabb bound = new(Vector3.Zero, Vector3.Zero);
 
@@ -183,7 +190,7 @@ public partial class Part : Entity
 	{
 		Transform3D t = GetGlobalTransform();
 
-		Vector3 localSize = Size;
+		Vector3 localSize = t.Basis.Scale;
 		Vector3 he = localSize / 2f;
 
 		// get pure rotation matrix

@@ -22,6 +22,7 @@ public sealed class PropSyncProp
 	public required Func<NetworkedObject, object?> GetValue { get; init; }
 	public required Action<NetworkedObject, object?> SetValue { get; init; }
 	public required Func<object?, byte[]> Serialize { get; init; }
+	internal Func<NetworkedObject, byte[]>? SerializeCurrent { get; init; }
 	public required Func<byte[], object?> Deserialize { get; init; }
 	public int Index { get; internal set; }
 }
@@ -80,7 +81,7 @@ internal static partial class PropSyncRegistry
 
 	internal static PropSyncProp? GetProp(Type type, int index)
 	{
-		PropSyncProp[] props = _indexedProps.GetOrAdd(type, IndexProps);
+		PropSyncProp[] props = GetIndexedProps(type);
 		return index >= 0 && index < props.Length ? props[index] : null;
 	}
 
@@ -88,6 +89,8 @@ internal static partial class PropSyncRegistry
 	{
 		return _resolvedProps.GetOrAdd(type, Resolve);
 	}
+
+	internal static PropSyncProp[] GetIndexedProps(Type type) => _indexedProps.GetOrAdd(type, IndexProps);
 
 	private static PropSyncProp[] IndexProps(Type type)
 	{
@@ -100,19 +103,37 @@ internal static partial class PropSyncRegistry
 		return props;
 	}
 
+	private static readonly object BoxedTrue = true, BoxedFalse = false;
+
+	private static object? DeserializeBoolean(byte[] raw) =>
+		raw.Length == 0 ? null : SerializeUtils.Deserialize<bool>(raw) ? BoxedTrue : BoxedFalse;
+
+	// Property setters take objects. Reuse the boxed enum constants and validate the
+	// received integer in one lookup. Only declared values enter this per-type map.
+	private static class EnumValues<T> where T : struct, Enum
+	{
+		internal static readonly Dictionary<int, object> Defined = new();
+
+		static EnumValues()
+		{
+			if (Enum.GetUnderlyingType(typeof(T)) != typeof(int)) return;
+			foreach (T value in Enum.GetValues<T>()) Defined[Convert.ToInt32(value)] = value;
+		}
+	}
+
 	internal static object? DeserializeEnum<T>(byte[] raw) where T : struct, Enum
 	{
 		try
 		{
 			int enumValue = SerializeUtils.Deserialize<int>(raw);
 
-			if (!Enum.IsDefined(typeof(T), enumValue))
+			if (!EnumValues<T>.Defined.TryGetValue(enumValue, out var value))
 			{
 				PT.PrintErr("Enum not defined: ", typeof(T).Name, ": ", enumValue);
 				return null;
 			}
 
-			return (T)Enum.ToObject(typeof(T), enumValue);
+			return value;
 		}
 		catch (Exception ex)
 		{

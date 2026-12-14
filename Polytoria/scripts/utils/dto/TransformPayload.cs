@@ -10,6 +10,27 @@ using System.Text.Json.Serialization;
 
 namespace Polytoria.Utils.DTOs;
 
+// The snapshot queues own a copy of the value. Only RPCs and persisted data need
+// the mutable, MemoryPack-compatible byte array on TransformPayloadDto.
+internal readonly record struct PackedTransform(Vector3 Position, ulong RawRotation)
+{
+	public Quaternion Rotation => UnitQuaternionDto.FromCompressed(RawRotation);
+
+	public static PackedTransform FromTransform(Transform3D transform) =>
+		new(transform.Origin, UnitQuaternionDto.ToCompressed(transform.Basis.GetRotationQuaternion()));
+
+	public static PackedTransform FromPayload(TransformPayloadDto payload) => new(payload.Position, payload.RawRotation);
+
+	public static PackedTransform Read(ReadOnlySpan<byte> data) =>
+		new(new Vector3(BinaryPrimitives.ReadSingleLittleEndian(data),
+			BinaryPrimitives.ReadSingleLittleEndian(data[4..]),
+			BinaryPrimitives.ReadSingleLittleEndian(data[8..])),
+			BinaryPrimitives.ReadUInt64LittleEndian(data[12..]));
+
+	public bool IsEqualApprox(PackedTransform other) =>
+		Position.IsEqualApprox(other.Position) && Rotation.IsEqualApprox(other.Rotation);
+}
+
 [MemoryPackable]
 public partial class TransformPayloadDto
 {

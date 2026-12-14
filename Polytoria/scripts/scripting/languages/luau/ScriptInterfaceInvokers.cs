@@ -10,6 +10,13 @@ namespace Polytoria.Scripting.Luau;
 
 internal static partial class ScriptInterfaceInvokers
 {
+	internal delegate void PropertyAccessor(LuauProvider provider, LuaState state, object target);
+	internal delegate object? MethodInvoker(object? target, ReadOnlySpan<object?> args);
+
+	// Comparisons and predicate calls return through the general object invoker.
+	private static readonly object BoxedTrue = true, BoxedFalse = false;
+	internal static object BoxBoolean(bool value) => value ? BoxedTrue : BoxedFalse;
+
 	internal const BindingFlags MemberFlags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
 	private readonly record struct PropertyKey(Type DeclaringType, string Name);
@@ -25,11 +32,11 @@ internal static partial class ScriptInterfaceInvokers
 		return string.Join('|', Array.ConvertAll(parameters, static p => p.ParameterType.AssemblyQualifiedName));
 	}
 
-	private static readonly Dictionary<PropertyKey, Func<object, object?>> _getters = [];
-	private static readonly Dictionary<PropertyKey, Action<object, object?>> _setters = [];
-	private static readonly Dictionary<MethodKey, Func<object?, object?[], object?>> _invokers = [];
+	private static readonly Dictionary<PropertyKey, PropertyAccessor> _getters = [];
+	private static readonly Dictionary<PropertyKey, PropertyAccessor> _setters = [];
+	private static readonly Dictionary<MethodKey, MethodInvoker> _invokers = [];
 
-	private static void RegisterProperty(PropertyInfo property, Func<object, object?> getter, Action<object, object?>? setter)
+	private static void RegisterProperty(PropertyInfo property, PropertyAccessor getter, PropertyAccessor? setter)
 	{
 		_getters.Add(KeyOf(property), getter);
 
@@ -37,7 +44,7 @@ internal static partial class ScriptInterfaceInvokers
 			_setters.Add(KeyOf(property), setter);
 	}
 
-	private static void RegisterMethod(MethodInfo method, Func<object?, object?[], object?> invoker)
+	private static void RegisterMethod(MethodInfo method, MethodInvoker invoker)
 	{
 		_invokers.Add(KeyOf(method), invoker);
 	}
@@ -51,7 +58,7 @@ internal static partial class ScriptInterfaceInvokers
 			yield return key.Name;
 	}
 
-	public static Func<object, object?>? TryGetGetter(PropertyInfo property)
+	public static PropertyAccessor? TryGetGetter(PropertyInfo property)
 	{
 		if (_getters.TryGetValue(KeyOf(property), out var getter))
 			return getter;
@@ -65,7 +72,7 @@ internal static partial class ScriptInterfaceInvokers
 		return null;
 	}
 
-	public static Action<object, object?>? TryGetSetter(PropertyInfo property)
+	public static PropertyAccessor? TryGetSetter(PropertyInfo property)
 	{
 		if (_setters.TryGetValue(KeyOf(property), out var setter))
 			return setter;
@@ -79,7 +86,7 @@ internal static partial class ScriptInterfaceInvokers
 		return null;
 	}
 
-	public static Func<object?, object?[], object?>? TryGetInvoker(MethodInfo method)
+	public static MethodInvoker? TryGetInvoker(MethodInfo method)
 	{
 		MethodKey key = KeyOf(method);
 		if (_invokers.TryGetValue(key, out var invoker))

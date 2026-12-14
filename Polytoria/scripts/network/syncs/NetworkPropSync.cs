@@ -12,10 +12,11 @@ using Polytoria.Shared;
 using Polytoria.Utils;
 using Polytoria.Utils.DTOs;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
-using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using static Polytoria.Datamodel.Services.NetworkService;
 
@@ -36,6 +37,12 @@ public sealed partial class NetworkPropSync : Instance
 
 	// Batch broadcasts list
 	private readonly List<BatchBroadcastData> _batchBroadcasts = [];
+	private readonly Dictionary<(int ExcludePeer, bool Unreliable), int> _broadcastGroupIndices = [];
+	private readonly List<List<BatchBroadcastData>> _broadcastGroups = [];
+	private readonly Dictionary<string, (int Index, int Count)> _propGroups = new(StringComparer.Ordinal);
+	private BatchPropEntry[] _propEntries = [];
+	private BatchPropObjectData[] _propObjects = [];
+	private ArrayBufferWriter<byte> _serializedProps = new();
 	private double _batchTimer = 0.0;
 
 	private static readonly bool _useNetworkLog = false;
@@ -547,27 +554,75 @@ public sealed partial class NetworkPropSync : Instance
 		NetService.ReplicateSync.FlushNetReplicates(true);
 
 		if (_batchBroadcasts.Count == 0) return;
-
-		var groups = _batchBroadcasts
-			.GroupBy(b => (b.ExcludePeer, b.IsUnreliable));
-
-		foreach (var group in groups)
+		if (NetService.NetInstance == null)
 		{
-			var payload = BuildPropPayload([.. group]);
-			var (excludePeer, isUnreliable) = group.Key;
-			BroadcastBatchPropExcludePeer(payload, isUnreliable, excludePeer);
+			_batchBroadcasts.Clear();
+			return;
 		}
 
-		_batchBroadcasts.Clear();
+		var first = _batchBroadcasts[0];
+		int same = 1;
+		while (same < _batchBroadcasts.Count && _batchBroadcasts[same].ExcludePeer == first.ExcludePeer &&
+			_batchBroadcasts[same].IsUnreliable == first.IsUnreliable) same++;
+		if (same == _batchBroadcasts.Count)
+		{
+			SendPropGroup(_batchBroadcasts);
+			_batchBroadcasts.Clear();
+			return;
+		}
+
+		// Keep the first-seen order of each destination and delivery mode. Reuse the
+		// lists across ticks, clearing payload references as soon as the batch is sent.
+		try
+		{
+			foreach (var entry in _batchBroadcasts)
+			{
+				var key = (entry.ExcludePeer, entry.IsUnreliable);
+				ref int group = ref CollectionsMarshal.GetValueRefOrAddDefault(_broadcastGroupIndices, key, out bool exists);
+				if (!exists)
+				{
+					group = _broadcastGroupIndices.Count - 1;
+					if (group == _broadcastGroups.Count) _broadcastGroups.Add([]);
+				}
+				_broadcastGroups[group].Add(entry);
+			}
+
+			for (int i = 0; i < _broadcastGroupIndices.Count; i++)
+			{
+				var group = _broadcastGroups[i];
+				SendPropGroup(group);
+			}
+			_batchBroadcasts.Clear();
+		}
+		finally
+		{
+			for (int i = 0; i < _broadcastGroupIndices.Count; i++) _broadcastGroups[i].Clear();
+			_broadcastGroupIndices.Clear();
+		}
 	}
 
-	private void BroadcastBatchPropExcludePeer(BatchPropObjectData[] payload, bool unreliable, int excludePeer)
+	private void SendPropGroup(List<BatchBroadcastData> group)
 	{
-		// Ignore if net instance is null (can be in creator)
-		if (NetService.NetInstance == null) return;
+		try
+		{
+			BroadcastBatchPropExcludePeer(BuildPropPayload(group), group[0].IsUnreliable, group[0].ExcludePeer);
+		}
+		finally
+		{
+			Array.Clear(_propEntries, 0, Math.Min(group.Count, _propEntries.Length));
+			Array.Clear(_propObjects, 0, Math.Min(_propGroups.Count, _propObjects.Length));
+			_propGroups.Clear();
+			if (_serializedProps.Capacity > InternalNetMsg.MaxRetainedBufferBytes) _serializedProps = new();
+		}
+	}
 
+	private void BroadcastBatchPropExcludePeer(ReadOnlyMemory<BatchPropObjectData> payload, bool unreliable, int excludePeer)
+	{
+		if (NetService.NetInstance == null) return;
 		var rpcName = unreliable ? nameof(NetRecvBatchedPropsUnreliable) : nameof(NetRecvBatchedPropsReliable);
-		byte[] packet = BuildRpcPacket(rpcName, SerializeUtils.Serialize(payload));
+		_serializedProps.ResetWrittenCount();
+		MemoryPackSerializer.Serialize(_serializedProps, payload);
+		byte[] packet = BuildBinaryRpcPacket(rpcName, _serializedProps.WrittenMemory);
 		TransferMode transferMode = unreliable ? TransferMode.Unreliable : TransferMode.Reliable;
 
 		if (excludePeer == -1)
@@ -581,20 +636,42 @@ public sealed partial class NetworkPropSync : Instance
 	}
 
 	// Groups flat broadcast list into per-NetID objects
-	private static BatchPropObjectData[] BuildPropPayload(List<BatchBroadcastData> broadcasts)
+	private ReadOnlyMemory<BatchPropObjectData> BuildPropPayload(List<BatchBroadcastData> broadcasts)
 	{
-		return [.. broadcasts
-			.GroupBy(b => b.NetID)
-			.Select(g => new BatchPropObjectData
+		// Each object gets a slice of the same workspace. Serialize it synchronously
+		// before the next group reuses the buffer. ArraySegment has the array wire format.
+		_propGroups.Clear();
+		if (_propEntries.Length < broadcasts.Count)
+			_propEntries = new BatchPropEntry[Math.Max(broadcasts.Count, _propEntries.Length * 2)];
+		foreach (var entry in broadcasts)
+		{
+			ref var group = ref CollectionsMarshal.GetValueRefOrAddDefault(_propGroups, entry.NetID, out bool exists);
+			if (!exists) group.Index = _propGroups.Count - 1;
+			group.Count++;
+		}
+
+		if (_propObjects.Length < _propGroups.Count)
+			_propObjects = new BatchPropObjectData[Math.Max(_propGroups.Count, _propObjects.Length * 2)];
+		var payload = _propObjects.AsMemory(0, _propGroups.Count);
+		int offset = 0;
+		foreach (var (id, group) in _propGroups)
+		{
+			payload.Span[group.Index] = new() { NetID = id, Props = new ArraySegment<BatchPropEntry>(_propEntries, offset, group.Count) };
+			offset += group.Count;
+		}
+
+		foreach (var entry in broadcasts)
+		{
+			ref var group = ref CollectionsMarshal.GetValueRefOrNullRef(_propGroups, entry.NetID);
+			var props = payload.Span[group.Index].Props;
+			props[props.Count - group.Count--] = new()
 			{
-				NetID = g.Key,
-				Props = [.. g.Select(b => new BatchPropEntry
-				{
-					PropIndex = b.PropIndex,
-					PropValueRaw = b.PropValueRaw,
-					Sequence = b.Sequence
-				})]
-			})];
+				PropIndex = entry.PropIndex,
+				PropValueRaw = entry.PropValueRaw,
+				Sequence = entry.Sequence
+			};
+		}
+		return payload;
 	}
 
 	[NetRpc(AuthorityMode.Authority, TransferMode = TransferMode.Reliable)]
@@ -627,18 +704,24 @@ public sealed partial class NetworkPropSync : Instance
 					_pendingProps[obj.NetID] = pending;
 				}
 
-				pending.AddRange(obj.Props.Select(p => new NetPropReplicateData
+				pending.EnsureCapacity(pending.Count + obj.Props.Count);
+				foreach (var prop in obj.Props)
 				{
-					Index = p.PropIndex,
-					ValueRaw = p.PropValueRaw,
-					Sequence = p.Sequence
-				}));
+					pending.Add(new NetPropReplicateData
+					{
+						Index = prop.PropIndex,
+						ValueRaw = prop.PropValueRaw,
+						Sequence = prop.Sequence
+					});
+				}
 				continue;
 			}
 
+			var entries = PropSyncRegistry.GetIndexedProps(netObj.GetType());
 			foreach (var prop in obj.Props)
 			{
-				netObj.RecvPropUpdate(prop.PropIndex, prop.PropValueRaw, prop.Sequence);
+				if (prop.PropIndex < entries.Length)
+					netObj.RecvPropUpdate(entries[prop.PropIndex], prop.PropValueRaw, prop.Sequence);
 			}
 		}
 	}
@@ -647,7 +730,7 @@ public sealed partial class NetworkPropSync : Instance
 	private partial struct BatchPropObjectData
 	{
 		public string NetID;
-		public BatchPropEntry[] Props;
+		public ArraySegment<BatchPropEntry> Props;
 	}
 
 	[MemoryPackable]

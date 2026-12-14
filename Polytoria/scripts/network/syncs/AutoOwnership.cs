@@ -4,6 +4,7 @@
 
 using Godot;
 using Polytoria.Datamodel;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -23,6 +24,7 @@ internal sealed class AutoOwnership
 	private readonly HashSet<Physical> _ownables = [];
 	private readonly HashSet<RigidBody> _autoOwnables = [];
 	private readonly List<(Physical Physical, int Owner)> _ownerChanges = [];
+	private readonly List<(int PeerID, Vector3 Position)> _owners = [];
 	private readonly Dictionary<int, int> _autoOwned = [];
 
 	public void Add(Physical physical)
@@ -64,14 +66,18 @@ internal sealed class AutoOwnership
 
 	public void UpdateOwners(World root)
 	{
-		if (root.SessionType == World.SessionTypeEnum.Creator) return;
-		bool auto = root.Players.AutoNetworkOwnership;
-		Player[] players = auto ? root.Players.GetPlayers() : [];
+		if (_autoOwnables.Count == 0 || root.SessionType == World.SessionTypeEnum.Creator) return;
+		Players players = root.Players;
+		bool auto = players.AutoNetworkOwnership;
 		double now = World.LocalClock;
-		var owners = new (int PeerID, Vector3 Position)[players.Length];
-		for (int i = 0; i < players.Length; i++)
+		_owners.Clear();
+		if (auto)
 		{
-			owners[i] = (players[i].PeerID, players[i].GetGlobalPosition());
+			foreach (Instance child in players.Children)
+			{
+				if (child is Player { IsReady: true } player)
+					_owners.Add((player.PeerID, player.GetGlobalPosition()));
+			}
 		}
 
 		_autoOwned.Clear();
@@ -86,6 +92,7 @@ internal sealed class AutoOwnership
 		foreach (RigidBody body in _autoOwnables)
 		{
 			if (!body.NetworkOwnershipAuto || body.Anchored || body.PhysicalRoot != null || body.IsHidden || !body.ExistInNetwork) continue;
+			if (_owners.Count == 0 && body.NetTransformAuthority == 1) continue;
 			if (now - body.NetTransformAuthorityChangedAt < OwnershipMinHold || now - body.LastServerPush < ServerPushHold) continue;
 			if (body.HasConstantForce) continue;
 
@@ -93,14 +100,23 @@ internal sealed class AutoOwnership
 			int owner = 1;
 			float ownerDistance = OwnershipRadius;
 			float currentDistance = float.MaxValue;
-			foreach (var p in owners)
+			foreach (var p in _owners)
 			{
-				float distance = p.Position.DistanceTo(position);
-				if (p.PeerID == body.NetTransformAuthority)
+				// The current owner has a wider retention radius. Other players can
+				// only win inside the distance to the best candidate seen so far.
+				bool current = p.PeerID == body.NetTransformAuthority;
+				float limit = current ? OwnershipKeepRadius : ownerDistance;
+				float dx = p.Position.X - position.X;
+				float dz = p.Position.Z - position.Z;
+				if (MathF.Abs(dx) > limit || MathF.Abs(dz) > limit) continue;
+
+				float dy = p.Position.Y - position.Y;
+				float distance = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+				if (current)
 				{
 					currentDistance = distance;
 				}
-				if (distance < ownerDistance && (p.PeerID == body.NetTransformAuthority || _autoOwned.GetValueOrDefault(p.PeerID) < MaxAutoOwned))
+				if (distance < ownerDistance && (current || _autoOwned.GetValueOrDefault(p.PeerID) < MaxAutoOwned))
 				{
 					owner = p.PeerID;
 					ownerDistance = distance;

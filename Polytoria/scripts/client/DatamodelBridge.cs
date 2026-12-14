@@ -5,7 +5,10 @@
 using Godot;
 using Polytoria.Datamodel;
 using Polytoria.Shared;
+using System;
+using System.Buffers;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace Polytoria.Client;
 
@@ -19,15 +22,16 @@ public partial class DatamodelBridge : Node3D
 	private const int SplitGroupSize = 512;
 
 	private World Root = null!;
-	public long SeparatedPartCount => _handlers.Count - _handles.Count;
+	public long SeparatedPartCount => _unbatched.Count;
 
 	private readonly Dictionary<Part, PartHandle> _handles = new(ReferenceEqualityComparer.Instance);
 	private readonly Dictionary<ChunkKey, ChunkBatch> _batches = [];
 	private readonly Dictionary<(Part.PartMaterialEnum, Part.ShapeEnum), int> _groupCounts = [];
-	private readonly HashSet<Part> _dirty = new(ReferenceEqualityComparer.Instance);
-	private readonly List<Part> _dirtyParts = [];
-	private readonly HashSet<Part> _recheck = new(ReferenceEqualityComparer.Instance);
-	private readonly Dictionary<Part, System.Action<object>> _handlers = new(ReferenceEqualityComparer.Instance);
+	[Flags]
+	private enum PartChange : byte { Transform = 1, Color = 2, Recheck = 4 }
+	private readonly Dictionary<Part, PartChange> _dirty = new(ReferenceEqualityComparer.Instance);
+	private readonly List<KeyValuePair<Part, PartChange>> _dirtyParts = [];
+	private readonly HashSet<Part> _unbatched = new(ReferenceEqualityComparer.Instance);
 	private readonly HashSet<ChunkBatch> _attachedBatches = [];
 	private Rid _scenario;
 
@@ -35,7 +39,8 @@ public partial class DatamodelBridge : Node3D
 	private readonly Dictionary<(Vector3I, Rid), OccluderChunk> _occluderChunks = [];
 	private readonly Dictionary<Part, OccluderChunk> _partOccluders = new(ReferenceEqualityComparer.Instance);
 	private readonly HashSet<OccluderChunk> _dirtyOccluders = [];
-	private readonly BoxOccluder3D _boxOccluder = new();
+	private Vector3[]? _boxVertices;
+	private int[]? _boxIndices;
 	private ulong _occluderRebuildTime;
 
 	private readonly Dictionary<(Part.PartMaterialEnum, bool), Material> _materials = [];
@@ -95,16 +100,17 @@ public partial class DatamodelBridge : Node3D
 				Root.Loaded.Disconnect(OnGameReady);
 				RenderingServer.FramePreDraw -= OnFramePreDraw;
 
-				// Cleanup parts
-				foreach (Part item in new List<Part>(_handlers.Keys))
-				{
-					DisconnectHandler(item);
-				}
+				_unbatched.Clear();
 
-				foreach (Part item in new List<Part>(_handles.Keys))
+				// The entire world is going away. No need to compact each batch slot by slot.
+				foreach (ChunkBatch batch in _batches.Values)
 				{
-					RemoveFromBatch(item);
+					batch.Free();
 				}
+				_batches.Clear();
+				_attachedBatches.Clear();
+				_handles.Clear();
+				_groupCounts.Clear();
 
 				foreach (OccluderChunk chunk in _occluderChunks.Values)
 				{
@@ -112,7 +118,7 @@ public partial class DatamodelBridge : Node3D
 				}
 
 				_dirty.Clear();
-				_recheck.Clear();
+				_dirtyParts.Clear();
 				_occluderChunks.Clear();
 				_partOccluders.Clear();
 				_dirtyOccluders.Clear();
@@ -130,7 +136,7 @@ public partial class DatamodelBridge : Node3D
 			return mat;
 		}
 
-		mat = Globals.LoadMaterial(partMaterial, isTransparent ? 0f : 1f) ?? throw new System.Exception("Unknown material: " + partMaterial.ToString());
+		mat = Globals.LoadMaterial(partMaterial, isTransparent ? 0f : 1f) ?? throw new Exception("Unknown material: " + partMaterial.ToString());
 		if (mat is StandardMaterial3D sm)
 		{
 			sm.VertexColorUseAsAlbedo = true;
@@ -168,61 +174,85 @@ public partial class DatamodelBridge : Node3D
 		if (!isGameReady) return;
 		if (_dirty.Count == 0) return;
 
-		_dirtyParts.Clear();
 		_dirtyParts.AddRange(_dirty);
 		_dirty.Clear();
 
-		foreach (Part part in _dirtyParts)
+		try
 		{
-			if (!_recheck.Remove(part))
+			foreach ((Part part, PartChange changes) in _dirtyParts)
 			{
-				if (part.IsDeleted || !IsInstanceValid(part.GDNode3D)) continue;
-
-				if (_handles.TryGetValue(part, out PartHandle? moved))
-				{
-					UntrackOccluder(part);
-
-					Transform3D transform = part.GetGlobalTransform();
-					ChunkKey movedKey = GetKeyForPart(part, transform.Origin, moved.Key.Scenario, moved.Key.IsAttached);
-					if (!movedKey.Equals(moved.Key))
-					{
-						RemoveFromBatch(part);
-						AddToBatch(part, movedKey);
-						continue;
-					}
-
-					moved.Batch.MultiMesh.SetInstanceTransform(moved.Index, transform);
-				}
-				continue;
+				UpdatePart(part, changes);
 			}
+		}
+		finally
+		{
+			_dirtyParts.Clear();
+		}
+	}
 
-			bool inBatch = _handles.TryGetValue(part, out PartHandle? handle);
-			bool shouldBatch = IsPartEligible(part);
-			ChunkKey newKey = shouldBatch ? GetKeyForPart(part) : default;
+	private void UpdatePart(Part part, PartChange changes)
+	{
+		bool inBatch = _handles.TryGetValue(part, out PartHandle handle);
+		if (changes == PartChange.Transform)
+		{
+			if (!inBatch || part.IsDeleted || !IsInstanceValid(part.GDNode3D)) return;
 
-			if (shouldBatch)
-			{
-				if (!inBatch)
-				{
-					AddToBatch(part, newKey);
-					ConnectHandler(part);
-				}
-				else if (!newKey.Equals(handle!.Key))
-				{
-					RemoveFromBatch(part);
-					AddToBatch(part, newKey);
-				}
-				else
-				{
-					handle!.Batch.MultiMesh.SetInstanceTransform(handle.Index, part.GetGlobalTransform());
-					handle.Batch.MultiMesh.SetInstanceColor(handle.Index, GetInstanceColor(part));
-					TrackOccluder(part, newKey);
-				}
-			}
-			else if (inBatch)
+			UntrackOccluder(part);
+			Transform3D transform = part.GetGlobalTransform();
+			ChunkKey movedKey = GetKeyForPart(part, transform.Origin, handle.Key.Scenario, handle.Key.IsAttached);
+			if (!movedKey.Equals(handle.Key))
 			{
 				RemoveFromBatch(part);
+				AddToBatch(part, movedKey, transform);
 			}
+			else
+			{
+				// A later non-transform edit should reconsider static occlusion after movement.
+				if (_useOccluders && !handle.Key.IsDynamic && !handle.Moved)
+					_handles[part] = handle with { Moved = true };
+				handle.Batch.MultiMesh.SetInstanceTransform(handle.Index, transform);
+			}
+			return;
+		}
+
+		if (!IsPartEligible(part))
+		{
+			if (inBatch)
+			{
+				RemoveFromBatch(part);
+				_unbatched.Add(part);
+			}
+			return;
+		}
+
+		// A pure tint change within a transparency group leaves geometry and occluders intact.
+		// Combined edits and opacity transitions must still go through the full key check.
+		if (changes == PartChange.Color && inBatch && !handle.Moved &&
+			(part.Color.A < 1f) == handle.Key.IsTransparent && handle.Split == ShouldSplit(part, handle.Key.IsDynamic))
+		{
+			handle.Batch.MultiMesh.SetInstanceColor(handle.Index, GetInstanceColor(part));
+			return;
+		}
+
+		Transform3D global = part.GetGlobalTransform();
+		ChunkKey newKey = GetKeyForPart(part, global);
+		if (!inBatch)
+		{
+			AddToBatch(part, newKey, global);
+		}
+		else if (!newKey.Equals(handle.Key))
+		{
+			RemoveFromBatch(part);
+			AddToBatch(part, newKey, global);
+		}
+		else
+		{
+			bool split = ShouldSplit(part, newKey.IsDynamic);
+			if (handle.Moved || handle.Split != split)
+				_handles[part] = handle with { Moved = false, Split = split };
+			handle.Batch.MultiMesh.SetInstanceTransform(handle.Index, global);
+			handle.Batch.MultiMesh.SetInstanceColor(handle.Index, GetInstanceColor(part));
+			TrackOccluder(part, newKey, global);
 		}
 	}
 
@@ -244,7 +274,7 @@ public partial class DatamodelBridge : Node3D
 				Part part = batch.Parts[i];
 				if (!IsInstanceValid(part.GDNode3D) || !part.GDNode3D.IsVisibleInTree())
 				{
-					batch.MultiMesh.SetInstanceTransform(i, Transform3D.Identity.Scaled(Vector3.Zero));
+					batch.MultiMesh.SetInstanceTransform(i, default);
 					continue;
 				}
 
@@ -253,20 +283,24 @@ public partial class DatamodelBridge : Node3D
 		}
 	}
 
-	private ChunkKey GetKeyForPart(Part part)
+	private ChunkKey GetKeyForPart(Part part, in Transform3D global)
 	{
 		Rid scenario = part.GDNode3D.GetWorld3D()?.Scenario ?? _scenario;
-		return GetKeyForPart(part, part.Position, scenario, IsPartAttached(part));
+		// An active rigid body can be ahead of its scene node. Preserve the physics position for chunking.
+		return GetKeyForPart(part, part.IsFrozen ? global.Origin : part.Position, scenario, IsPartAttached(part));
 	}
 
 	private ChunkKey GetKeyForPart(Part part, Vector3 position, Rid scenario, bool isAttached)
 	{
 		bool isDynamic = !part.Anchored || isAttached;
-		bool split = !isDynamic && _groupCounts.GetValueOrDefault((part.Material, part.Shape)) >= SplitGroupSize;
+		bool split = ShouldSplit(part, isDynamic);
 		Vector3I coord = isAttached ? Vector3I.Zero : GetChunkCoord(position, split ? ChunkBaseSize : CoarseChunkSize);
 
 		return new ChunkKey(coord, part.Material, part.Shape, part.Color.A < 1f, part.CastShadows, isDynamic, isAttached, scenario);
 	}
+
+	private bool ShouldSplit(Part part, bool isDynamic) =>
+		!isDynamic && _groupCounts.GetValueOrDefault((part.Material, part.Shape)) >= SplitGroupSize;
 
 	private static Vector3I GetChunkCoord(Vector3 position, float size)
 	{
@@ -302,17 +336,16 @@ public partial class DatamodelBridge : Node3D
 	{
 		isGameReady = true;
 
-		foreach (Part part in _handlers.Keys)
+		foreach (Part part in _unbatched)
 		{
-			if (!_handles.ContainsKey(part) && !part.IsHidden)
+			if (!part.IsHidden)
 			{
-				_dirty.Add(part);
-				_recheck.Add(part);
+				QueueChange(part, PartChange.Recheck);
 			}
 		}
 	}
 
-	private void AddToBatch(Part part, ChunkKey key)
+	private void AddToBatch(Part part, ChunkKey key, in Transform3D transform)
 	{
 		if (!_batches.TryGetValue(key, out var batch))
 		{
@@ -323,7 +356,7 @@ public partial class DatamodelBridge : Node3D
 				Mesh = mesh,
 				TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
 				UseColors = true,
-				InstanceCount = 64,
+				InstanceCount = ChunkBatch.InitialCapacity,
 				VisibleInstanceCount = 0
 			};
 
@@ -341,8 +374,6 @@ public partial class DatamodelBridge : Node3D
 				Key = key,
 				MultiMesh = mm,
 				Rid = rid,
-				Parts = new List<Part>(64),
-				Count = 0
 			};
 
 			_batches.Add(key, batch);
@@ -356,15 +387,15 @@ public partial class DatamodelBridge : Node3D
 		ResizeBatch(batch, index + 1);
 
 		batch.Parts.Add(part);
-		batch.Count++;
 		batch.MultiMesh.VisibleInstanceCount = batch.Count;
 
-		batch.MultiMesh.SetInstanceTransform(index, part.GetGlobalTransform());
+		batch.MultiMesh.SetInstanceTransform(index, transform);
 		batch.MultiMesh.SetInstanceColor(index, GetInstanceColor(part));
 
-		_handles[part] = new PartHandle { Key = key, Batch = batch, Index = index };
+		_unbatched.Remove(part);
+		_handles[part] = new PartHandle(batch, index, ShouldSplit(part, key.IsDynamic));
 
-		TrackOccluder(part, key);
+		TrackOccluder(part, key, transform);
 		UpdateGroupCount(key.Material, key.Shape, key.IsDynamic, 1);
 	}
 
@@ -387,14 +418,10 @@ public partial class DatamodelBridge : Node3D
 
 	private void RemoveFromBatch(Part part)
 	{
-		if (!_handles.TryGetValue(part, out PartHandle? handle)) return;
+		if (!_handles.Remove(part, out PartHandle handle)) return;
 		UntrackOccluder(part);
 
-		if (!_batches.TryGetValue(handle.Key, out var batch) || batch.Count <= 0)
-		{
-			_handles.Remove(part);
-			return;
-		}
+		ChunkBatch batch = handle.Batch;
 
 		int index = handle.Index;
 		int lastIndex = batch.Count - 1;
@@ -404,50 +431,33 @@ public partial class DatamodelBridge : Node3D
 			Part lastPart = batch.Parts[lastIndex];
 			batch.Parts[index] = lastPart;
 
-			if (_handles.TryGetValue(lastPart, out PartHandle? lastHandle))
-			{
-				lastHandle.Index = index;
-			}
+			_handles[lastPart] = _handles[lastPart] with { Index = index };
 
-			// prevents a bunch of error spam. idk why these nodes often arent in the tree but this kept spamming errors
+			// The last node may already be leaving the tree during bulk removal.
 			bool inTree = IsInstanceValid(lastPart.GDNode3D) && lastPart.GDNode3D.IsInsideTree();
-			batch.MultiMesh.SetInstanceTransform(index, inTree ? lastPart.GetGlobalTransform() : Transform3D.Identity.Scaled(Vector3.Zero));
+			batch.MultiMesh.SetInstanceTransform(index, inTree ? lastPart.GetGlobalTransform() : default);
 			batch.MultiMesh.SetInstanceColor(index, GetInstanceColor(lastPart));
 		}
 
 		batch.Parts.RemoveAt(lastIndex);
-		batch.Count--;
 		batch.MultiMesh.VisibleInstanceCount = batch.Count;
 
 		UpdateGroupCount(batch.Key.Material, batch.Key.Shape, batch.Key.IsDynamic, -1);
 
 		if (batch.Count == 0)
 		{
-			RenderingServer.FreeRid(batch.Rid);
-			batch.MultiMesh.Dispose();
+			batch.Free();
 			_batches.Remove(handle.Key);
 			_attachedBatches.Remove(batch);
 		}
-
-		_handles.Remove(part);
 	}
 
 	private static void ResizeBatch(ChunkBatch batch, int target)
 	{
-		if (target <= batch.MultiMesh.InstanceCount) return;
-
-		int oldUsedCount = batch.Count;
-		int newCap = batch.MultiMesh.InstanceCount;
-
-		while (newCap < target)
-		{
-			newCap *= 2;
-		}
-
-		batch.MultiMesh.InstanceCount = newCap;
-
-		// changing instancecount wipes multimesh data
-		for (int i = 0; i < oldUsedCount; i++)
+		// The list and the MultiMesh always grow together. Resizing wipes GPU instance data.
+		if (target <= batch.Parts.Capacity) return;
+		batch.MultiMesh.InstanceCount = batch.Parts.EnsureCapacity(target);
+		for (int i = 0; i < batch.Count; i++)
 		{
 			var p = batch.Parts[i];
 			batch.MultiMesh.SetInstanceTransform(i, p.GetGlobalTransform());
@@ -461,44 +471,29 @@ public partial class DatamodelBridge : Node3D
 		if (_handles.ContainsKey(part)) return;
 		if (!IsPartEligible(part))
 		{
-			ConnectHandler(part);
+			_unbatched.Add(part);
 			return;
 		}
 
-		AddToBatch(part, GetKeyForPart(part));
-		ConnectHandler(part);
+		Transform3D transform = part.GetGlobalTransform();
+		AddToBatch(part, GetKeyForPart(part, transform), transform);
 
-		_dirty.Add(part);
-		_recheck.Add(part);
+		QueueChange(part, PartChange.Recheck);
 	}
 
-	private void ConnectHandler(Part part)
+	internal void OnPartPropertyChanged(Part part, string name)
 	{
-		if (_handlers.ContainsKey(part)) return;
+		if (!isGameReady || (!_handles.ContainsKey(part) && !_unbatched.Contains(part))) return;
 
-		void propertyChangedHandler(object name)
+		PartChange change = name switch
 		{
-			if (!isGameReady) return;
-
-			_dirty.Add(part);
-
-			if (name is not (nameof(Dynamic.Position) or nameof(Dynamic.Rotation) or nameof(Dynamic.Size)
+			nameof(Part.Color) => PartChange.Color,
+			nameof(Dynamic.Position) or nameof(Dynamic.Rotation) or nameof(Dynamic.Size)
 				or nameof(Dynamic.LocalPosition) or nameof(Dynamic.LocalRotation) or nameof(Dynamic.LocalSize)
-				or nameof(Dynamic.Quaternion) or nameof(Dynamic.LocalQuaternion)))
-			{
-				_recheck.Add(part);
-			}
-		}
-
-		_handlers[part] = propertyChangedHandler;
-		part.PropertyChanged.Connect(propertyChangedHandler);
-	}
-
-	private void DisconnectHandler(Part part)
-	{
-		if (!_handlers.Remove(part, out System.Action<object>? handler)) return;
-
-		part.PropertyChanged.Disconnect(handler);
+				or nameof(Dynamic.Quaternion) or nameof(Dynamic.LocalQuaternion) => PartChange.Transform,
+			_ => PartChange.Recheck,
+		};
+		QueueChange(part, change);
 	}
 
 	public void MarkMoved(Part part)
@@ -511,7 +506,7 @@ public partial class DatamodelBridge : Node3D
 	{
 		if (instance is Part part && _handles.ContainsKey(part))
 		{
-			_dirty.Add(part);
+			QueueChange(part, PartChange.Transform);
 		}
 
 		foreach (Instance child in instance.Children)
@@ -524,15 +519,20 @@ public partial class DatamodelBridge : Node3D
 	{
 		if (!isGameReady) return;
 
-		_dirty.Add(part);
-		_recheck.Add(part);
+		QueueChange(part, PartChange.Recheck);
+	}
+
+	private void QueueChange(Part part, PartChange change)
+	{
+		CollectionsMarshal.GetValueRefOrAddDefault(_dirty, part, out _) |= change;
 	}
 
 	public void RemovePart(Part part)
 	{
 		if (!_renderingEnabled) return;
 
-		DisconnectHandler(part);
+		_dirty.Remove(part);
+		_unbatched.Remove(part);
 		RemoveFromBatch(part);
 	}
 
@@ -546,28 +546,28 @@ public partial class DatamodelBridge : Node3D
 		return true;
 	}
 
-	private static bool IsOccluder(Part part, ChunkKey key)
+	private static bool IsOccluder(ChunkKey key, in Transform3D transform)
 	{
 		if (key.IsDynamic || key.IsAttached || key.IsTransparent || key.Shape != Part.ShapeEnum.Brick) return false;
 
-		Vector3 size = part.Size.Abs();
+		Vector3 size = transform.Basis.Scale.Abs();
 		float largest = Mathf.Max(size.X, Mathf.Max(size.Y, size.Z));
 		float middle = size.X + size.Y + size.Z - largest - Mathf.Min(size.X, Mathf.Min(size.Y, size.Z));
 
 		return middle >= 1f && middle * largest >= 16f;
 	}
 
-	private void TrackOccluder(Part part, ChunkKey key)
+	private void TrackOccluder(Part part, ChunkKey key, in Transform3D transform)
 	{
 		if (!_useOccluders) return;
 
-		if (!IsOccluder(part, key))
+		if (!IsOccluder(key, transform))
 		{
 			UntrackOccluder(part);
 			return;
 		}
 
-		Vector3I coord = GetChunkCoord(part.Position, 64f);
+		Vector3I coord = GetChunkCoord(transform.Origin, 64f);
 		if (_partOccluders.TryGetValue(part, out OccluderChunk? current) && (current.Coord != coord || current.Scenario != key.Scenario))
 		{
 			UntrackOccluder(part);
@@ -608,43 +608,55 @@ public partial class DatamodelBridge : Node3D
 			return;
 		}
 
-		Vector3[] boxVertices = _boxOccluder.GetVertices();
-		int[] boxIndices = _boxOccluder.GetIndices();
-		List<Vector3> vertices = [];
-		List<int> indices = [];
-
-		foreach (Part part in chunk.Parts)
+		if (_boxVertices == null || _boxIndices == null)
 		{
-			Transform3D transform = part.GetGlobalTransform();
-
-			foreach (int index in boxIndices)
-			{
-				indices.Add(vertices.Count + index);
-			}
-
-			foreach (Vector3 vertex in boxVertices)
-			{
-				vertices.Add(transform * vertex);
-			}
+			using BoxOccluder3D box = new();
+			_boxVertices = box.GetVertices();
+			_boxIndices = box.GetIndices();
 		}
 
-		if (!chunk.Occluder.IsValid)
+		Vector3[] vertices = ArrayPool<Vector3>.Shared.Rent(chunk.Parts.Count * _boxVertices.Length);
+		int[] indices = ArrayPool<int>.Shared.Rent(chunk.Parts.Count * _boxIndices.Length);
+		try
 		{
-			chunk.Occluder = RenderingServer.OccluderCreate();
-			chunk.Instance = RenderingServer.InstanceCreate2(chunk.Occluder, chunk.Scenario);
-		}
+			int vertexOffset = 0;
+			int indexOffset = 0;
+			foreach (Part part in chunk.Parts)
+			{
+				Transform3D transform = part.GetGlobalTransform();
 
-		RenderingServer.OccluderSetMesh(chunk.Occluder, [.. vertices], [.. indices]);
+				foreach (int index in _boxIndices)
+				{
+					indices[indexOffset++] = vertexOffset + index;
+				}
+
+				foreach (Vector3 vertex in _boxVertices)
+				{
+					vertices[vertexOffset++] = transform * vertex;
+				}
+			}
+
+			if (!chunk.Occluder.IsValid)
+			{
+				chunk.Occluder = RenderingServer.OccluderCreate();
+				chunk.Instance = RenderingServer.InstanceCreate2(chunk.Occluder, chunk.Scenario);
+			}
+
+			RenderingServer.OccluderSetMesh(chunk.Occluder, vertices.AsSpan(0, vertexOffset), indices.AsSpan(0, indexOffset));
+		}
+		finally
+		{
+			ArrayPool<Vector3>.Shared.Return(vertices);
+			ArrayPool<int>.Shared.Return(indices);
+		}
 	}
 
-	private class PartHandle
+	private readonly record struct PartHandle(ChunkBatch Batch, int Index, bool Split, bool Moved = false)
 	{
-		public ChunkKey Key;
-		public ChunkBatch Batch = null!;
-		public int Index;
+		public ChunkKey Key => Batch.Key;
 	}
 
-	private record struct ChunkKey(
+	private readonly record struct ChunkKey(
 		Vector3I Coord,
 		Part.PartMaterialEnum Material,
 		Part.ShapeEnum Shape,
@@ -659,8 +671,15 @@ public partial class DatamodelBridge : Node3D
 		public ChunkKey Key;
 		public MultiMesh MultiMesh = null!;
 		public Rid Rid;
-		public List<Part> Parts = [];
-		public int Count;
+		public const int InitialCapacity = 64;
+		public readonly List<Part> Parts = new(InitialCapacity);
+		public int Count => Parts.Count;
+
+		public void Free()
+		{
+			RenderingServer.FreeRid(Rid);
+			MultiMesh.Dispose();
+		}
 	}
 
 	private class OccluderChunk

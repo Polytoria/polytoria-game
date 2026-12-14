@@ -130,11 +130,13 @@ public class PTColor : IScriptGDObject
 		return FromGDClass(a.color - b.color);
 	}
 
+	internal static Color ScaleRgb(Color value, float scale) => value * new Color(scale, scale, scale);
+
 	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
 	public static object Mul(PTColor a, object b)
 	{
 		if (b is double d)
-			return FromGDClass(a.color * new Color((float)d, (float)d, (float)d));
+			return FromGDClass(ScaleRgb(a.color, (float)d));
 		return FromGDClass(a.color);
 	}
 

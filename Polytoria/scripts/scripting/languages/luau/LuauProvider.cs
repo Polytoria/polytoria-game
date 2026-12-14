@@ -54,6 +54,9 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 	private readonly Dictionary<Type, int> _metatableRefs = [];
 	private readonly int[] _inlineMetatableRefs = new int[BoundsTag + 1];
 	private readonly Dictionary<Type, int> _enumMetatableRefs = [];
+	private readonly Dictionary<Type, int> _enumTableRefs = [];
+	private readonly Dictionary<Type, int> _classRefs = [];
+	private readonly int? _cloneTableRef;
 	private int _weakCacheRef;
 
 	private int _allocsSinceLastGC;
@@ -159,6 +162,13 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		state.InstallCallbacks(ScriptInterfaceInvokers.MemberNames());
 		_weakCacheRef = InitializeCache(state);
 		state.OpenLibs();
+
+		// Hold the VM's original clone function before any script globals are installed.
+		state.GetGlobal("table");
+		state.GetField(-1, "clone");
+		if (state.IsFunction(-1)) _cloneTableRef = state.Ref();
+		else state.Pop(1);
+		state.Pop(1);
 
 		foreach (string item in DisallowedGlobals)
 		{
@@ -275,7 +285,8 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		script.LuauCancellation = new();
 		_activeScripts.Add(script);
 
-		state.SandboxGlobals();
+		int enumGlobals = script.Compatibility ? ScriptService.EnumMap.Count + EnumMapCompatibility.Count : 1;
+		state.SandboxGlobals(TypeRegistry.InstantiableTypes.Count + _mutableGlobalNames.Count + enumGlobals);
 
 		// Internal script
 		SetGlobalTablePtr(state, _internalScriptPtr, script);
@@ -327,9 +338,20 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		// Expose all instantiatables
 		foreach ((string name, Type type) in TypeRegistry.InstantiableTypes)
 		{
-#pragma warning disable IL2072 // Datamodel types has the reflections
-			PushCSClass(state, type);
-#pragma warning restore IL2072 // Target parameter argument does not satisfy 'DynamicallyAccessedMembersAttribute' in call to target method. The return value of the source method does not have matching annotations.
+			// Class handles are shared already. Root only these engine types in the VM,
+			// leaving all script-specific objects and permission checks below per script.
+			if (_classRefs.TryGetValue(type, out int reference))
+			{
+				state.GetRef(reference);
+			}
+			else
+			{
+#pragma warning disable IL2072 // Instantiable types are rooted by the generated type registry.
+				PushCSClass(state, type);
+#pragma warning restore IL2072
+				state.PushValue(-1);
+				_classRefs.Add(type, state.Ref());
+			}
 			state.SetGlobal(name);
 		}
 
@@ -359,7 +381,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 		if (!script.Compatibility)
 		{
-			state.NewTable();
+			state.NewTable(0, ScriptService.EnumMap.Count);
 		}
 
 		foreach ((string name, Type e) in ScriptService.EnumMap)
@@ -400,40 +422,45 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		return mainThread;
 	}
 
-	public async Task CallAsync(Script script, string funcName, object?[]? args)
+	public Task CallAsync(Script script, string funcName, object?[]? args)
 	{
-		if (script.LuauMainThread == null || !script.LuauMainThread.IsAlive)
-		{
-			throw new Exception("Target script is not active");
-		}
+		if (script.LuauMainThread is not { IsAlive: true } mainThread)
+			return Task.FromException(new Exception("Target script is not active"));
+		return CallGlobal(script, mainThread, funcName, args, null);
+	}
 
-		LuaState mainThread = script.LuauMainThread;
-		LuaState co;
-		int coRef;
-
-		lock (mainThread)
-		{
-			mainThread.GetGlobal(funcName);
-			if (!mainThread.IsFunction(-1))
-			{
-				mainThread.Pop(1);
-				return;
-			}
-
-			(co, coRef) = RentThread(script, mainThread);
-
-			mainThread.XMove(co, 1);
-
-			if (args != null)
-			{
-				foreach (object? arg in args)
-					PushValueToLua(co, arg);
-			}
-		}
-
+	private Task CallGlobal(Script script, LuaState mainThread, string funcName, object?[]? args, double? frameDelta)
+	{
 		try
 		{
-			await ResumeThread(co, mainThread, args?.Length ?? 0, threadIsRooted: true);
+			LuaState co;
+			int coRef;
+			lock (mainThread)
+			{
+				// Scripts can replace their hooks at runtime. Look up the current function
+				// every tick but don't rent a thread or start an async call for a missing hook.
+				mainThread.GetGlobal(funcName);
+				if (!mainThread.IsFunction(-1))
+				{
+					mainThread.Pop(1);
+					return Task.CompletedTask;
+				}
+
+				(co, coRef) = PrepareCall(script, mainThread, args ?? [], frameDelta);
+			}
+			return RunFunction(script, co, coRef, mainThread, frameDelta.HasValue ? 1 : args?.Length ?? 0);
+		}
+		catch (Exception ex)
+		{
+			return Task.FromException(ex);
+		}
+	}
+
+	private static async Task RunFunction(Script script, LuaState co, int coRef, LuaState mainThread, int count)
+	{
+		try
+		{
+			await ResumeThread(co, mainThread, count, threadIsRooted: true);
 		}
 		finally
 		{
@@ -507,28 +534,14 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 	public void CallUpdate(Script script, double delta)
 	{
-		if (script.LuauMainThread == null || !script.LuauMainThread.IsAlive || script.LuauUpdateTask is { IsCompleted: false }) return;
-		string updateKeyword = "_Update";
-
-		if (script.Compatibility)
-		{
-			updateKeyword = "_update";
-		}
-
-		script.LuauUpdateTask = CallAsync(script, updateKeyword, [delta]);
+		if (script.LuauUpdateTask is { IsCompleted: false } || script.LuauMainThread is not { IsAlive: true } thread) return;
+		script.LuauUpdateTask = CallGlobal(script, thread, script.Compatibility ? "_update" : "_Update", null, delta);
 	}
 
 	public void CallFixedUpdate(Script script, double delta)
 	{
-		if (script.LuauMainThread == null || !script.LuauMainThread.IsAlive || script.LuauFixedUpdateTask is { IsCompleted: false }) return;
-		string updateKeyword = "_FixedUpdate";
-
-		if (script.Compatibility)
-		{
-			updateKeyword = "_fixed_update";
-		}
-
-		script.LuauFixedUpdateTask = CallAsync(script, updateKeyword, [delta]);
+		if (script.LuauFixedUpdateTask is { IsCompleted: false } || script.LuauMainThread is not { IsAlive: true } thread) return;
+		script.LuauFixedUpdateTask = CallGlobal(script, thread, script.Compatibility ? "_fixed_update" : "_FixedUpdate", null, delta);
 	}
 
 	private void RegisterLuaExtensions(LuaState state)
@@ -625,6 +638,38 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		return (co, coRef);
 	}
 
+	// The caller holds the source lock with the function on top. A null array
+	// denotes one signal argument, which may itself be nil. Empty calls pass [].
+	private (LuaState Thread, int Ref) PrepareCall(Script script, LuaState source, object?[]? args,
+		double? frameDelta = null, object? single = null)
+	{
+		LuaState? co = null;
+		int coRef = 0;
+		bool moved = false;
+		try
+		{
+			(co, coRef) = RentThread(script, source);
+			source.XMove(co, 1);
+			moved = true;
+			if (frameDelta.HasValue)
+				co.PushNumber(frameDelta.Value);
+			else if (args == null)
+				PushValueToLua(co, single);
+			else
+			{
+				if (args.Length > 8) co.CheckStack(args.Length + 4);
+				foreach (object? arg in args) PushValueToLua(co, arg);
+			}
+			return (co, coRef);
+		}
+		catch
+		{
+			if (!moved) source.Pop(1);
+			if (co != null) ReturnThread(script, co, coRef);
+			throw;
+		}
+	}
+
 	private static void ReturnThread(Script script, LuaState co, int coRef)
 	{
 		if (script.LuauRentedThreads.Remove(co.State) && script.ShouldContinue && script.LuauIdleThreads.Count < 16 && co.Status() == LuaStatus.OK)
@@ -707,7 +752,9 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 					break;
 				}
 
-				LuaStatus status = thread.Resume(from, narg, sameRun);
+				LuaStatus status;
+				using (new World.FrameClocks())
+					status = thread.Resume(from, narg, sameRun);
 
 				if (!script.ShouldContinue) return;
 
@@ -1391,11 +1438,72 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		return task;
 	}
 
+	// Generated accessors retain the property's static type, so common values can cross
+	// the VM boundary without boxing. Dynamic values still use the object overload.
+	internal void PushValueToLua(LuaState state, double value) => state.PushNumber(value);
+	internal void PushValueToLua(LuaState state, bool value) => state.PushBoolean(value);
+	internal void PushValueToLua(LuaState state, Vector3 value) => state.PushVector(value);
+	internal void PushValueToLua(LuaState state, Vector2 value) => PushInline(state, Vector2Tag, value, typeof(PTVector2));
+	internal void PushValueToLua(LuaState state, Color value) => PushInline(state, ColorTag, value, typeof(PTColor));
+	internal void PushValueToLua(LuaState state, Quaternion value) => PushInline(state, QuaternionTag, value, typeof(PTQuaternion));
+	internal void PushValueToLua(LuaState state, Aabb value) => PushInline(state, BoundsTag, value, typeof(PTBounds));
+
+	internal T ReadProperty<T>(LuaState state, string name)
+	{
+		// Exact matches only. Keep the general conversion and nil checks for other inputs.
+		if (typeof(T) == typeof(Vector3) && state.Type(3) == LuaType.Vector)
+			return (T)(object)state.ToVector(3);
+		if (typeof(T) == typeof(bool) && state.IsBoolean(3))
+			return (T)(object)state.ToBoolean(3);
+		if (typeof(T) == typeof(double) && state.IsNumber(3))
+			return (T)(object)state.ToNumber(3);
+		if (typeof(T) == typeof(float) && state.IsNumber(3))
+			return (T)(object)(float)state.ToNumber(3);
+		if (typeof(T) == typeof(int) && state.IsNumber(3))
+			return (T)(object)(int)state.ToNumber(3);
+		if (typeof(T) == typeof(long) && state.IsNumber(3))
+			return (T)(object)(long)state.ToNumber(3);
+		if (typeof(T) == typeof(uint) && state.IsNumber(3))
+			return (T)(object)(uint)state.ToNumber(3);
+
+		IntPtr data;
+		if (typeof(T) == typeof(Vector2) && (data = state.ToUserDataTagged(3, Vector2Tag)) != IntPtr.Zero)
+			return (T)(object)ReadInline<Vector2>(data);
+		if (typeof(T) == typeof(Color) && (data = state.ToUserDataTagged(3, ColorTag)) != IntPtr.Zero)
+			return (T)(object)ReadInline<Color>(data);
+		if (typeof(T) == typeof(Quaternion) && (data = state.ToUserDataTagged(3, QuaternionTag)) != IntPtr.Zero)
+			return (T)(object)ReadInline<Quaternion>(data);
+		if (typeof(T) == typeof(Aabb) && (data = state.ToUserDataTagged(3, BoundsTag)) != IntPtr.Zero)
+			return (T)(object)ReadInline<Aabb>(data);
+
+		return (T)ReadProperty(state, typeof(T), name)!;
+	}
+
+	internal object? ReadProperty(LuaState state, Type type, string name)
+	{
+		object? value = ScriptService.ConvertToPropertyType(LuaToObject(state, 3, getAsFunction: true), type);
+		if (value == null && type.IsValueType && Nullable.GetUnderlyingType(type) == null)
+			throw new Exception("member " + name + " cannot be assigned to nil.");
+		return value;
+	}
+
 	public void PushValueToLua(LuaState state, object? value)
 	{
 		if (value == null)
 		{
 			state.PushNil();
+			return;
+		}
+
+		if (value is NetworkedObject networked)
+		{
+			PushCSClassInternal(state, networked);
+			return;
+		}
+
+		if (value is double number)
+		{
+			state.PushNumber(number);
 			return;
 		}
 
@@ -1426,9 +1534,6 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 				break;
 			case ulong ulongVal:
 				state.PushNumber(ulongVal);
-				break;
-			case double dblVal:
-				state.PushNumber(dblVal);
 				break;
 			case decimal decimalVal:
 				state.PushNumber((double)decimalVal);
@@ -1463,6 +1568,14 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 					PushValueToLua(state, key);
 					PushValueToLua(state, val);
 					state.SetTable(-3);
+				}
+				break;
+			case object?[] items:
+				state.NewTable(items.Length);
+				for (int i = 0; i < items.Length; i++)
+				{
+					PushValueToLua(state, items[i]);
+					state.RawSetInteger(-2, i + 1);
 				}
 				break;
 			case IList list:
@@ -1523,7 +1636,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		LuaType type = state.Type(index);
 		if (type == LuaType.Number) return state.ToNumber(index);
 		if (type == LuaType.String) return state.ToString(index);
-		if (type == LuaType.Boolean) return state.ToBoolean(index);
+		if (type == LuaType.Boolean) return ScriptInterfaceInvokers.BoxBoolean(state.ToBoolean(index));
 		if (type == LuaType.Vector)
 		{
 			Vector3 vector3 = state.ToVector(index);
@@ -1597,36 +1710,18 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 				lock (mainState)
 				{
-					(co, coRef) = RentThread(script, mainState);
-
 					mainState.GetRef(funcRef);
-					mainState.XMove(co, 1);
-
-					foreach (object? arg in args)
-					{
-						PushValueToLua(co, arg);
-					}
+					(co, coRef) = PrepareCall(script, mainState, args);
 				}
-
-				await ResumeThread(co, null, args.Length, true, threadIsRooted: true);
 
 				try
 				{
+					await ResumeThread(co, null, args.Length, true, threadIsRooted: true);
 					int top = co.GetTop();
-					List<object?> returnArgs = [];
-
-					if (top > 0)
-					{
-						for (int i = 1; i <= top; i++)
-						{
-							returnArgs.Add(LuaToObject(co, i));
-						}
-					}
-					return [.. returnArgs];
-				}
-				catch
-				{
-					throw;
+					if (top == 0) return [];
+					object?[] results = new object?[top];
+					for (int i = 0; i < top; i++) results[i] = LuaToObject(co, i + 1);
+					return results;
 				}
 				finally
 				{
@@ -1661,7 +1756,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 				State = mainState
 			};
 
-			PTCallback del = new(async (args) =>
+			async void InvokeCallback(object?[]? args, object? single)
 			{
 				if (data.Released || !mainState.IsAlive) return;
 
@@ -1670,31 +1765,26 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 				lock (mainState)
 				{
-					(co, coRef) = RentThread(script, mainState);
-
 					mainState.GetRef(funcRef);
-					mainState.XMove(co, 1);
-
-					foreach (object? arg in args)
-					{
-						PushValueToLua(co, arg);
-					}
+					(co, coRef) = PrepareCall(script, mainState, args, single: single);
 				}
 
 				try
 				{
-					await ResumeThread(co, null, args.Length, threadIsRooted: true);
+					await ResumeThread(co, null, args?.Length ?? 1, threadIsRooted: true);
 				}
 				finally
 				{
 					ReturnThread(script, co, coRef);
 				}
-			})
+			}
+
+			PTCallback del = new(args => InvokeCallback(args, null))
 			{
 				LangProvider = this,
-				FromScript = script
-			}
-		;
+				FromScript = script,
+				SingleAction = arg => InvokeCallback(null, arg)
+			};
 
 			data.Callback = del;
 
@@ -1704,106 +1794,9 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 			return del;
 		}
-		else if (type == LuaType.Table) // Tables
+		else if (type == LuaType.Table)
 		{
-			visitedTables ??= [];
-			IntPtr tablePtr = state.ToPointer(index);
-
-			if (!visitedTables.Add(tablePtr))
-			{
-				// Circular reference, return null
-				return null;
-			}
-
-			try
-			{
-				int absindex = state.AbsIndex(index);
-				int startTop = state.GetTop();
-
-				Dictionary<int, object?> intKeyed = [];
-				Dictionary<object, object?> otherKeyed = [];
-				int maxIndex = 0;
-				state.PushNil(); // first key
-				try
-				{
-					while (state.Next(absindex))
-					{
-						try
-						{
-							if (state.IsNumber(-2))
-							{
-								double n = state.ToNumber(-2);
-								int intKey = (int)n;
-								if (intKey >= 1 && Math.Abs(n - intKey) < 1e-10)
-								{
-									intKeyed[intKey] = LuaToObjectInternal(state, -1, convertToGD, false, visitedTables);
-									if (intKey > maxIndex) maxIndex = intKey;
-								}
-								else
-								{
-									otherKeyed[LuaToObjectInternal(state, -2, convertToGD, false, visitedTables) ?? ""]
-										= LuaToObjectInternal(state, -1, convertToGD, false, visitedTables);
-								}
-							}
-							else
-							{
-								otherKeyed[LuaToObjectInternal(state, -2, convertToGD, false, visitedTables) ?? ""]
-									= LuaToObjectInternal(state, -1, convertToGD, false, visitedTables);
-							}
-						}
-						finally
-						{
-							state.Pop(1);
-						}
-					}
-				}
-				catch
-				{
-					// Clean up stack on error
-					state.SetTop(startTop);
-					throw;
-				}
-
-				// Finalize if it's array or dictionary
-				if (otherKeyed.Count == 0 && intKeyed.Count > 0)
-				{
-					object?[] array = new object?[maxIndex];
-					foreach ((int key, object? val) in intKeyed)
-					{
-						array[key - 1] = val;
-					}
-					return array;
-				}
-				else
-				{
-					if (intKeyed.Count == 0)
-						return otherKeyed;
-					if (otherKeyed.Count == 0)
-					{
-						Dictionary<object, object?> result = new(intKeyed.Count);
-						foreach ((int key, object? val) in intKeyed)
-						{
-							result[key] = val;
-						}
-						return result;
-					}
-					Dictionary<object, object?> dict = new(intKeyed.Count + otherKeyed.Count);
-					foreach ((int key, object? val) in intKeyed)
-					{
-						dict[key] = val;
-					}
-					foreach ((object key, object? val) in otherKeyed)
-					{
-						dict[key] = val;
-					}
-					return dict;
-				}
-			}
-			finally
-			{
-				// Allow this table to be visited again via a different path
-				visitedTables.Remove(tablePtr);
-			}
+			return ReadTable(state, index, convertToGD, visitedTables ?? []);
 		}
 		else if (type == LuaType.Buffer)
 		{
@@ -1814,6 +1807,80 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			return state.ToThread(index);
 		}
 		return null;
+	}
+
+	private object? ReadTable(LuaState state, int index, bool convertToGD, HashSet<IntPtr> visited)
+	{
+		IntPtr table = state.ToPointer(index);
+		if (!visited.Add(table)) return null;
+
+		int top = state.GetTop();
+		int tableIndex = state.AbsIndex(index);
+		try
+		{
+			// A dense array can go straight into its result buffer. The VM length is
+			// only a hint: holes, non-integer keys and mixed tables are all legal.
+			object?[] prefix = [];
+			int prefixLength = 0;
+			Dictionary<int, object?>? sparse = null;
+			Dictionary<object, object?>? fields = null;
+			int maxIndex = 0;
+			state.PushNil();
+			while (state.Next(tableIndex))
+			{
+				if (state.IsNumber(-2))
+				{
+					double n = state.ToNumber(-2);
+					int key = (int)n;
+					if (key >= 1 && Math.Abs(n - key) < 1e-10)
+					{
+						object? value = LuaToObjectInternal(state, -1, convertToGD, false, visited);
+						if (key == 1 && maxIndex == 0)
+						{
+							// Bound speculative allocation for mixed tables with large numeric keys.
+							prefix = new object?[Math.Min(state.ObjLen(tableIndex), 8192)];
+						}
+						if (sparse == null && key == prefixLength + 1 && key <= prefix.Length)
+							prefix[prefixLength++] = value;
+						else
+							(sparse ??= [])[key] = value;
+						maxIndex = Math.Max(maxIndex, key);
+						state.Pop(1);
+						continue;
+					}
+				}
+
+				object field = LuaToObjectInternal(state, -2, convertToGD, false, visited) ?? "";
+				(fields ??= [])[field] = LuaToObjectInternal(state, -1, convertToGD, false, visited);
+				state.Pop(1);
+			}
+
+			if (maxIndex == 0) return fields ?? new Dictionary<object, object?>();
+			if (fields == null)
+			{
+				if (prefix.Length != maxIndex) Array.Resize(ref prefix, maxIndex);
+				if (sparse != null)
+					foreach ((int key, object? value) in sparse) prefix[key - 1] = value;
+				return prefix;
+			}
+
+			// Preserve the existing numeric-then-named enumeration order for mixed tables.
+			Dictionary<object, object?> result = new(prefixLength + (sparse?.Count ?? 0) + fields.Count);
+			for (int i = 0; i < prefixLength; i++) result[i + 1] = prefix[i];
+			if (sparse != null)
+				foreach ((int key, object? value) in sparse) result[key] = value;
+			foreach ((object key, object? value) in fields) result[key] = value;
+			return result;
+		}
+		catch
+		{
+			state.SetTop(top);
+			throw;
+		}
+		finally
+		{
+			visited.Remove(table);
+		}
 	}
 
 	public void PushCSClass(LuaState lua, IScriptObject obj)
@@ -1828,8 +1895,30 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 	public void PushEnumTable(LuaState lua, Type specifyType)
 	{
-		lua.NewTable();
-		foreach (string item in Enum.GetNames(specifyType))
+		if (_cloneTableRef is not int clone)
+		{
+			BuildEnumTable(lua, specifyType);
+			return;
+		}
+
+		// Enum values already have stable per-VM identities. Keep the template private
+		// and clone only its mutable table, including for the first script.
+		if (!_enumTableRefs.TryGetValue(specifyType, out int table))
+		{
+			BuildEnumTable(lua, specifyType);
+			table = lua.Ref();
+			_enumTableRefs.Add(specifyType, table);
+		}
+		lua.GetRef(clone);
+		lua.GetRef(table);
+		lua.Call(1, 1);
+	}
+
+	private void BuildEnumTable(LuaState lua, Type specifyType)
+	{
+		string[] names = Enum.GetNames(specifyType);
+		lua.NewTable(0, names.Length);
+		foreach (string item in names)
 		{
 			object value = Enum.Parse(specifyType, item);
 			int v = Convert.ToInt32(value);
@@ -1859,6 +1948,11 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			return;
 		}
 
+		CreateEnumMetatable(lua, type);
+	}
+
+	private void CreateEnumMetatable(LuaState lua, Type type)
+	{
 		lua.NewTable();
 		lua.PushValue(-1);
 		_enumMetatableRefs[type] = lua.Ref();
@@ -1951,12 +2045,12 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			return;
 		}
 
-		if (TryPushValueType(lua, obj))
+		if (obj is not NetworkedObject && TryPushValueType(lua, obj))
 			return;
 
 		object objKey = (object?)obj ?? specifyType!;
 		Type type = specifyType ?? obj!.GetType();
-		bool isValueType = type.IsValueType || (obj != null ? obj is IScriptGDObject : typeof(IScriptGDObject).IsAssignableFrom(type));
+		bool isValueType = obj is not NetworkedObject && (type.IsValueType || (obj != null ? obj is IScriptGDObject : typeof(IScriptGDObject).IsAssignableFrom(type)));
 
 		if (!isValueType)
 		{

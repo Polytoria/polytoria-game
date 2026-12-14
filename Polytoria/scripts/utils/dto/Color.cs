@@ -61,6 +61,20 @@ public class ColorJsonConverter : JsonConverter<Color>
 
 	public override void Write(Utf8JsonWriter writer, Color value, JsonSerializerOptions options)
 	{
+		WriteHex(writer, value);
+	}
+
+	internal static void WriteHex(Utf8JsonWriter writer, Color value)
+	{
+		// Use Godot's rounding and preserve its treatment of HDR values.
+		if (value.R is >= 0 and <= 1 && value.G is >= 0 and <= 1 &&
+			value.B is >= 0 and <= 1 && value.A is >= 0 and <= 1)
+		{
+			Span<byte> hex = stackalloc byte[8];
+			value.ToRgba32().TryFormat(hex, out _, "x8");
+			writer.WriteStringValue(hex);
+			return;
+		}
 		writer.WriteStringValue(value.ToHtml());
 	}
 }

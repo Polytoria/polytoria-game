@@ -6,6 +6,7 @@ using Godot;
 using Polytoria.Client.Networking;
 using Polytoria.Utils.DTOs;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace Polytoria.Datamodel;
 
@@ -230,7 +231,11 @@ public sealed class NetMotion(Dynamic dyn)
 	}
 
 	public bool AddSample(TransformPayloadDto transform, double time, int period, bool rest, Vector3 velocity,
-		bool snap = false, Vector3 spin = default)
+		bool snap = false, Vector3 spin = default) =>
+		AddSample(transform.Position, transform.Rotation, time, period, rest, velocity, snap, spin);
+
+	internal bool AddSample(Vector3 position, Quaternion rotation, double time, int period, bool rest, Vector3 velocity,
+		bool snap, Vector3 spin)
 	{
 		if (snap && _isProvisional && Samples.Count > 0 && time < Samples[Samples.Count - 1].Time)
 		{
@@ -278,7 +283,6 @@ public sealed class NetMotion(Dynamic dyn)
 			_hasDelayOffset = false;
 		}
 
-		Vector3 position = transform.Position;
 		if (!snap && count > 0)
 		{
 			snap = ShouldSnap(previous.Time, previous.Position, previous.Velocity, time, position, velocity, GetLocalGravity());
@@ -333,10 +337,10 @@ public sealed class NetMotion(Dynamic dyn)
 
 		if (spin == Vector3.Zero && !rest && !snap && canMeasureSpin)
 		{
-			spin = GetAngularVelocity(previous.Rotation, transform.Rotation, time - previous.Time);
+			spin = GetAngularVelocity(previous.Rotation, rotation, time - previous.Time);
 		}
 
-		Samples.Add(new(time, position, transform.Rotation, rest ? Vector3.Zero : velocity, snap, rest ? Vector3.Zero : spin));
+		Samples.Add(new(time, position, rotation, rest ? Vector3.Zero : velocity, snap, rest ? Vector3.Zero : spin));
 		_isProvisional = false;
 		while (Samples.Count > MaxSamples)
 		{
@@ -345,10 +349,12 @@ public sealed class NetMotion(Dynamic dyn)
 		return true;
 	}
 
-	public void KeepSample(TransformPayloadDto transform, double time, bool rest, Vector3 velocity)
+	public void KeepSample(TransformPayloadDto transform, double time, bool rest, Vector3 velocity) =>
+		KeepSample(transform.Position, transform.Rotation, time, rest, velocity);
+
+	internal void KeepSample(Vector3 position, Quaternion rotation, double time, bool rest, Vector3 velocity)
 	{
 		_isAtRest = rest;
-		Vector3 position = transform.Position;
 		Vector3 spin = Vector3.Zero;
 		if (Samples.Count > 0)
 		{
@@ -357,21 +363,24 @@ public sealed class NetMotion(Dynamic dyn)
 			_canExtrapolate = time - lastSample.Time < MaxGap && lastSample.Position.DistanceTo(position) <= SnapDistance;
 			if (_canExtrapolate && !rest && time - lastSample.Time > MinSampleSpacing)
 			{
-				spin = GetAngularVelocity(lastSample.Rotation, transform.Rotation, time - lastSample.Time);
+				spin = GetAngularVelocity(lastSample.Rotation, rotation, time - lastSample.Time);
 			}
 		}
 
-		Samples.Add(new(time, position, transform.Rotation, rest ? Vector3.Zero : velocity, false, spin));
+		Samples.Add(new(time, position, rotation, rest ? Vector3.Zero : velocity, false, spin));
 		while (Samples.Count > 2)
 		{
 			Samples.RemoveAt(0);
 		}
 	}
 
-	public void SetSample(TransformPayloadDto transform, double time, Vector3 velocity)
+	public void SetSample(TransformPayloadDto transform, double time, Vector3 velocity) =>
+		SetSample(transform.Position, transform.Rotation, time, velocity);
+
+	internal void SetSample(Vector3 position, Quaternion rotation, double time, Vector3 velocity)
 	{
 		Reset();
-		Samples.Add(new(time, transform.Position, transform.Rotation, velocity, false, Vector3.Zero));
+		Samples.Add(new(time, position, rotation, velocity, false, Vector3.Zero));
 	}
 
 	public double UpdateRenderTime(double delta)
@@ -425,18 +434,22 @@ public sealed class NetMotion(Dynamic dyn)
 
 	public bool Interpolate(double renderTime, double delta, bool first, out Vector3 position, out Quaternion rotation, out bool settled)
 	{
-		while (Samples.Count >= 3 && Samples[1].Time <= renderTime)
+		int expired = 0;
+		while (Samples.Count - expired >= 3 && Samples[expired + 1].Time <= renderTime)
 		{
-			if (Samples[0].Snap && Samples[0].Time > _lastSnapTime)
+			if (Samples[expired].Snap && Samples[expired].Time > _lastSnapTime)
 			{
-				_lastSnapTime = Samples[0].Time;
+				_lastSnapTime = Samples[expired].Time;
 				_lastRawPosition = null;
 			}
-			Samples.RemoveAt(0);
+			expired++;
 		}
+		if (expired > 0) Samples.RemoveRange(0, expired);
 
-		var from = Samples[0];
-		var last = Samples[Samples.Count - 1];
+		// The list is stable for the rest of the tick. Avoid copying large samples for each curve.
+		var samples = CollectionsMarshal.AsSpan(Samples);
+		ref readonly var from = ref samples[0];
+		ref readonly var last = ref samples[^1];
 		Vector3 renderVelocity = Vector3.Zero;
 		settled = false;
 
@@ -448,18 +461,16 @@ public sealed class NetMotion(Dynamic dyn)
 		}
 		else if (renderTime <= last.Time)
 		{
-			var next = Samples[1];
+			ref readonly var next = ref samples[1];
 			float duration = (float)(next.Time - from.Time);
 			float weight = (float)(renderTime - from.Time) / duration;
 			float rotationWeight = weight;
 			Vector3 travel = next.Position - from.Position;
 			float travelLength = travel.Length();
 			float fromSpeed = from.Velocity.Length();
-			float nextSpeed = next.Velocity.Length();
-			bool isSmooth = (travel - (from.Velocity + next.Velocity) * (duration / 2)).Length() < CurveTolerance * travelLength + 0.01f;
-			float expectedTravel = fromSpeed * duration;
-			renderVelocity = travel / duration;
-			if (travelLength > 0.0001f && travelLength < expectedTravel * StopRatio && nextSpeed < fromSpeed * 0.5f)
+			bool slowing = travelLength > 0.0001f && travelLength < fromSpeed * duration * StopRatio;
+			float nextSpeed = slowing ? next.Velocity.Length() : 0;
+			if (slowing && nextSpeed < fromSpeed * 0.5f)
 			{
 				float elapsed = weight * duration;
 				float stopTime = Mathf.Clamp((travelLength - nextSpeed * duration) / (fromSpeed - nextSpeed), 0, duration);
@@ -469,7 +480,7 @@ public sealed class NetMotion(Dynamic dyn)
 				renderVelocity = weight < 1f ? travel / travelLength * speed : Vector3.Zero;
 				position = from.Position.Lerp(next.Position, weight);
 			}
-			else if (isSmooth)
+			else if ((travel - (from.Velocity + next.Velocity) * (duration / 2)).Length() < CurveTolerance * travelLength + 0.01f)
 			{
 				position = HermitePosition(from, next, weight, duration);
 				renderVelocity = HermiteVelocity(from, next, weight, duration);
@@ -477,6 +488,7 @@ public sealed class NetMotion(Dynamic dyn)
 			else
 			{
 				position = from.Position.Lerp(next.Position, weight);
+				renderVelocity = travel / duration;
 			}
 			rotation = InterpolateRotation(from, next, rotationWeight, duration);
 		}
@@ -542,7 +554,7 @@ public sealed class NetMotion(Dynamic dyn)
 
 		for (int i = 0; i < Mathf.Min(Samples.Count, 2); i++)
 		{
-			var sample = Samples[i];
+			ref readonly var sample = ref samples[i];
 			if (sample.Snap && sample.Time > _lastSnapTime && sample.Time <= renderTime)
 			{
 				_lastSnapTime = sample.Time;
@@ -554,24 +566,28 @@ public sealed class NetMotion(Dynamic dyn)
 		if (_lastRawPosition is Vector3 lastPosition && renderAdvance >= 0 && renderAdvance < BlendGap)
 		{
 			Vector3 deviation = position - lastPosition - renderVelocity * renderAdvance;
-			float speed = Mathf.Max(renderVelocity.Length(), _lastRenderVelocity.Length());
-			if (deviation.Length() > SnapDistance + Mathf.Max(speed, Samples[0].Velocity.Length()) * MaxGap)
+			float distance = deviation.Length();
+			const float minCorrection = 0.03f;
+			bool snap = false;
+			if (distance > minCorrection)
 			{
-				_blendOffset = Vector3.Zero;
-				_rotationBlend = Quaternion.Identity;
-			}
-			else
-			{
-				if (deviation.Length() > Mathf.Max(1.5f * speed * renderAdvance, 0.03f))
+				float speed = Mathf.Max(renderVelocity.Length(), _lastRenderVelocity.Length());
+				snap = distance > SnapDistance && distance > SnapDistance + Mathf.Max(speed, from.Velocity.Length()) * MaxGap;
+				if (snap)
+				{
+					_blendOffset = Vector3.Zero;
+					_rotationBlend = Quaternion.Identity;
+				}
+				else if (distance > 1.5f * speed * renderAdvance)
 				{
 					_blendOffset -= deviation;
 				}
+			}
+			if (!snap && rotation != _lastRawRotation)
+			{
 				float turn = GetRotationDelta(_lastRawRotation, rotation).GetAngle();
-				float spin = Mathf.Max(Samples[0].Spin.Length(), Samples[Samples.Count - 1].Spin.Length());
-				if (turn > Mathf.Max(1.5f * spin * renderAdvance, BlendTurn))
-				{
+				if (turn > BlendTurn && turn > 1.5f * Mathf.Max(from.Spin.Length(), last.Spin.Length()) * renderAdvance)
 					_rotationBlend = (_rotationBlend * _lastRawRotation * rotation.Inverse()).Normalized();
-				}
 			}
 		}
 		else
@@ -579,10 +595,17 @@ public sealed class NetMotion(Dynamic dyn)
 			_blendOffset = Vector3.Zero;
 			_rotationBlend = Quaternion.Identity;
 		}
-		float blendKeep = (float)Mathf.Exp(-delta / BlendTime);
-		_blendOffset *= blendKeep;
-		_rotationBlend = Quaternion.Identity.Slerp(_rotationBlend.Normalized(), blendKeep);
-		if (_rotationBlend.GetAngle() < BlendSettle) _rotationBlend = Quaternion.Identity;
+		// Most frames have no discontinuity to smooth. An identity correction stays identity.
+		if (_blendOffset != Vector3.Zero || _rotationBlend != Quaternion.Identity)
+		{
+			float blendKeep = (float)Mathf.Exp(-delta / BlendTime);
+			_blendOffset *= blendKeep;
+			if (_rotationBlend != Quaternion.Identity)
+			{
+				_rotationBlend = Quaternion.Identity.Slerp(_rotationBlend.Normalized(), blendKeep);
+				if (_rotationBlend.GetAngle() < BlendSettle) _rotationBlend = Quaternion.Identity;
+			}
+		}
 		_lastRawPosition = position;
 		_lastRawRotation = rotation;
 		_lastRenderTime = renderTime;
@@ -592,7 +615,7 @@ public sealed class NetMotion(Dynamic dyn)
 		return true;
 	}
 
-	private static Quaternion InterpolateRotation(Sample from, Sample next, float weight, float duration)
+	private static Quaternion InterpolateRotation(in Sample from, in Sample next, float weight, float duration)
 	{
 		if (from.Spin == Vector3.Zero && next.Spin == Vector3.Zero) return from.Rotation.Slerp(next.Rotation, weight);
 		Quaternion delta = GetRotationDelta(from.Rotation, next.Rotation);
@@ -627,7 +650,7 @@ public sealed class NetMotion(Dynamic dyn)
 		return (new Quaternion(axis, turnAngle) * from.Rotation).Normalized();
 	}
 
-	private static Vector3 HermitePosition(Sample from, Sample next, float weight, float duration)
+	private static Vector3 HermitePosition(in Sample from, in Sample next, float weight, float duration)
 	{
 		float w2 = weight * weight;
 		float w3 = w2 * weight;
@@ -637,7 +660,7 @@ public sealed class NetMotion(Dynamic dyn)
 			next.Velocity * (duration * (w3 - w2));
 	}
 
-	private static Vector3 HermiteVelocity(Sample from, Sample next, float weight, float duration)
+	private static Vector3 HermiteVelocity(in Sample from, in Sample next, float weight, float duration)
 	{
 		float w2 = weight * weight;
 		return (from.Position * (6 * w2 - 6 * weight) + next.Position * (-6 * w2 + 6 * weight)) / duration +

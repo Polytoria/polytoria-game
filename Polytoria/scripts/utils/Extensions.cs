@@ -256,7 +256,19 @@ public static class StringExtension
 		if (string.IsNullOrEmpty(s))
 			return s;
 
-		return new string([.. s.Where(c => char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || c == '_' || c == '-')]);
+		static bool Allowed(char c) => char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || c is '_' or '-';
+
+		int length = 0;
+		foreach (char c in s)
+			if (Allowed(c)) length++;
+
+		if (length == s.Length) return s;
+		return string.Create(length, s, static (result, name) =>
+		{
+			int index = 0;
+			foreach (char c in name)
+				if (Allowed(c)) result[index++] = c;
+		});
 	}
 }
 

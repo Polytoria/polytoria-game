@@ -1017,6 +1017,20 @@
                   "IsLinkedChild": false
                 },
                 {
+                  "Name": "Bindings",
+                  "ClassName": "ServerScript",
+                  "ID": "582f4c51-6ed6-46e7-91a6-6b0bd210b20b",
+                  "Properties": {
+                    "IsEnabled": true,
+                    "LinkedScript": "95dc60bd-51e7-463b-a4b3-e7dd5b907f27",
+                    "Compatibility": false,
+                    "Tags": []
+                  },
+                  "Children": [],
+                  "LinkedModel": null,
+                  "IsLinkedChild": false
+                },
+                {
                   "Name": "SemiStaticNamecall",
                   "ClassName": "ServerScript",
                   "ID": "258ae160-116d-4f5f-bea5-980dd9bb944d",

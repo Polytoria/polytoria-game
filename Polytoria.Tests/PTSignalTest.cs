@@ -3,6 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Polytoria.Scripting;
+using Polytoria.Datamodel;
+using Polytoria.Shared;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -337,6 +339,115 @@ public class PTSignalTest
 		signal.Connect(new PTCallback(_ => count++));
 		signal.Invoke("hello");
 		Assert.Equal(1, count);
+	}
+
+	[Fact]
+	public void SingleArgumentDispatchPreservesTypesOrderAndDisconnect()
+	{
+		PTSignal<string> signal = new();
+		List<string> calls = [];
+		void Receive(string value) => calls.Add(value);
+		signal.Connect<string>(Receive);
+		signal.Connect(new PTCallback(args => calls.Add("raw " + args[0])));
+		signal.InvokeOne("a");
+		signal.Disconnect<string>(Receive);
+		signal.InvokeOne("b");
+		Assert.Equal(["raw a", "a", "raw b"], calls);
+	}
+
+	[Fact]
+	public void LargeSignalDeduplicatesAcrossDisconnectAndReconnect()
+	{
+		PTSignal signal = new();
+		int calls = 0;
+		List<PTCallback> callbacks = [];
+		for (int i = 0; i < 16; i++)
+		{
+			PTCallback callback = new(_ => calls++);
+			callbacks.Add(callback);
+			signal.Connect(callback);
+			signal.Connect(callback);
+		}
+		signal.Invoke();
+		Assert.Equal(16, calls);
+		foreach (PTCallback callback in callbacks) signal.Disconnect(callback);
+		signal.Invoke();
+		Assert.Equal(16, calls);
+		signal.Connect(callbacks[0]);
+		signal.Connect(callbacks[0]);
+		signal.Invoke();
+		Assert.Equal(17, calls);
+	}
+
+	[Fact]
+	public void ScriptCleanupKeepsOtherSubscribersAndSharedCallbacks()
+	{
+		Globals.UseNodes = false;
+		var script = new ServerScript();
+		var other = new ServerScript();
+		PTSignal a = new();
+		PTSignal b = new();
+		PTSignal c = new();
+		int calls = 0;
+		PTCallback shared = new(_ => calls++) { FromScript = script };
+		PTCallback second = new(_ => calls++) { FromScript = script };
+		PTCallback remaining = new(_ => calls += 10) { FromScript = other };
+		a.Connect(shared);
+		a.Connect(second);
+		a.Connect(remaining);
+		b.Connect(shared);
+		c.Connect(shared);
+		a.Disconnect(second);
+		c.DisconnectAll();
+		a.Invoke();
+		b.Invoke();
+		Assert.Equal(12, calls);
+		PTSignal.CleanupScript(script);
+		a.Invoke();
+		b.Invoke();
+		Assert.Equal(22, calls);
+		PTSignal.CleanupScript(other);
+		a.Invoke();
+		Assert.Equal(22, calls);
+	}
+
+	[Fact]
+	public void DisconnectDuringDispatchKeepsRemainingCallbacksInOrder()
+	{
+		PTSignal signal = new();
+		List<string> calls = [];
+		PTCallback removed = new(_ => calls.Add("removed"));
+		signal.Connect(removed);
+		signal.Connect<string>(arg => calls.Add("middle " + arg));
+		signal.Once(() =>
+		{
+			signal.Disconnect(removed);
+			signal.Connect<string>(arg => calls.Add("added " + arg));
+			signal.InvokeOne("nested");
+		});
+
+		signal.InvokeDirect(["outer"]);
+		Assert.Equal(["added nested", "middle nested", "middle outer"], calls);
+		calls.Clear();
+		signal.InvokeOne("next");
+		Assert.Equal(["added next", "middle next"], calls);
+	}
+
+	[Fact]
+	public void DisconnectAllDuringDispatchDoesNotRunNewListeners()
+	{
+		PTSignal signal = new();
+		int calls = 0;
+		signal.Connect(() => calls++);
+		signal.Connect(() =>
+		{
+			signal.DisconnectAll();
+			signal.Connect(() => calls += 10);
+		});
+		signal.InvokeOne(1);
+		Assert.Equal(0, calls);
+		signal.Invoke();
+		Assert.Equal(10, calls);
 	}
 
 	[Fact]

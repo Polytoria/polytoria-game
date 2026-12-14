@@ -124,7 +124,7 @@ public sealed class ScriptInterfaceGenerator : IIncrementalGenerator
 
 		ImmutableArray<string> parameterTypes = [.. method.Parameters.Select(p => p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))];
 
-		return new MethodEntry(containingType, method.Name, method.IsStatic, method.ContainingType.IsValueType, method.ReturnsVoid, parameterTypes);
+		return new MethodEntry(containingType, method.Name, method.IsStatic, method.ContainingType.IsValueType, method.ReturnsVoid, method.ReturnType.SpecialType == SpecialType.System_Boolean, parameterTypes);
 	}
 
 	private static string GenerateSource(ImmutableArray<PropertyEntry> properties, ImmutableArray<MethodEntry> methods)
@@ -150,18 +150,17 @@ public sealed class ScriptInterfaceGenerator : IIncrementalGenerator
 			.OrderBy(static e => e.ContainingTypeFullName, StringComparer.Ordinal)
 			.ThenBy(static e => e.PropertyName, StringComparer.Ordinal))
 		{
-			string getter = p.IsStatic
-				? $"static _ => {p.ContainingTypeFullName}.{p.PropertyName}"
-				: $"static t => (({p.ContainingTypeFullName})t).{p.PropertyName}";
+			string target = p.IsStatic
+				? p.ContainingTypeFullName
+				: $"(({p.ContainingTypeFullName})t)";
+			string getter = $"static (provider, state, t) => provider.PushValueToLua(state, {target}.{p.PropertyName})";
 
 			string setter = "null";
 			if (p.HasPublicSetter)
 			{
-				setter = p.IsStatic
-					? $"static (_, v) => {p.ContainingTypeFullName}.{p.PropertyName} = ({p.PropertyTypeFullName})v!"
-					: p.IsValueType
-						? $"static (t, v) => System.Runtime.CompilerServices.Unsafe.Unbox<{p.ContainingTypeFullName}>(t).{p.PropertyName} = ({p.PropertyTypeFullName})v!"
-						: $"static (t, v) => (({p.ContainingTypeFullName})t).{p.PropertyName} = ({p.PropertyTypeFullName})v!";
+				if (p.IsValueType && !p.IsStatic)
+					target = $"System.Runtime.CompilerServices.Unsafe.Unbox<{p.ContainingTypeFullName}>(t)";
+				setter = $"static (provider, state, t) => {target}.{p.PropertyName} = provider.ReadProperty<{p.PropertyTypeFullName}>(state, \"{p.PropertyName}\")";
 			}
 
 			writer.WriteLine($"RegisterProperty(typeof({p.ContainingTypeFullName}).GetProperty(\"{p.PropertyName}\", MemberFlags)!, {getter}, {setter});");
@@ -185,7 +184,8 @@ public sealed class ScriptInterfaceGenerator : IIncrementalGenerator
 					? $"System.Runtime.CompilerServices.Unsafe.Unbox<{m.ContainingTypeFullName}>(t!).{m.MethodName}({args})"
 					: $"(({m.ContainingTypeFullName})t!).{m.MethodName}({args})";
 
-			string body = m.ReturnsVoid ? $"{{ {call}; return null; }}" : call;
+			string body = m.ReturnsVoid ? $"{{ {call}; return null; }}"
+				: m.ReturnsBoolean ? $"BoxBoolean({call})" : call;
 
 			writer.WriteLine($"RegisterMethod(typeof({m.ContainingTypeFullName}).GetMethod(\"{m.MethodName}\", 0, MemberFlags, null, {typesArray}, null)!, static (t, args) => {body});");
 		}
@@ -238,16 +238,18 @@ public sealed class ScriptInterfaceGenerator : IIncrementalGenerator
 		public readonly bool IsStatic;
 		public readonly bool IsValueType;
 		public readonly bool ReturnsVoid;
+		public readonly bool ReturnsBoolean;
 		public readonly ImmutableArray<string> ParameterTypeFullNames;
 		public readonly Diagnostic? Diagnostic;
 
-		public MethodEntry(string containingTypeFullName, string methodName, bool isStatic, bool isValueType, bool returnsVoid, ImmutableArray<string> parameterTypeFullNames)
+		public MethodEntry(string containingTypeFullName, string methodName, bool isStatic, bool isValueType, bool returnsVoid, bool returnsBoolean, ImmutableArray<string> parameterTypeFullNames)
 		{
 			ContainingTypeFullName = containingTypeFullName;
 			MethodName = methodName;
 			IsStatic = isStatic;
 			IsValueType = isValueType;
 			ReturnsVoid = returnsVoid;
+			ReturnsBoolean = returnsBoolean;
 			ParameterTypeFullNames = parameterTypeFullNames;
 			Diagnostic = null;
 		}
@@ -259,6 +261,7 @@ public sealed class ScriptInterfaceGenerator : IIncrementalGenerator
 			IsStatic = false;
 			IsValueType = false;
 			ReturnsVoid = false;
+			ReturnsBoolean = false;
 			ParameterTypeFullNames = [];
 			Diagnostic = diagnostic;
 		}

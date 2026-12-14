@@ -45,6 +45,10 @@ public partial class LuaState : IDisposable
 
 	private static LuaState? _lastFromIntPtr;
 
+	// Method arguments often repeat short names. Keep this bounded and local to the
+	// state wrapper. A Lua string address is never an identity (the VM can reuse it).
+	private const int ShortStringSlots = 16;
+	private string?[]? _shortStrings;
 	private static string[] _atoms = [];
 	private static Dictionary<string, short>.AlternateLookup<ReadOnlySpan<char>> _atomLookup;
 
@@ -369,10 +373,23 @@ public partial class LuaState : IDisposable
 	/// If the value on the stack is a number, it is coerced to a string value,
 	/// changing the value at the index.
 	/// </remarks>
-	public string? ToString(int index)
+	public unsafe string? ToString(int index)
 	{
 		IntPtr str = NativeBindings.lua_tolstring(_state, index, out nint len);
-		return str != 0 ? Marshal.PtrToStringUTF8(str, (int)len) : null;
+		if (str == IntPtr.Zero) return null;
+		if (len == 0) return string.Empty;
+
+		ReadOnlySpan<byte> bytes = new((void*)str, (int)len);
+		if (len > 64) return Encoding.UTF8.GetString(bytes);
+
+		string?[] cache = _shortStrings ??= new string?[ShortStringSlots];
+		int slot = (bytes.Length ^ bytes[0] ^ bytes[^1]) & (ShortStringSlots - 1);
+		string? cached = cache[slot];
+		if (cached != null && Ascii.Equals(bytes, cached)) return cached;
+
+		string value = Encoding.UTF8.GetString(bytes);
+		if (value.Length == bytes.Length) cache[slot] = value;
+		return value;
 	}
 
 	/// <summary>
@@ -718,11 +735,11 @@ public partial class LuaState : IDisposable
 		NativeBindings.luaL_sandbox(_state);
 	}
 
-	public void SandboxGlobals()
+	public void SandboxGlobals(int globalCount = 0)
 	{
-		NewTable();
+		NewTable(0, globalCount);
 
-		NewTable();
+		NewTable(0, 1);
 		PushValue(LuaState.LUA_GLOBALSINDEX);
 		SetField(-2, "__index");
 		SetReadOnly(-1, true);
@@ -761,7 +778,8 @@ public partial class LuaState : IDisposable
 
 	public void CheckStack(int n)
 	{
-		NativeBindings.lua_checkstack(_state, n);
+		if (NativeBindings.lua_checkstack(_state, n) == 0)
+			throw new InvalidOperationException("Lua stack limit reached");
 	}
 
 	public LuaStatus Resume(LuaState? from = null, int narg = 0, bool sameRun = false)

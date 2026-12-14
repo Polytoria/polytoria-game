@@ -9,7 +9,6 @@ using Polytoria.Networking;
 using Polytoria.Scripting;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Polytoria.Datamodel;
 
@@ -63,12 +62,22 @@ public sealed partial class Players : Instance
 	public PTSignal<Player> PlayerRemoved { get; private set; } = new();
 
 	[ScriptProperty]
-	public int PlayersCount => GetChildren().Count(c => c is Player plr && plr.IsReady);
+	public int PlayersCount => CountPlayers(readyOnly: true);
 
 	/// <summary>
 	/// Get current player count including connecting
 	/// </summary>
-	public int AbsolutePlayersCount => GetChildren().Count(c => c is Player plr);
+	public int AbsolutePlayersCount => CountPlayers(readyOnly: false);
+
+	private int CountPlayers(bool readyOnly)
+	{
+		int count = 0;
+		foreach (Instance child in Children)
+		{
+			if (child is Player player && (!readyOnly || player.IsReady)) count++;
+		}
+		return count;
+	}
 
 	internal readonly Dictionary<int, Player> PeerIDToPlayer = [];
 	public readonly Dictionary<int, Player> _idToPlayer = [];
@@ -86,33 +95,29 @@ public sealed partial class Players : Instance
 
 	internal int[] GetPlayerIDArray()
 	{
-		List<int> ids = [];
-
-		foreach (Instance n in GetChildren())
+		int count = AbsolutePlayersCount;
+		if (count == 0) return [];
+		int[] ids = new int[count];
+		int index = 0;
+		foreach (Instance child in Children)
 		{
-			if (n is Player plr)
-			{
-				ids.Add(plr.UserID);
-			}
+			if (child is Player player) ids[index++] = player.UserID;
 		}
-
-		return [.. ids];
+		return ids;
 	}
 
 	[ScriptMethod]
 	public Player[] GetPlayers()
 	{
-		List<Player> plrs = [];
-
-		foreach (Instance n in GetChildren())
+		int count = PlayersCount;
+		if (count == 0) return [];
+		Player[] players = new Player[count];
+		int index = 0;
+		foreach (Instance child in Children)
 		{
-			if (n is Player plr && plr.IsReady)
-			{
-				plrs.Add(plr);
-			}
+			if (child is Player { IsReady: true } player) players[index++] = player;
 		}
-
-		return [.. plrs];
+		return players;
 	}
 
 	[ScriptMethod]
@@ -127,9 +132,9 @@ public sealed partial class Players : Instance
 		if (_idToPlayer.TryGetValue(userID, out Player? player)) return player;
 
 		// fallback: Find from each players
-		foreach (Player plr in GetPlayers())
+		foreach (Instance child in Children)
 		{
-			if (plr.UserID == userID)
+			if (child is Player { IsReady: true } plr && plr.UserID == userID)
 			{
 				// cache the result
 				_idToPlayer[userID] = plr;

@@ -10,11 +10,19 @@ namespace Polytoria.Datamodel;
 [Abstract]
 public partial class ValueBase : Instance
 {
-	[ScriptProperty]
-	public PTSignal Changed { get; private set; } = new();
+	private PTSignal? _changed;
+
+	[ScriptProperty, IgnoreCleanup]
+	public PTSignal Changed { get => _changed ??= new(); private set => _changed = value; }
+
+	internal override void DisconnectSignals()
+	{
+		base.DisconnectSignals();
+		_changed?.DisconnectAll();
+	}
 
 	protected void InvokeChanged()
 	{
-		Changed.Invoke();
+		_changed?.Invoke();
 	}
 }

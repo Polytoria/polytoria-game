@@ -38,6 +38,7 @@ public partial class Light : Dynamic
 	internal static bool ShadowBudgetDirty;
 	private bool _hasShadowBudget = true;
 	private float _shadowScore;
+	private float _shadowRange;
 
 	internal override void OnNodeSizeChanged(Vector3 newSize)
 	{
@@ -185,7 +186,9 @@ public partial class Light : Dynamic
 	{
 		if (GDLight is DirectionalLight3D) return;
 
-		GDLight.DistanceFadeBegin = Mathf.Max(FadeDistance, GetRange());
+		// Both range setters refresh the fade settings. Read back the applied range once.
+		_shadowRange = GetRange();
+		GDLight.DistanceFadeBegin = Mathf.Max(FadeDistance, _shadowRange);
 		float shadowFade = GetShadowQuality() switch
 		{
 			ShadowQuality.Low => 25f,
@@ -209,6 +212,9 @@ public partial class Light : Dynamic
 			_ => 0,
 		};
 
+		int selected = 0;
+		float worstSelected = float.NegativeInfinity;
+		float bestUnselected = float.PositiveInfinity;
 		_shadowRanking.Clear();
 		foreach (Light light in _shadowCasters)
 		{
@@ -218,13 +224,25 @@ public partial class Light : Dynamic
 				continue;
 			}
 
-			float range = light.GetRange();
+			float range = light._shadowRange;
 			light._shadowScore = light.GDLight.GlobalPosition.DistanceTo(cameraPosition) - range;
 			if (light._hasShadowBudget)
 			{
 				light._shadowScore -= Mathf.Max(8f, range * 0.25f);
+				selected++;
+				worstSelected = MathF.Max(worstSelected, light._shadowScore);
+			}
+			else
+			{
+				bestUnselected = MathF.Min(bestUnselected, light._shadowScore);
 			}
 			_shadowRanking.Add(light);
+		}
+		// Only skip sorting when the existing set wins outright. Ties use the original order.
+		if (selected == Math.Min(budget, _shadowRanking.Count) && worstSelected < bestUnselected)
+		{
+			_shadowRanking.Clear();
+			return false;
 		}
 		_shadowRanking.Sort((a, b) => a._shadowScore.CompareTo(b._shadowScore));
 
@@ -250,6 +268,7 @@ public partial class Light : Dynamic
 				}
 			}
 		}
+		_shadowRanking.Clear();
 		return pending;
 	}
 

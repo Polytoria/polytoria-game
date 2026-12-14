@@ -14,6 +14,7 @@ using Polytoria.Shared;
 using Polytoria.Utils;
 using Polytoria.Utils.DTOs;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 
 namespace Polytoria.Datamodel;
@@ -49,7 +50,7 @@ public partial class Dynamic : Instance
 	private bool _isFirstUpdate = true;
 	private bool _isDirty = false;
 
-	private static readonly HashSet<Dynamic> _pendingTransforms = [];
+	private static readonly HashSet<Dynamic> _pendingTransforms = new(ReferenceEqualityComparer.Instance);
 	private bool _pendingSyncToNet;
 	private bool _netTeleport;
 	private double _lastScriptMove = double.MinValue;
@@ -77,7 +78,7 @@ public partial class Dynamic : Instance
 	{
 		get
 		{
-			return GetSimulatedTransform().Origin;
+			return GetSimulatedPosition();
 		}
 		set
 		{
@@ -402,6 +403,7 @@ public partial class Dynamic : Instance
 	protected virtual void SyncPhysicsTransform() { }
 
 	protected virtual Transform3D GetSimulatedTransform() => GetGlobalTransform();
+	protected virtual Vector3 GetSimulatedPosition() => GetGlobalPosition();
 
 	protected virtual (Vector3 Linear, Vector3 Angular) GetNetBodyVelocity() => default;
 
@@ -498,7 +500,7 @@ public partial class Dynamic : Instance
 		if (netMotion == null || netMotion.Samples.Count == 0) return;
 
 		var latest = netMotion.GetLatest();
-		_currentTransform = new Transform3D(new Basis(latest.Rotation).ScaledLocal(GetLocalTransform().Basis.Scale), latest.Position);
+		_currentTransform = WithLocalScale(new Transform3D(new Basis(latest.Rotation), latest.Position), GetLocalTransform().Basis.Scale);
 		_oldLocalTransformApplied = default;
 		SetLocalTransform(_currentTransform);
 	}
@@ -522,10 +524,10 @@ public partial class Dynamic : Instance
 		return _isDirty;
 	}
 
-	private void AddNetSample(TransformPayloadDto transform, double time, int period, bool rest, Vector3 velocity,
+	private void AddNetSample(Vector3 position, Quaternion rotation, double time, int period, bool rest, Vector3 velocity,
 		bool snap = false, Vector3 spin = default)
 	{
-		if (!Motion.AddSample(transform, time, period, rest, velocity, snap, spin)) return;
+		if (!Motion.AddSample(position, rotation, time, period, rest, velocity, snap, spin)) return;
 
 		StartInterpolating();
 	}
@@ -576,11 +578,11 @@ public partial class Dynamic : Instance
 		if (settled) _isDirty = false;
 
 		_isFirstUpdate = false;
-		_currentTransform = new Transform3D(new Basis(rotation).ScaledLocal(GetLocalTransform().Basis.Scale), position);
+		Transform3D setto = new(new Basis(rotation), position);
+		_currentTransform = WithLocalScale(setto, GetLocalTransform().Basis.Scale);
 
 		if (this is Part)
 		{
-			Transform3D setto = new(new Basis(rotation), position);
 			// Only update when changed
 			if (!_oldPartTransformApplied.IsEqualApprox(setto))
 			{
@@ -748,21 +750,31 @@ public partial class Dynamic : Instance
 
 	internal static void FlushTransformUpdates()
 	{
-		if (_pendingTransforms.Count == 0) return;
+		int count = _pendingTransforms.Count;
+		if (count == 0) return;
 
-		Dynamic[] pending = [.. _pendingTransforms];
-		_pendingTransforms.Clear();
-
-		foreach (Dynamic dyn in pending)
+		// Callbacks may queue more updates or flush recursively. Process only this snapshot.
+		using World.FrameClocks clocks = new();
+		Dynamic[] pending = ArrayPool<Dynamic>.Shared.Rent(count);
+		try
 		{
-			try
+			_pendingTransforms.CopyTo(pending);
+			_pendingTransforms.Clear();
+			for (int i = 0; i < count; i++)
 			{
-				dyn.CommitTransformUpdate();
+				try
+				{
+					pending[i].CommitTransformUpdate();
+				}
+				catch (Exception ex)
+				{
+					PT.PrintErr(ex);
+				}
 			}
-			catch (Exception ex)
-			{
-				PT.PrintErr(ex);
-			}
+		}
+		finally
+		{
+			ArrayPool<Dynamic>.Shared.Return(pending, clearArray: true);
 		}
 	}
 
@@ -821,7 +833,7 @@ public partial class Dynamic : Instance
 
 	private void SendNetTransformUnreliable(Transform3D current, bool lerp = true, bool rest = false, Vector3? velocity = null)
 	{
-		TransformPayloadDto payload = TransformPayloadDto.FromGDTransform(current);
+		PackedTransform payload = PackedTransform.FromTransform(current);
 		velocity ??= GetNetSendVelocity(rest);
 
 		if (!Root.Network.IsServer)
@@ -854,7 +866,7 @@ public partial class Dynamic : Instance
 
 		if (Root.Network.IsServer)
 		{
-			TransformPayloadDto payload = TransformPayloadDto.FromGDTransform(current);
+			PackedTransform payload = PackedTransform.FromTransform(current);
 			Root.Network.TransformSync.BroadcastTransformFromServer(this, payload, lerp,
 				reliable: true, rest: rest, velocity: GetNetSendVelocity(rest));
 		}
@@ -884,17 +896,17 @@ public partial class Dynamic : Instance
 	/// <param name="fromPeer"></param>
 	/// <param name="newTransform"></param>
 	/// <returns></returns>
-	internal virtual TransformPayloadDto TransformNetworkPass(int fromPeer, TransformPayloadDto newTransform)
+	internal virtual PackedTransform TransformNetworkPass(int fromPeer, PackedTransform newTransform)
 	{
 		return newTransform;
 	}
 
-	internal virtual bool TransformNetworkCheck(TransformPayloadDto newTransform)
+	internal virtual bool TransformNetworkCheck(PackedTransform newTransform)
 	{
 		return true;
 	}
 
-	internal void UpdateTransformFromNet(TransformPayloadDto transform, bool isReliable, bool lerpTransform,
+	internal void UpdateTransformFromNet(PackedTransform transform, bool isReliable, bool lerpTransform,
 		double time = 0, int period = 1, bool rest = false, Vector3 velocity = default, Vector3 spin = default)
 	{
 		if (OverrideNetworkTransform) return;
@@ -907,10 +919,11 @@ public partial class Dynamic : Instance
 		{
 			FinishNetGain();
 		}
+		Quaternion rotation = transform.Rotation;
 		if (time > 0 && !Root.Network.IsServer &&
 			(lerpTransform || IsNetGainPending || (netMotion != null && netMotion.IsAhead(time) && NetTransformAuthority != Root.Network.LocalPeerID)))
 		{
-			AddNetSample(transform, time, period, rest, velocity, !lerpTransform, spin);
+			AddNetSample(transform.Position, rotation, time, period, rest, velocity, !lerpTransform, spin);
 			if (isReliable)
 			{
 				ReliableTransformChanged?.Invoke();
@@ -920,11 +933,11 @@ public partial class Dynamic : Instance
 
 		if (lerpTransform && time > 0)
 		{
-			Motion.KeepSample(transform, time, rest, velocity);
+			Motion.KeepSample(transform.Position, rotation, time, rest, velocity);
 		}
 		else if (time > 0 && !Root.Network.IsServer)
 		{
-			Motion.SetSample(transform, time, velocity);
+			Motion.SetSample(transform.Position, rotation, time, velocity);
 		}
 		else
 		{
@@ -932,10 +945,7 @@ public partial class Dynamic : Instance
 		}
 		Transform3D local = GetLocalTransform();
 		Vector3 scale = local.Basis.Scale;
-		Transform3D netTransform = new(
-			new Basis(transform.Rotation).ScaledLocal(scale),
-			transform.Position
-		);
+		Transform3D netTransform = WithLocalScale(new Transform3D(new Basis(rotation), transform.Position), scale);
 
 		if (Root.Network.IsServer)
 		{
@@ -1210,25 +1220,39 @@ public partial class Dynamic : Instance
 
 	internal Vector3 GetLocalPosition()
 	{
-		return GetLocalTransform().Origin / GetParentScale();
+		return GDNode3D.Position / GetParentScale();
 	}
 
 	internal void SetLocalPosition(Vector3 to)
 	{
-		var t = GetLocalTransform();
-		SetLocalTransformRaw(new Transform3D(t.Basis, to * GetParentScale()));
+		if (!GDNode3D.IsInsideTree()) return;
+		Vector3 origin = to * GetParentScale();
+		if (!GDNode3D.Scale.IsEqualApprox(Vector3.One))
+		{
+			// Imported nodes may still carry scale in the basis. Fold it into NodeSize.
+			SetLocalTransformRaw(new Transform3D(GetLocalTransform().Basis, origin));
+			return;
+		}
+
+		// Translation alone must not repeatedly decompose the basis or resize colliders.
+		_oldLocalTransformApplied = default;
+		GDNode3D.Position = origin.SanitizeNaN();
 	}
 
-	internal Transform3D GetGlobalTransform()
-	{
-		var t = GDNode3D.GlobalTransform;
-		return t * Transform3D.Identity.Scaled(NodeSize);
-	}
+	internal Transform3D GetGlobalTransform() => WithLocalScale(GDNode3D.GlobalTransform, NodeSize);
 
-	internal Transform3D GetLocalTransform()
+	internal Transform3D GetLocalTransform() => WithLocalScale(GDNode3D.Transform, LocalSize);
+
+	private static Transform3D WithLocalScale(Transform3D transform, Vector3 scale)
 	{
-		var t = GDNode3D.Transform;
-		return t * Transform3D.Identity.Scaled(NodeSize / GetParentScale());
+		// Right-multiplication by a diagonal scale changes only the basis columns.
+		if (scale != Vector3.One)
+		{
+			transform.Basis.Row0 *= scale;
+			transform.Basis.Row1 *= scale;
+			transform.Basis.Row2 *= scale;
+		}
+		return transform;
 	}
 
 	internal void SetGlobalTransformRaw(Transform3D to)
@@ -1356,96 +1380,64 @@ public partial class Dynamic : Instance
 	internal Aabb CalculateBounds()
 	{
 		Aabb? bounds = null;
+		AddInstanceBounds(this, ref bounds);
+		return bounds ?? new(GetGlobalPosition(), Vector3.One * 0.5f);
+	}
 
-		Instance[] all = [this, .. GetDescendants()];
-
-		foreach (Instance item in all)
+	private void AddInstanceBounds(Instance item, ref Aabb? bounds)
+	{
+		if (item is Part part)
 		{
-			if (item is Part part)
-			{
-				Aabb pBounds = part.GetSelfBound();
-
-				if (bounds == null)
-				{
-					bounds = pBounds;
-				}
-				else
-				{
-					bounds = bounds.Value.Merge(pBounds);
-				}
-			}
-			else if (item is Light l)
-			{
-				Transform3D t = l.GetGlobalTransform();
-
-				Aabb pBounds = new(t.Origin - Vector3.One, Vector3.One * 2);
-
-				if (bounds == null)
-				{
-					bounds = pBounds;
-				}
-				else
-				{
-					bounds = bounds.Value.Merge(pBounds);
-				}
-			}
-			else if (item is Dynamic dyn)
-			{
-				Node[] scanNodes = [GDNode3D, .. GetNonInstanceDescendants(dyn.GDNode3D)];
-
-				foreach (Node n in scanNodes)
-				{
-#if CREATOR
-					if (n is ISpatial) continue;
-#endif
-					if (n is VisibleOnScreenNotifier3D) continue;
-					if (n is VisualInstance3D v3d)
-					{
-						if (!v3d.IsVisibleInTree())
-						{
-							continue;
-						}
-
-						bool shouldExclude = false;
-						foreach (Node3D excludedNode in excludedBoundNodes)
-						{
-							if (v3d == excludedNode || v3d.IsDescendantOf(excludedNode))
-							{
-								shouldExclude = true;
-								break;
-							}
-						}
-
-						if (shouldExclude)
-						{
-							continue;
-						}
-
-						if (!v3d.IsInsideTree())
-						{
-							continue;
-						}
-
-						Aabb vBounds = v3d.GlobalTransform * v3d.GetAabb();
-						if (vBounds.Size == Vector3.Zero)
-						{
-							continue;
-						}
-
-						if (bounds == null)
-						{
-							bounds = vBounds;
-						}
-						else
-						{
-							bounds = bounds.Value.Merge(vBounds);
-						}
-					}
-				}
-			}
+			MergeBounds(ref bounds, part.GetSelfBound());
+		}
+		else if (item is Light light)
+		{
+			MergeBounds(ref bounds, new Aabb(light.GetGlobalPosition() - Vector3.One, Vector3.One * 2));
+		}
+		else if (item is Dynamic dyn)
+		{
+			AddVisualBounds(GDNode3D, ref bounds);
+			AddChildBounds(dyn.GDNode3D, ref bounds, skipInstances: true);
 		}
 
-		return bounds ?? new(GetGlobalPosition(), Vector3.One * 0.5f);
+		foreach (Instance child in item.Children)
+			AddInstanceBounds(child, ref bounds);
+	}
+
+	private static StringName? _instanceMetadata;
+
+	private void AddChildBounds(Node parent, ref Aabb? bounds, bool skipInstances)
+	{
+		// The direct children marked as instances are handled by the datamodel walk.
+		// Under an unmarked child, include its full visual subtree.
+		int count = parent.GetChildCount(true);
+		for (int i = 0; i < count; i++)
+		{
+			Node node = parent.GetChild(i, true);
+			if (skipInstances && node.HasMeta(_instanceMetadata ??= "_n")) continue;
+			AddVisualBounds(node, ref bounds);
+			AddChildBounds(node, ref bounds, skipInstances: false);
+		}
+	}
+
+	private void AddVisualBounds(Node node, ref Aabb? bounds)
+	{
+#if CREATOR
+		if (node is ISpatial) return;
+#endif
+		if (node is not VisualInstance3D visual || visual is VisibleOnScreenNotifier3D ||
+			!visual.IsVisibleInTree() || !visual.IsInsideTree()) return;
+
+		foreach (Node3D excluded in excludedBoundNodes)
+			if (visual == excluded || visual.IsDescendantOf(excluded)) return;
+
+		Aabb visualBounds = visual.GlobalTransform * visual.GetAabb();
+		if (visualBounds.Size != Vector3.Zero) MergeBounds(ref bounds, visualBounds);
+	}
+
+	private static void MergeBounds(ref Aabb? bounds, Aabb added)
+	{
+		bounds = bounds?.Merge(added) ?? added;
 	}
 
 	public virtual Aabb GetSelfBound() { return new(GetGlobalPosition(), Vector3.Zero); }

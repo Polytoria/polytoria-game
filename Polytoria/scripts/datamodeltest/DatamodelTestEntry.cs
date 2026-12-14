@@ -74,6 +74,22 @@ public partial class DatamodelTestEntry : Node3D
 
 		Root.Setup();
 
+		if (cmdargs.TryGetValue("benchmark", out string? suite))
+		{
+			try
+			{
+				await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+				PerformanceBenchmarks.Run(Root, bridge, suite);
+				Globals.Singleton.Quit(true);
+			}
+			catch (Exception ex)
+			{
+				GD.PushError(ex.ToString());
+				Globals.Singleton.Quit(true, 1);
+			}
+			return;
+		}
+
 		string tempPath = Path.GetTempPath();
 		string placeFilePath = tempPath.PathJoin("pt_test_" + new DateTimeOffset(DateTime.Now).Millisecond + ".zip");
 
