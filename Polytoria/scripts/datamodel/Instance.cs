@@ -662,6 +662,18 @@ public partial class Instance : NetworkedObject
 		return null;
 	}
 
+	[ScriptMethod]
+	public Instance? FindAncestorWithTag(string tag)
+	{
+		Instance? parent = Parent;
+		while (parent != null)
+		{
+			if (parent.HasTag(tag)) return parent;
+			parent = parent.Parent;
+		}
+		return null;
+	}
+
 	[ScriptLegacyMethod("FindChildByClass")]
 	public Instance? LegacyFindChildByClass(string className)
 	{
