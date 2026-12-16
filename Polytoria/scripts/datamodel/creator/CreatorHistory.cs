@@ -18,6 +18,7 @@ public sealed partial class CreatorHistory : Instance
 {
 	private const float DeleteTimeoutSec = 60;
 	private HistoryAction? _currentAction = null;
+	private bool _isReplaying;
 	private readonly Stack<HistoryAction> _undoStack = new();
 	private readonly Stack<HistoryAction> _redoStack = new();
 
@@ -29,12 +30,13 @@ public sealed partial class CreatorHistory : Instance
 		}
 
 		HistoryAction action = _undoStack.Pop();
+		_isReplaying = true;
 
-		foreach (PTCallback callback in action.UndoCallbacks)
+		for (int index = action.UndoCallbacks.Count - 1; index >= 0; index--)
 		{
 			try
 			{
-				callback?.Invoke();
+				action.UndoCallbacks[index]?.Invoke();
 			}
 			catch (Exception ex)
 			{
@@ -42,6 +44,7 @@ public sealed partial class CreatorHistory : Instance
 			}
 		}
 
+		_isReplaying = false;
 		_redoStack.Push(action);
 		CreatorService.Interface.StatusBar?.SetStatus("Undo " + action.Title);
 	}
@@ -54,6 +57,7 @@ public sealed partial class CreatorHistory : Instance
 		}
 
 		HistoryAction action = _redoStack.Pop();
+		_isReplaying = true;
 
 		foreach (PTCallback callback in action.DoCallbacks)
 		{
@@ -67,6 +71,7 @@ public sealed partial class CreatorHistory : Instance
 			}
 		}
 
+		_isReplaying = false;
 		_undoStack.Push(action);
 		CreatorService.Interface.StatusBar?.SetStatus("Redo " + action.Title);
 	}
@@ -74,12 +79,14 @@ public sealed partial class CreatorHistory : Instance
 	[ScriptMethod]
 	public void NewAction(string title)
 	{
+		if (_isReplaying) return;
 		_currentAction = new HistoryAction { Title = title };
 	}
 
 	[ScriptMethod]
 	public void AddDoCallback(PTCallback callback)
 	{
+		if (_isReplaying) return;
 		if (_currentAction == null)
 		{
 			throw new InvalidOperationException(
@@ -94,6 +101,7 @@ public sealed partial class CreatorHistory : Instance
 	[ScriptMethod]
 	public void AddUndoCallback(PTCallback callback)
 	{
+		if (_isReplaying) return;
 		if (_currentAction == null)
 		{
 			throw new InvalidOperationException(
@@ -108,6 +116,7 @@ public sealed partial class CreatorHistory : Instance
 	[ScriptMethod]
 	public void CommitAction()
 	{
+		if (_isReplaying) return;
 		if (_currentAction == null)
 		{
 			throw new InvalidOperationException(
@@ -126,16 +135,26 @@ public sealed partial class CreatorHistory : Instance
 				"Action must have at least one 'undo' callback.");
 		}
 
-		foreach (PTCallback callback in _currentAction.DoCallbacks)
-		{
-			callback?.Invoke();
-		}
-
-		_undoStack.Push(_currentAction);
+		HistoryAction action = _currentAction;
+		_currentAction = null;
 
 		// invalidates redo history
 		_redoStack.Clear();
-		_currentAction = null;
+		_undoStack.Push(action);
+
+		_isReplaying = true;
+		foreach (PTCallback callback in action.DoCallbacks)
+		{
+			try
+			{
+				callback?.Invoke();
+			}
+			catch (Exception ex)
+			{
+				PT.PrintErr(ex);
+			}
+		}
+		_isReplaying = false;
 	}
 
 	public void CancelAction()
