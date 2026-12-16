@@ -182,7 +182,7 @@ public sealed partial class CreatorHistory : Instance
 			if (groupedModel != null)
 			{
 				groupedModel.ParentOverride = groupParent;
-				foreach ((Instance item, _, _) in origins)
+				foreach (var (item, _, _) in origins)
 				{
 					item.ParentOverride = groupedModel;
 				}
@@ -244,7 +244,7 @@ public sealed partial class CreatorHistory : Instance
 		AddDoCallback(new((_) =>
 		{
 			selections.DeselectAll();
-			foreach ((Instance model, Instance parent, _, Instance[] children) in groups)
+			foreach (var (model, parent, _, children) in groups)
 			{
 				foreach (Instance child in children)
 				{
