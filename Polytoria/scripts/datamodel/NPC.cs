@@ -580,7 +580,6 @@ public partial class NPC : Physical
 	{
 		if (chr is PolytorianModel ptm)
 		{
-			PT.Print(this + " hi-----------------ih " + chr);
 			ptm.RagdollStarted.Connect(OnRagdollStarted);
 			ptm.RagdollStopped.Connect(OnRagdollStopped);
 		}
