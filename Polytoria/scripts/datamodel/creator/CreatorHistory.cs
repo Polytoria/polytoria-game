@@ -247,25 +247,8 @@ public sealed partial class CreatorHistory : Instance
 	{
 		Root.CreatorContext.Gizmos.PauseDrag();
 
-		Instance[]? child = null;
-
-		NewAction("Duplicate instances");
-		AddDoCallback(new((_) =>
-		{
-			child = Root.CreatorContext.Selections.DuplicateInstances(instances);
-		}));
-
-		AddUndoCallback(new((_) =>
-		{
-			if (child != null)
-			{
-				foreach (Instance instance in child)
-				{
-					instance.Delete();
-				}
-			}
-		}));
-		CommitAction();
+		Instance[] duplicates = Root.CreatorContext.Selections.DuplicateInstances(instances);
+		CreateInstances(duplicates, Array.ConvertAll(duplicates, duplicate => duplicate.Parent!), "Duplicate instances");
 
 		Root.CreatorContext.Gizmos.ResumeDrag();
 	}
