@@ -329,33 +329,48 @@ public sealed partial class CreatorHistory : Instance
 		CommitAction();
 	}
 
-	public void CreateInstances(Instance[] instances, Instance parent)
+	public void CreateInstances(Instance[] instances, Instance parent) =>
+		CreateInstances(instances, Array.ConvertAll(instances, _ => parent));
+	
+	public void CreateInstances(Instance[] instances, Instance[] parents, string title = "Create instances")
 	{
-		foreach (Instance instance in instances)
+		for (int index = 0; index < instances.Length; index++)
 		{
-			instance.Parent = parent;
+			instances[index].Parent = parents[index];
 		}
 		CreatorSelections selections = Root.CreatorContext.Selections;
 		bool undoAble = true;
-		bool recovered = true;
 
-		NewAction("Create instances");
+		Timer purgeTimer = new() { OneShot = true };
+		GDNode.AddChild(purgeTimer, @internal: Node.InternalMode.Back);
+		purgeTimer.Timeout += () =>
+		{
+			undoAble = false;
+			foreach (Instance instance in instances)
+			{
+				instance.Delete();
+			}
+			purgeTimer.QueueFree();
+		};
+
+		NewAction(title);
 
 		AddDoCallback(new((_) =>
 		{
-			recovered = true;
-			foreach (Instance instance in instances)
+			if (!undoAble) return;
+			purgeTimer.Stop();
+			for (int index = 0; index < instances.Length; index++)
 			{
-				instance.Parent = parent;
-				instance.Name = instance.Name.TrimSuffix("_DELETED");
-				selections.Select(instance);
+				instances[index].Parent = parents[index];
+				instances[index].Name = instances[index].Name.TrimSuffix("_DELETED");
+				selections.Select(instances[index]);
 			}
 		}));
 
 		AddUndoCallback(new((_) =>
 		{
 			if (!undoAble) return;
-			recovered = false;
+			purgeTimer.Start(DeleteTimeoutSec);
 			selections.DeselectAll();
 
 			foreach (Instance instance in instances)
@@ -367,22 +382,6 @@ public sealed partial class CreatorHistory : Instance
 		}));
 
 		CommitAction();
-
-		Timer t = new();
-		GDNode.AddChild(t, @internal: Node.InternalMode.Back);
-
-		t.Timeout += () =>
-		{
-			if (recovered) return;
-
-			undoAble = false;
-			foreach (Instance instance in instances)
-			{
-				instance.Delete();
-			}
-			t.QueueFree();
-		};
-		t.Start(DeleteTimeoutSec);
 	}
 
 	public void RenameInstance(Instance instance, string newName)
