@@ -398,6 +398,14 @@ public sealed partial class Properties : TabContainer
 				}));
 
 				history.CommitAction();
+
+				if (input is ColorProperty)
+				{
+					foreach (NetworkedObject item in networkedObjects)
+					{
+						previewOldValues[item] = property.GetValue(item);
+					}
+				}
 			}
 
 			input.ValueChanged += valueChanged;
