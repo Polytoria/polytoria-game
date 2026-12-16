@@ -361,7 +361,7 @@ public sealed partial class CreatorHistory : Instance
 
 	public void CreateInstances(Instance[] instances, Instance parent) =>
 		CreateInstances(instances, Array.ConvertAll(instances, _ => parent));
-	
+
 	public void CreateInstances(Instance[] instances, Instance[] parents, string title = "Create instances")
 	{
 		for (int index = 0; index < instances.Length; index++)
