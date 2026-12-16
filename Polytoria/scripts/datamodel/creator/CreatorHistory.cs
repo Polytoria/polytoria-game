@@ -8,6 +8,7 @@ using Polytoria.Scripting;
 using Polytoria.Shared;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Polytoria.Datamodel.Creator;
 
@@ -316,7 +317,7 @@ public sealed partial class CreatorHistory : Instance
 			if (!undoAble) return;
 			purgeTimer.Stop();
 			selections.DeselectAll();
-			foreach (DeleteData d in deletes)
+			foreach (DeleteData d in deletes.OrderBy(entry => entry.Index))
 			{
 				d.Object.Parent = d.Parent;
 				d.Object.Name = d.OriginName;
