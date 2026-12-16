@@ -181,10 +181,10 @@ public sealed partial class CreatorHistory : Instance
 		{
 			if (groupedModel != null)
 			{
-				groupedModel.Parent = groupParent;
+				groupedModel.ParentOverride = groupParent;
 				foreach ((Instance item, _, _) in origins)
 				{
-					item.Parent = groupedModel;
+					item.ParentOverride = groupedModel;
 				}
 				selections.SelectOnly(groupedModel);
 				return;
@@ -210,11 +210,11 @@ public sealed partial class CreatorHistory : Instance
 			selections.DeselectAll();
 			foreach ((Instance item, Instance parent, int index) in origins.OrderBy(origin => origin.Index))
 			{
-				item.Parent = parent;
+				item.ParentOverride = parent;
 				parent.MoveChild(item, index);
 				selections.Select(item);
 			}
-			groupedModel.Parent = groupedModel.Root.TemporaryContainer;
+			groupedModel.ParentOverride = groupedModel.Root.TemporaryContainer;
 		}));
 
 		CommitAction();
@@ -248,10 +248,10 @@ public sealed partial class CreatorHistory : Instance
 			{
 				foreach (Instance child in children)
 				{
-					child.Parent = parent;
+					child.ParentOverride = parent;
 					selections.Select(child);
 				}
-				model.Parent = model.Root.TemporaryContainer;
+				model.ParentOverride = model.Root.TemporaryContainer;
 			}
 		}));
 
@@ -260,11 +260,11 @@ public sealed partial class CreatorHistory : Instance
 			selections.DeselectAll();
 			foreach ((Instance model, Instance parent, int index, Instance[] children) in groups.OrderBy(group => group.Index))
 			{
-				model.Parent = parent;
+				model.ParentOverride = parent;
 				parent.MoveChild(model, index);
 				foreach (Instance child in children)
 				{
-					child.Parent = model;
+					child.ParentOverride = model;
 				}
 				selections.Select(model);
 			}
@@ -343,7 +343,7 @@ public sealed partial class CreatorHistory : Instance
 			purgeTimer.Start(DeleteTimeoutSec);
 			foreach (DeleteData d in deletes)
 			{
-				d.Object.Parent = d.Object.Root.TemporaryContainer;
+				d.Object.ParentOverride = d.Object.Root.TemporaryContainer;
 				d.Object.Name = d.OriginName + "_DELETED";
 				selections.Deselect(d.Object);
 			}
@@ -356,7 +356,7 @@ public sealed partial class CreatorHistory : Instance
 			selections.DeselectAll();
 			foreach (DeleteData d in deletes.OrderBy(entry => entry.Index))
 			{
-				d.Object.Parent = d.Parent;
+				d.Object.ParentOverride = d.Parent;
 				d.Object.Name = d.OriginName;
 				d.Parent.MoveChild(d.Object, d.Index);
 				selections.Select(d.Object);
@@ -373,7 +373,7 @@ public sealed partial class CreatorHistory : Instance
 	{
 		for (int index = 0; index < instances.Length; index++)
 		{
-			instances[index].Parent = parents[index];
+			instances[index].ParentOverride = parents[index];
 		}
 		CreatorSelections selections = Root.CreatorContext.Selections;
 		bool undoAble = true;
@@ -412,7 +412,7 @@ public sealed partial class CreatorHistory : Instance
 
 			foreach (Instance instance in instances)
 			{
-				instance.Parent = instance.Root.TemporaryContainer;
+				instance.ParentOverride = instance.Root.TemporaryContainer;
 				instance.Name += "_DELETED";
 				selections.Deselect(instance);
 			}
