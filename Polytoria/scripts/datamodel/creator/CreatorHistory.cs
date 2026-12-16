@@ -9,6 +9,7 @@ using Polytoria.Shared;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Polytoria.Datamodel.Interfaces;
 
 namespace Polytoria.Datamodel.Creator;
 
@@ -169,22 +170,51 @@ public sealed partial class CreatorHistory : Instance
 	/// <param name="instances"></param>
 	public void GroupInstances(Instance[] instances, GroupAsEnum asWhat = GroupAsEnum.Model)
 	{
-		Instance[] originalInstances = instances;
+		CreatorSelections selections = Root.CreatorContext.Selections;
+		List<(Instance Item, Instance Parent, int Index)> origins = [];
 		Instance? groupedModel = null;
+		Instance? groupParent = null;
 
 		NewAction("Group instances");
 
 		AddDoCallback(new((_) =>
 		{
-			groupedModel = Root.CreatorContext.Selections.GroupInstances(originalInstances, asWhat);
+			if (groupedModel != null)
+			{
+				groupedModel.Parent = groupParent;
+				foreach ((Instance item, _, _) in origins)
+				{
+					item.Parent = groupedModel;
+				}
+				selections.SelectOnly(groupedModel);
+				return;
+			}
+
+			foreach (Instance instance in instances)
+			{
+				if (instance.Parent != null)
+				{
+					origins.Add((instance, instance.Parent, instance.Index));
+				}
+			}
+
+			groupedModel = selections.GroupInstances(instances, asWhat);
+			groupParent = groupedModel.Parent;
+			origins.RemoveAll(origin => origin.Item.Parent != groupedModel);
 		}));
 
 		AddUndoCallback(new((_) =>
 		{
-			if (groupedModel != null)
+			if (groupedModel == null) return;
+
+			selections.DeselectAll();
+			foreach ((Instance item, Instance parent, int index) in origins.OrderBy(origin => origin.Index))
 			{
-				originalInstances = Root.CreatorContext.Selections.UngroupModel(groupedModel);
+				item.Parent = parent;
+				parent.MoveChild(item, index);
+				selections.Select(item);
 			}
+			groupedModel.Parent = groupedModel.Root.TemporaryContainer;
 		}));
 
 		CommitAction();
@@ -196,23 +226,47 @@ public sealed partial class CreatorHistory : Instance
 	/// <param name="instances"></param>
 	public void UngroupInstances(Instance[] instances)
 	{
-		Instance[] originalModels = instances;
-		Instance[]? ungroupedChildren = null;
+		CreatorSelections selections = Root.CreatorContext.Selections;
+		List<(Instance Model, Instance Parent, int Index, Instance[] Children)> groups = [];
 
-		GroupAsEnum ungroupType = instances.Length > 0 ? GetGroupAsEnum(instances[0]) : GroupAsEnum.Model;
+		foreach (Instance instance in instances)
+		{
+			if (instance is (IGroup or RigidBody) && instance.Parent != null)
+			{
+				groups.Add((instance, instance.Parent, instance.Index, instance.GetChildren()));
+			}
+		}
+
+		if (groups.Count == 0) return;
 
 		NewAction("Ungroup instances");
 
 		AddDoCallback(new((_) =>
 		{
-			ungroupedChildren = Root.CreatorContext.Selections.UngroupModels(originalModels);
+			selections.DeselectAll();
+			foreach ((Instance model, Instance parent, _, Instance[] children) in groups)
+			{
+				foreach (Instance child in children)
+				{
+					child.Parent = parent;
+					selections.Select(child);
+				}
+				model.Parent = model.Root.TemporaryContainer;
+			}
 		}));
 
 		AddUndoCallback(new((_) =>
 		{
-			if (ungroupedChildren != null)
+			selections.DeselectAll();
+			foreach ((Instance model, Instance parent, int index, Instance[] children) in groups.OrderBy(group => group.Index))
 			{
-				originalModels = [Root.CreatorContext.Selections.GroupInstances(ungroupedChildren, ungroupType)];
+				model.Parent = parent;
+				parent.MoveChild(model, index);
+				foreach (Instance child in children)
+				{
+					child.Parent = model;
+				}
+				selections.Select(model);
 			}
 		}));
 
