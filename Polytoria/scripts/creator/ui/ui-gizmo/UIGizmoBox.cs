@@ -47,8 +47,7 @@ public partial class UIGizmoBox : Control
 	private bool _showingMeasures;
 	private Vector2 _lastMeasurePos;
 	private Vector2 _lastMeasureSize;
-	private Vector2 _lastNudge;
-	private CreatorHistory? _nudgeHistory;
+	private Vector2? _nudgeStart;
 
 	private readonly List<SnapGuide> _activeGuides = [];
 	private Control? _sizeIndParent;
@@ -83,8 +82,7 @@ public partial class UIGizmoBox : Control
 
 	public override void _ExitTree()
 	{
-		_nudgeHistory?.CommitAction();
-		_nudgeHistory = null;
+		CommitNudge();
 		EndDrag();
 
 		Target?.TransformChanged.Disconnect(OnTransformChanged);
@@ -405,15 +403,13 @@ public partial class UIGizmoBox : Control
 
 	private CreatorHistory? BeginHistoryAction()
 	{
-		_nudgeHistory?.CommitAction();
-		_nudgeHistory = null;
+		CommitNudge();
 		return GetHistory();
 	}
 
 	private void StartDrag()
 	{
-		_nudgeHistory?.CommitAction();
-		_nudgeHistory = null;
+		CommitNudge();
 		CreatorHistory? history = BeginHistoryAction();
 		if (history == null) return;
 
@@ -438,8 +434,7 @@ public partial class UIGizmoBox : Control
 
 	private void StartResize(Handle handle)
 	{
-		_nudgeHistory?.CommitAction();
-		_nudgeHistory = null;
+		CommitNudge();
 		CreatorHistory? history = BeginHistoryAction();
 		if (history == null) return;
 
@@ -555,7 +550,13 @@ public partial class UIGizmoBox : Control
 	public override void _UnhandledInput(InputEvent @event)
 	{
 		if (_dragState != DragState.None) return;
-		if (@event is not InputEventKey keyEvent || !keyEvent.Pressed) return;
+		if (@event is not InputEventKey keyEvent) return;
+
+		if (!keyEvent.Pressed)
+		{
+			CommitNudge();
+			return;
+		}
 
 		Vector2 nudge = keyEvent.Keycode switch
 		{
@@ -568,26 +569,30 @@ public partial class UIGizmoBox : Control
 
 		if (nudge == Vector2.Zero) return;
 
-		CreatorHistory? history = GetHistory();
-		if (history == null || Target == null) return;
-		bool sameDirection = nudge == _lastNudge;
-		_lastNudge = nudge;
+		if (Target == null) return;
 
-		if (!sameDirection)
-		{
-			_nudgeHistory?.CommitAction();
-			_nudgeHistory = history;
-			history.NewAction("Nudge UI Element");
-			Vector2 savedPos = Target.PositionOffset;
-			history.AddUndoCallback(new((_) => Target.PositionOffset = savedPos));
-		}
-
+		_nudgeStart ??= Target.PositionOffset;
 		Target.PositionOffset += nudge;
-		Vector2 newPos = Target.PositionOffset;
-
-		history.AddDoCallback(new((_) => Target.PositionOffset = newPos));
 
 		GetViewport()?.SetInputAsHandled();
+	}
+
+	private void CommitNudge()
+	{
+		Vector2? start = _nudgeStart;
+		_nudgeStart = null;
+
+		CreatorHistory? history = GetHistory();
+		if (start is not Vector2 before || Target == null || history == null) return;
+
+		UIField target = Target;
+		Vector2 after = target.PositionOffset;
+		if (before == after) return;
+
+		history.NewAction("Nudge UI Element");
+		history.AddUndoCallback(new((_) => target.PositionOffset = before));
+		history.AddDoCallback(new((_) => target.PositionOffset = after));
+		history.CommitAction();
 	}
 
 	private static UIBounds GetBounds(UIField field)
