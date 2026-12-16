@@ -553,26 +553,13 @@ public partial class NPC : Physical
 		base.PreDelete();
 	}
 
-	public bool ForceDisableMainCollider
-	{
-		get => OverrideCanCollide;
-		set
-		{
-			OverrideCanCollideTo = false;
-			OverrideCanCollide = value;
-			UpdateCollision();
-		}
-	}
-
 	void OnRagdollStarted()
 	{
 		Anchored = true;
-		ForceDisableMainCollider = true;
 	}
 
 	void OnRagdollStopped()
 	{
-		ForceDisableMainCollider = false;
 		Anchored = false;
 	}
 
