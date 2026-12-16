@@ -426,7 +426,12 @@ public partial class NPC : Physical
 			}
 			return _character;
 		}
-		internal set => _character = value;
+		internal set
+		{
+			if (_character is { } c) UnbindCharacter(c);
+			_character = value;
+			if (_character is { } nc) BindCharacter(nc);
+		}
 	}
 
 	[Editable, ScriptProperty, SyncVar]
@@ -546,6 +551,34 @@ public partial class NPC : Physical
 		ChildRemoved.Disconnect(OnChildRemoved);
 		_navAgent?.NavigationFinished -= OnNavFinished;
 		base.PreDelete();
+	}
+
+	void OnRagdollStarted()
+	{
+		Anchored = true;
+	}
+
+	void OnRagdollStopped()
+	{
+		Anchored = false;
+	}
+
+	private void BindCharacter(CharacterModel chr)
+	{
+		if (chr is PolytorianModel ptm)
+		{
+			ptm.RagdollStarted.Connect(OnRagdollStarted);
+			ptm.RagdollStopped.Connect(OnRagdollStopped);
+		}
+	}
+
+	private void UnbindCharacter(CharacterModel chr)
+	{
+		if (chr is PolytorianModel ptm)
+		{
+			ptm.RagdollStarted.Disconnect(OnRagdollStarted);
+			ptm.RagdollStopped.Disconnect(OnRagdollStopped);
+		}
 	}
 
 	private void OnChildAdded(Instance n)
@@ -851,14 +884,10 @@ public partial class NPC : Physical
 	{
 		if (IsDead) return;
 		if (Root.SessionType != World.SessionTypeEnum.Client) return;
-		Anchored = true;
-		OverrideCanCollide = true;
-		OverrideCanCollideTo = false;
 		if (Root.Network == null || Root.Network.IsServer || NetworkAuthority == Root.Network.LocalPeerID)
 		{
 			Unsit(false);
 		}
-		UpdateCollision();
 
 		Character?.Animator?.StopAnimation();
 		Character?.Animator?.StopOneShotAnimation();
@@ -1288,7 +1317,6 @@ public partial class NPC : Physical
 	public void Respawn()
 	{
 		Health = MaxHealth;
-		Anchored = false;
 		IsDead = false;
 
 		if (Character is PolytorianModel ptmodel)
@@ -1296,9 +1324,6 @@ public partial class NPC : Physical
 			ptmodel.StopRagdoll();
 		}
 		CharacterVelocity = Vector3.Zero;
-
-		OverrideCanCollide = false;
-		UpdateCollision();
 	}
 
 	[ScriptMethod]
