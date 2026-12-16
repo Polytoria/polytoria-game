@@ -398,7 +398,7 @@ public sealed partial class CreatorHistory : Instance
 			purgeTimer.Stop();
 			for (int index = 0; index < instances.Length; index++)
 			{
-				instances[index].Parent = parents[index];
+				instances[index].ParentOverride = parents[index];
 				instances[index].Name = instances[index].Name.TrimSuffix("_DELETED");
 				selections.Select(instances[index]);
 			}
