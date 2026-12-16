@@ -273,11 +273,9 @@ public sealed partial class CreatorHistory : Instance
 	{
 		CreatorSelections selections = Root.CreatorContext.Selections;
 		List<DeleteData> deletes = [];
-		Instance[]? child = instances;
 		bool undoAble = true;
-		bool recovered = false;
 
-		foreach (Instance instance in child)
+		foreach (Instance instance in instances)
 		{
 			deletes.Add(new()
 			{
@@ -288,25 +286,35 @@ public sealed partial class CreatorHistory : Instance
 			});
 		}
 
+		Timer purgeTimer = new() { OneShot = true };
+		GDNode.AddChild(purgeTimer, @internal: Node.InternalMode.Back);
+		purgeTimer.Timeout += () =>
+		{
+			undoAble = false;
+			foreach (DeleteData d in deletes)
+			{
+				d.Object.Delete();
+			}
+			purgeTimer.QueueFree();
+		};
+
 		NewAction("Delete instances");
 		AddDoCallback(new((_) =>
 		{
-			recovered = false;
-			if (child != null)
+			if (!undoAble) return;
+			purgeTimer.Start(DeleteTimeoutSec);
+			foreach (DeleteData d in deletes)
 			{
-				foreach (DeleteData d in deletes)
-				{
-					d.Object.Parent = d.Object.Root.TemporaryContainer;
-					d.Object.Name = d.OriginName + "_DELETED";
-					selections.Deselect(d.Object);
-				}
+				d.Object.Parent = d.Object.Root.TemporaryContainer;
+				d.Object.Name = d.OriginName + "_DELETED";
+				selections.Deselect(d.Object);
 			}
 		}));
 
 		AddUndoCallback(new((_) =>
 		{
 			if (!undoAble) return;
-			recovered = true;
+			purgeTimer.Stop();
 			selections.DeselectAll();
 			foreach (DeleteData d in deletes)
 			{
@@ -318,20 +326,6 @@ public sealed partial class CreatorHistory : Instance
 		}));
 
 		CommitAction();
-		Timer t = new();
-		GDNode.AddChild(t, @internal: Node.InternalMode.Back);
-
-		t.Timeout += () =>
-		{
-			if (recovered) return;
-			undoAble = false;
-			foreach (DeleteData d in deletes)
-			{
-				d.Object.Delete();
-			}
-			t.QueueFree();
-		};
-		t.Start(DeleteTimeoutSec);
 	}
 
 	public void CreateInstances(Instance[] instances, Instance parent)
