@@ -8,6 +8,7 @@ using Polytoria.Datamodel.Creator;
 using Polytoria.Shared;
 using System;
 using System.Collections.Generic;
+using UIState = (Godot.Vector2 PositionOffset, Godot.Vector2 PositionRelative, Godot.Vector2 SizeOffset, Godot.Vector2 SizeRelative);
 
 namespace Polytoria.Creator.UI.Gizmos;
 
@@ -48,6 +49,7 @@ public partial class UIGizmoBox : Control
 	private Vector2 _lastMeasurePos;
 	private Vector2 _lastMeasureSize;
 	private Vector2? _nudgeStart;
+	private UIState? _dragStartState;
 
 	private readonly List<SnapGuide> _activeGuides = [];
 	private Control? _sizeIndParent;
@@ -410,8 +412,7 @@ public partial class UIGizmoBox : Control
 	private void StartDrag()
 	{
 		CommitNudge();
-		CreatorHistory? history = BeginHistoryAction();
-		if (history == null) return;
+		if (GetHistory() == null) return;
 
 		_dragState = DragState.Dragging;
 		_dragGrabOffset = GetGlobalMousePosition() - Target.AbsolutePosition;
@@ -422,21 +423,13 @@ public partial class UIGizmoBox : Control
 			(!Mathf.IsZeroApprox(Target.PositionRelative.X) || !Mathf.IsZeroApprox(Target.PositionRelative.Y)) &&
 			parentSize.X > 0 && parentSize.Y > 0;
 
-		history.NewAction("Move UI Element");
-		Vector2 savedPosOffset = Target.PositionOffset;
-		Vector2 savedPosRelative = Target.PositionRelative;
-		history.AddUndoCallback(new((_) =>
-		{
-			Target.PositionOffset = savedPosOffset;
-			Target.PositionRelative = savedPosRelative;
-		}));
+		_dragStartState = CaptureState(Target);
 	}
 
 	private void StartResize(Handle handle)
 	{
 		CommitNudge();
-		CreatorHistory? history = BeginHistoryAction();
-		if (history == null) return;
+		if (GetHistory() == null) return;
 
 		_dragState = DragState.Resizing;
 		_resizeCorner = handle;
@@ -447,18 +440,7 @@ public partial class UIGizmoBox : Control
 		_resizeStartGlobalMouse = GetGlobalMousePosition();
 		_totalResizeDelta = Vector2.Zero;
 
-		history.NewAction("Resize UI Element");
-		Vector2 savedPosOffset = Target.PositionOffset;
-		Vector2 savedPosRelative = Target.PositionRelative;
-		Vector2 savedSizeOffset = Target.SizeOffset;
-		Vector2 savedSizeRelative = Target.SizeRelative;
-		history.AddUndoCallback(new((_) =>
-		{
-			Target.PositionOffset = savedPosOffset;
-			Target.PositionRelative = savedPosRelative;
-			Target.SizeOffset = savedSizeOffset;
-			Target.SizeRelative = savedSizeRelative;
-		}));
+		_dragStartState = CaptureState(Target);
 	}
 
 	private void ApplyResize()
@@ -820,31 +802,29 @@ public partial class UIGizmoBox : Control
 	private void CommitHistory(bool includeSize)
 	{
 		CreatorHistory? history = GetHistory();
-		if (history == null) return;
+		UIState? start = _dragStartState;
+		_dragStartState = null;
 
-		Vector2 savedPosOffset = Target.PositionOffset;
-		Vector2 savedPosRelative = Target.PositionRelative;
-		if (includeSize)
-		{
-			Vector2 savedSizeOffset = Target.SizeOffset;
-			Vector2 savedSizeRelative = Target.SizeRelative;
-			history.AddDoCallback(new((_) =>
-			{
-				Target.PositionOffset = savedPosOffset;
-				Target.PositionRelative = savedPosRelative;
-				Target.SizeOffset = savedSizeOffset;
-				Target.SizeRelative = savedSizeRelative;
-			}));
-		}
-		else
-		{
-			history.AddDoCallback(new((_) =>
-			{
-				Target.PositionOffset = savedPosOffset;
-				Target.PositionRelative = savedPosRelative;
-			}));
-		}
+		if (history == null || Target == null || start is not UIState before) return;
+
+		UIField target = Target;
+		UIState after = CaptureState(target);
+		if (before == after) return;
+
+		history.NewAction(includeSize ? "Resize UI Element" : "Move UI Element");
+		history.AddUndoCallback(new((_) => ApplyState(target, before)));
+		history.AddDoCallback(new((_) => ApplyState(target, after)));
 		history.CommitAction();
+	}
+
+	private static UIState CaptureState(UIField field) => (field.PositionOffset, field.PositionRelative, field.SizeOffset, field.SizeRelative);
+
+	private static void ApplyState(UIField field, UIState state)
+	{
+		field.PositionOffset = state.PositionOffset;
+		field.PositionRelative = state.PositionRelative;
+		field.SizeOffset = state.SizeOffset;
+		field.SizeRelative = state.SizeRelative;
 	}
 
 	private CreatorHistory? GetHistory()

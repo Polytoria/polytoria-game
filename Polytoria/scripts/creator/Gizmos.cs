@@ -388,8 +388,8 @@ public sealed partial class Gizmos : Node
 
 		foreach ((Dynamic item, Transform3D before, Transform3D after) in changes)
 		{
-			_history.AddUndoCallback(new((_) => item.SetGlobalTransform(before)));
-			_history.AddDoCallback(new((_) => item.SetGlobalTransform(after)));
+			_history.AddUndoCallback(new((_) => { if (!item.IsDeleted) item.SetGlobalTransform(before); }));
+			_history.AddDoCallback(new((_) => { if (!item.IsDeleted) item.SetGlobalTransform(after); }));
 		}
 
 		_history.CommitAction();

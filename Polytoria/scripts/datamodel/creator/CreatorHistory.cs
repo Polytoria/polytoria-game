@@ -273,13 +273,6 @@ public sealed partial class CreatorHistory : Instance
 		CommitAction();
 	}
 
-	private static GroupAsEnum GetGroupAsEnum(Instance instance) => instance switch
-	{
-		RigidBody => GroupAsEnum.RigidBody,
-		Folder => GroupAsEnum.Folder,
-		_ => GroupAsEnum.Model,
-	};
-
 	public void ToggleLockedDynamics(Dynamic[] dyns)
 	{
 		NewAction("Toggle lock dynamics");
