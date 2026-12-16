@@ -61,7 +61,7 @@ public partial class RotateGizmo : Node, IGizmo
 
 	private void CreateSurfTool()
 	{
-		for (int i = 0; i < 3; i++)
+		for (int i = 0; i < 4; i++)
 		{
 			Color axisColor = Gizmos.AxisColors[i];
 			Color axisHoverColor = Color.FromHsv(axisColor.H, 0.25f, 1f);
