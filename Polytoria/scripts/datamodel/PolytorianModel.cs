@@ -641,6 +641,12 @@ public sealed partial class PolytorianModel : CharacterModel
 	{
 		if (_lastPhysicalBoneSim == null) return;
 
+		if (VelocityPhysicalBone != null)
+		{
+			_oldPhyParent?.Position = RagdollPosition;
+			_oldPhyParent?.Velocity = RagdollVelocity;
+		}
+
 		_lastPhysicalBoneSim.PhysicalBonesStopSimulation();
 		_lastPhysicalBoneSim.Active = false;
 		_lastPhysicalBoneSim.QueueFree();
