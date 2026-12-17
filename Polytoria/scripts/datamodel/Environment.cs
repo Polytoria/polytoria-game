@@ -708,6 +708,9 @@ public sealed partial class Environment : Instance
 		[ScriptProperty] public float Distance { get; set; }
 		[ScriptProperty] public Physical? Hit { get; set; }
 
+		[ScriptProperty, Attributes.Obsolete("Use Hit or Hit.PhysicalRoot instead")]
+		public Physical? Instance => Hit?.PhysicalRoot;
+
 		public override readonly int GetHashCode()
 		{
 			return HashCode.Combine(Origin, Direction, Position, Normal);
