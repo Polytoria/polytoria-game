@@ -335,50 +335,8 @@ public sealed partial class CreatorHistory : Instance
 		{
 			instances[index].ParentOverride = parents[index];
 		}
-		CreatorSelections selections = Root.CreatorContext.Selections;
-		bool undoAble = true;
 
-		Timer purgeTimer = new() { OneShot = true };
-		GDNode.AddChild(purgeTimer, @internal: Node.InternalMode.Back);
-		purgeTimer.Timeout += () =>
-		{
-			undoAble = false;
-			foreach (Instance instance in instances)
-			{
-				instance.Delete();
-			}
-			purgeTimer.QueueFree();
-		};
-
-		NewAction(title);
-
-		AddDoCallback(new((_) =>
-		{
-			if (!undoAble) return;
-			purgeTimer.Stop();
-			for (int index = 0; index < instances.Length; index++)
-			{
-				instances[index].ParentOverride = parents[index];
-				instances[index].Name = instances[index].Name.TrimSuffix("_DELETED");
-				selections.Select(instances[index]);
-			}
-		}));
-
-		AddUndoCallback(new((_) =>
-		{
-			if (!undoAble) return;
-			purgeTimer.Start(DeleteTimeoutSec);
-			selections.DeselectAll();
-
-			foreach (Instance instance in instances)
-			{
-				instance.ParentOverride = instance.Root.TemporaryContainer;
-				instance.Name += "_DELETED";
-				selections.Deselect(instance);
-			}
-		}));
-
-		CommitAction();
+		PushCommand(new CreateInstancesCommand(Root.CreatorContext.Selections, instances, parents, title));
 	}
 
 	public void RenameInstance(Instance instance, string newName)
