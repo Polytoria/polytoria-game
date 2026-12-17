@@ -323,64 +323,8 @@ public sealed partial class CreatorHistory : Instance
 		Root.CreatorContext.Gizmos.ResumeDrag();
 	}
 
-	public void DeleteInstances(Instance[] instances)
-	{
-		CreatorSelections selections = Root.CreatorContext.Selections;
-		List<DeleteData> deletes = [];
-		bool undoAble = true;
-
-		foreach (Instance instance in instances)
-		{
-			deletes.Add(new()
-			{
-				OriginName = instance.Name,
-				Object = instance,
-				Parent = instance.Parent!,
-				Index = instance.Index
-			});
-		}
-
-		Timer purgeTimer = new() { OneShot = true };
-		GDNode.AddChild(purgeTimer, @internal: Node.InternalMode.Back);
-		purgeTimer.Timeout += () =>
-		{
-			undoAble = false;
-			foreach (DeleteData d in deletes)
-			{
-				d.Object.Delete();
-			}
-			purgeTimer.QueueFree();
-		};
-
-		NewAction("Delete instances");
-		AddDoCallback(new((_) =>
-		{
-			if (!undoAble) return;
-			purgeTimer.Start(DeleteTimeoutSec);
-			foreach (DeleteData d in deletes)
-			{
-				d.Object.ParentOverride = d.Object.Root.TemporaryContainer;
-				d.Object.Name = d.OriginName + "_DELETED";
-				selections.Deselect(d.Object);
-			}
-		}));
-
-		AddUndoCallback(new((_) =>
-		{
-			if (!undoAble) return;
-			purgeTimer.Stop();
-			selections.DeselectAll();
-			foreach (DeleteData d in deletes.OrderBy(entry => entry.Index))
-			{
-				d.Object.ParentOverride = d.Parent;
-				d.Object.Name = d.OriginName;
-				d.Parent.MoveChild(d.Object, d.Index);
-				selections.Select(d.Object);
-			}
-		}));
-
-		CommitAction();
-	}
+	public void DeleteInstances(Instance[] instances) =>
+		PushCommand(new DeleteInstancesCommand(Root.CreatorContext.Selections, instances));
 
 	public void CreateInstances(Instance[] instances, Instance parent) =>
 		CreateInstances(instances, Array.ConvertAll(instances, _ => parent));
@@ -454,14 +398,6 @@ public sealed partial class CreatorHistory : Instance
 		}));
 
 		CommitAction();
-	}
-
-	private struct DeleteData
-	{
-		public string OriginName;
-		public Instance Object;
-		public Instance Parent;
-		public int Index;
 	}
 
 	public enum GroupAsEnum
