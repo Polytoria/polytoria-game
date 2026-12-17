@@ -19,70 +19,110 @@ namespace Polytoria.Datamodel.Creator;
 public sealed partial class CreatorHistory : Instance
 {
 	private const float DeleteTimeoutSec = 60;
-	private HistoryAction? _currentAction = null;
+	private const int MaxCommands = 200;
+	private readonly IHistoryCommand?[] _commands = new IHistoryCommand?[MaxCommands];
+	private CallbackCommand? _currentAction;
+	private int _oldest;
+	private int _count;
+	private int _cursor;
 	private bool _isReplaying;
-	private readonly Stack<HistoryAction> _undoStack = new();
-	private readonly Stack<HistoryAction> _redoStack = new();
 
 	public void Undo()
 	{
-		if (_undoStack.Count == 0)
-		{
-			return;
-		}
+		if (_cursor == 0) return;
 
-		HistoryAction action = _undoStack.Pop();
-		_isReplaying = true;
-
-		for (int index = action.UndoCallbacks.Count - 1; index >= 0; index--)
-		{
-			try
-			{
-				action.UndoCallbacks[index]?.Invoke();
-			}
-			catch (Exception ex)
-			{
-				PT.PrintErr(ex);
-			}
-		}
-
-		_isReplaying = false;
-		_redoStack.Push(action);
-		CreatorService.Interface.StatusBar?.SetStatus("Undo " + action.Title);
+		IHistoryCommand command = _commands[SlotOf(_cursor - 1)]!;
+		_cursor--;
+		Replay(command, apply: false);
+		CreatorService.Interface.StatusBar?.SetStatus("Undo " + command.Title);
 	}
 
 	public void Redo()
 	{
-		if (_redoStack.Count == 0)
+		if (_cursor == _count) return;
+
+		IHistoryCommand command = _commands[SlotOf(_cursor)]!;
+		_cursor++;
+		Replay(command, apply: true);
+		CreatorService.Interface.StatusBar?.SetStatus("Redo " + command.Title);
+	}
+
+	public override void PreDelete()
+	{
+		while (_count > 0)
 		{
-			return;
+			_count--;
+			DisposeAt(SlotOf(_count));
+		}
+		_cursor = 0;
+		base.PreDelete();
+	}
+
+	private int SlotOf(int offset) => (_oldest + offset) % MaxCommands;
+
+	private void PushCommand(IHistoryCommand command)
+	{
+		if (_isReplaying) return;
+
+		// Anything past the cursor is redo history
+		while (_count > _cursor)
+		{
+			_count--;
+			DisposeAt(SlotOf(_count));
 		}
 
-		HistoryAction action = _redoStack.Pop();
+		if (_count == MaxCommands)
+		{
+			DisposeAt(_oldest);
+			_oldest = (_oldest + 1) % MaxCommands;
+			_count--;
+			_cursor--;
+		}
+
+		_commands[SlotOf(_count)] = command;
+		_count++;
+		_cursor++;
+		Replay(command, apply: true);
+	}
+
+	private void Replay(IHistoryCommand command, bool apply)
+	{
 		_isReplaying = true;
-
-		foreach (PTCallback callback in action.DoCallbacks)
+		try
 		{
-			try
-			{
-				callback?.Invoke();
-			}
-			catch (Exception ex)
-			{
-				PT.PrintErr(ex);
-			}
+			if (apply) command.Apply();
+			else command.Revert();
 		}
+		catch (Exception ex)
+		{
+			PT.PrintErr(ex);
+		}
+		finally
+		{
+			_isReplaying = false;
+		}
+	}
 
-		_isReplaying = false;
-		_undoStack.Push(action);
-		CreatorService.Interface.StatusBar?.SetStatus("Redo " + action.Title);
+	private void DisposeAt(int slot)
+	{
+		IHistoryCommand? command = _commands[slot];
+		_commands[slot] = null;
+
+		try
+		{
+			command?.Dispose();
+		}
+		catch (Exception ex)
+		{
+			PT.PrintErr(ex);
+		}
 	}
 
 	[ScriptMethod]
 	public void NewAction(string title)
 	{
 		if (_isReplaying) return;
-		_currentAction = new HistoryAction { Title = title };
+		_currentAction = new CallbackCommand(title);
 	}
 
 	[ScriptMethod]
@@ -137,26 +177,9 @@ public sealed partial class CreatorHistory : Instance
 				"Action must have at least one 'undo' callback.");
 		}
 
-		HistoryAction action = _currentAction;
+		CallbackCommand action = _currentAction;
 		_currentAction = null;
-
-		// invalidates redo history
-		_redoStack.Clear();
-		_undoStack.Push(action);
-
-		_isReplaying = true;
-		foreach (PTCallback callback in action.DoCallbacks)
-		{
-			try
-			{
-				callback?.Invoke();
-			}
-			catch (Exception ex)
-			{
-				PT.PrintErr(ex);
-			}
-		}
-		_isReplaying = false;
+		PushCommand(action);
 	}
 
 	public void CancelAction()
@@ -439,13 +462,6 @@ public sealed partial class CreatorHistory : Instance
 		public Instance Object;
 		public Instance Parent;
 		public int Index;
-	}
-
-	private class HistoryAction
-	{
-		public string Title { get; set; } = "";
-		public List<PTCallback> DoCallbacks { get; set; } = [];
-		public List<PTCallback> UndoCallbacks { get; set; } = [];
 	}
 
 	public enum GroupAsEnum
