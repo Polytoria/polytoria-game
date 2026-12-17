@@ -2,14 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-using Godot;
 using Polytoria.Attributes;
 using Polytoria.Scripting;
 using Polytoria.Shared;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using Polytoria.Datamodel.Interfaces;
 
 namespace Polytoria.Datamodel.Creator;
 
@@ -18,7 +14,6 @@ namespace Polytoria.Datamodel.Creator;
 [SaveIgnore]
 public sealed partial class CreatorHistory : Instance
 {
-	private const float DeleteTimeoutSec = 60;
 	private const int MaxCommands = 200;
 	private readonly IHistoryCommand?[] _commands = new IHistoryCommand?[MaxCommands];
 	private CallbackCommand? _currentAction;
@@ -191,57 +186,8 @@ public sealed partial class CreatorHistory : Instance
 	/// Group the instances and add to history
 	/// </summary>
 	/// <param name="instances"></param>
-	public void GroupInstances(Instance[] instances, GroupAsEnum asWhat = GroupAsEnum.Model)
-	{
-		CreatorSelections selections = Root.CreatorContext.Selections;
-		List<(Instance Item, Instance Parent, int Index)> origins = [];
-		Instance? groupedModel = null;
-		Instance? groupParent = null;
-
-		NewAction("Group instances");
-
-		AddDoCallback(new((_) =>
-		{
-			if (groupedModel != null)
-			{
-				groupedModel.ParentOverride = groupParent;
-				foreach (var (item, _, _) in origins)
-				{
-					item.ParentOverride = groupedModel;
-				}
-				selections.SelectOnly(groupedModel);
-				return;
-			}
-
-			foreach (Instance instance in instances)
-			{
-				if (instance.Parent != null)
-				{
-					origins.Add((instance, instance.Parent, instance.Index));
-				}
-			}
-
-			groupedModel = selections.GroupInstances(instances, asWhat);
-			groupParent = groupedModel.Parent;
-			origins.RemoveAll(origin => origin.Item.Parent != groupedModel);
-		}));
-
-		AddUndoCallback(new((_) =>
-		{
-			if (groupedModel == null) return;
-
-			selections.DeselectAll();
-			foreach ((Instance item, Instance parent, int index) in origins.OrderBy(origin => origin.Index))
-			{
-				item.ParentOverride = parent;
-				parent.MoveChild(item, index);
-				selections.Select(item);
-			}
-			groupedModel.ParentOverride = groupedModel.Root.TemporaryContainer;
-		}));
-
-		CommitAction();
-	}
+	public void GroupInstances(Instance[] instances, GroupAsEnum asWhat = GroupAsEnum.Model) =>
+		PushCommand(new GroupInstancesCommand(Root.CreatorContext.Selections, instances, asWhat));
 
 	/// <summary>
 	/// Ungroup the instances and add to history
@@ -249,51 +195,8 @@ public sealed partial class CreatorHistory : Instance
 	/// <param name="instances"></param>
 	public void UngroupInstances(Instance[] instances)
 	{
-		CreatorSelections selections = Root.CreatorContext.Selections;
-		List<(Instance Model, Instance Parent, int Index, Instance[] Children)> groups = [];
-
-		foreach (Instance instance in instances)
-		{
-			if (instance is (IGroup or RigidBody) && instance.Parent != null)
-			{
-				groups.Add((instance, instance.Parent, instance.Index, instance.GetChildren()));
-			}
-		}
-
-		if (groups.Count == 0) return;
-
-		NewAction("Ungroup instances");
-
-		AddDoCallback(new((_) =>
-		{
-			selections.DeselectAll();
-			foreach (var (model, parent, _, children) in groups)
-			{
-				foreach (Instance child in children)
-				{
-					child.ParentOverride = parent;
-					selections.Select(child);
-				}
-				model.ParentOverride = model.Root.TemporaryContainer;
-			}
-		}));
-
-		AddUndoCallback(new((_) =>
-		{
-			selections.DeselectAll();
-			foreach ((Instance model, Instance parent, int index, Instance[] children) in groups.OrderBy(group => group.Index))
-			{
-				model.ParentOverride = parent;
-				parent.MoveChild(model, index);
-				foreach (Instance child in children)
-				{
-					child.ParentOverride = model;
-				}
-				selections.Select(model);
-			}
-		}));
-
-		CommitAction();
+		UngroupInstancesCommand command = new(Root.CreatorContext.Selections, instances);
+		if (!command.IsEmpty) PushCommand(command);
 	}
 
 	public void ToggleLockedDynamics(Dynamic[] dyns)
@@ -329,15 +232,8 @@ public sealed partial class CreatorHistory : Instance
 	public void CreateInstances(Instance[] instances, Instance parent) =>
 		CreateInstances(instances, Array.ConvertAll(instances, _ => parent));
 
-	public void CreateInstances(Instance[] instances, Instance[] parents, string title = "Create instances")
-	{
-		for (int index = 0; index < instances.Length; index++)
-		{
-			instances[index].ParentOverride = parents[index];
-		}
-
+	public void CreateInstances(Instance[] instances, Instance[] parents, string title = "Create instances") =>
 		PushCommand(new CreateInstancesCommand(Root.CreatorContext.Selections, instances, parents, title));
-	}
 
 	public void RenameInstance(Instance instance, string newName)
 	{

@@ -5,8 +5,6 @@
 using Godot;
 using Polytoria.Datamodel;
 using Polytoria.Datamodel.Creator;
-using Polytoria.Shared;
-using System;
 using System.Collections.Generic;
 using UIState = (Godot.Vector2 PositionOffset, Godot.Vector2 PositionRelative, Godot.Vector2 SizeOffset, Godot.Vector2 SizeRelative);
 
