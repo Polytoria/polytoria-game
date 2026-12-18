@@ -682,8 +682,9 @@ public sealed partial class Player : NPC
 		}
 
 		Environment.RayResult? ray = Root.Environment.CurrentCamera?.ScreenPointToRay(Root.Input.MousePosition, passthroughMask: 1 << 0);
-		if (ray.HasValue && ray.Value.Instance is Physical p)
+		if (ray.HasValue)
 		{
+			Physical p = ray.Value.Hit;
 			if (_mouseHoveringOn != p)
 			{
 				if (_mouseHoveringOn != null)
@@ -703,7 +704,7 @@ public sealed partial class Player : NPC
 		if (FootFwdRaycast.IsColliding())
 		{
 			Node collider = (Node)FootFwdRaycast.GetCollider();
-			if (collider != null && GetNetObjFromProxy(collider) is Truss truss)
+			if (collider != null && Environment.ColliderToInstance(collider, FootFwdRaycast.GetColliderShape()) is Truss truss)
 			{
 				if (!IsClimbing && !ClimbDebounce && truss.Climbable)
 				{
@@ -789,9 +790,9 @@ public sealed partial class Player : NPC
 		if (@event.IsActionPressed("activate"))
 		{
 			Environment.RayResult? ray = Root.Environment.CurrentCamera?.ScreenPointToRay(Root.Input.MousePosition, passthroughMask: 1 << 1);
-			if (ray.HasValue && ray.Value.Instance is Physical p)
+			if (ray.HasValue)
 			{
-				p.InvokeClicked(this);
+				ray.Value.Hit.InvokeClicked(this);
 			}
 		}
 
