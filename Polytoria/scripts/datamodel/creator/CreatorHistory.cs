@@ -25,8 +25,14 @@ public sealed partial class CreatorHistory : Instance
 		CommandBase? command = _commands.StepBack();
 		if (command == null) return;
 
-		Replay(command, apply: false);
-		CreatorService.Interface.StatusBar?.SetStatus("Undo " + command.Title);
+		if (Replay(command, apply: false))
+		{
+			CreatorService.Interface.StatusBar?.SetStatus("Undo " + command.Title);
+			return;
+		}
+
+		_commands.Discard(command);
+		CreatorService.Interface.StatusBar?.SetStatus("Couldn't undo " + command.Title);
 	}
 
 	public void Redo()
@@ -34,8 +40,15 @@ public sealed partial class CreatorHistory : Instance
 		CommandBase? command = _commands.StepForward();
 		if (command == null) return;
 
-		Replay(command, apply: true);
-		CreatorService.Interface.StatusBar?.SetStatus("Redo " + command.Title);
+		if (Replay(command, apply: true))
+		{
+			CreatorService.Interface.StatusBar?.SetStatus("Redo " + command.Title);
+			return;
+		}
+
+		_commands.Discard(command);
+		_commands.DropRedo();
+		CreatorService.Interface.StatusBar?.SetStatus("Couldn't redo " + command.Title);
 	}
 
 	public override void PreDelete()
@@ -49,20 +62,22 @@ public sealed partial class CreatorHistory : Instance
 		if (_isReplaying) return;
 
 		_commands.Push(command);
-		Replay(command, apply: true);
+		if (!Replay(command, apply: true)) _commands.Discard(command);
 	}
 
-	private void Replay(CommandBase command, bool apply)
+	private bool Replay(CommandBase command, bool apply)
 	{
 		_isReplaying = true;
 		try
 		{
 			if (apply) command.Apply();
 			else command.Revert();
+			return true;
 		}
 		catch (Exception ex)
 		{
 			PT.PrintErr(ex);
+			return false;
 		}
 		finally
 		{

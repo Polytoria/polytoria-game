@@ -76,4 +76,23 @@ internal sealed class CommandBuffer(int capacity, Action<Exception>? onDisposeEr
 			onDisposeError?.Invoke(ex);
 		}
 	}
+
+	public void Discard(CommandBase command)
+	{
+		for (int index = 0; index < _count; index++)
+		{
+			if (!ReferenceEquals(_slots[SlotOf(index)], command)) continue;
+
+			DisposeSlot(SlotOf(index));
+			for (int next = index; next < _count - 1; next++)
+			{
+				_slots[SlotOf(next)] = _slots[SlotOf(next + 1)];
+			}
+			_slots[SlotOf(_count - 1)] = null;
+
+			_count--;
+			if (index < _cursor) _cursor--;
+			return;
+		}
+	}
 }

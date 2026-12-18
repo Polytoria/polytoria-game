@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using System;
+using Polytoria.Shared;
 
 namespace Polytoria.Datamodel.Creator;
 
@@ -17,13 +18,29 @@ internal abstract class CommandBase : IDisposable
 
 	public void Apply()
 	{
-		OnApply();
+		try
+		{
+			OnApply();
+		}
+		catch
+		{
+			WalkBack(OnRevert);
+			throw;
+		}
 		Applied = true;
 	}
 
 	public void Revert()
 	{
-		OnRevert();
+		try
+		{
+			OnRevert();
+		}
+		catch
+		{
+			WalkBack(OnApply);
+			throw;
+		}
 		Applied = false;
 	}
 
@@ -31,4 +48,16 @@ internal abstract class CommandBase : IDisposable
 	protected abstract void OnRevert();
 
 	public virtual void Dispose() { }
+
+	private static void WalkBack(Action inverse)
+	{
+		try
+		{
+			inverse();
+		}
+		catch (Exception ex)
+		{
+			PT.PrintErr("Couldn't fully walk back a failed history command: ", ex);
+		}
+	}
 }
