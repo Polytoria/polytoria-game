@@ -303,7 +303,7 @@ public sealed partial class Environment : Instance
 			Node collider = (Node)(GodotObject)result["collider"];
 			int shape = (int)result["shape"];
 			Physical? hit = ColliderToInstance(collider, shape);
-			if (hit	 is not null)
+			if (hit is not null)
 			{
 				if ((hit.RayPassthrough & passthroughMask) != 0) continue;
 			}
