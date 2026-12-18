@@ -245,6 +245,11 @@ public sealed partial class CreatorHistory : Instance
 	public void RenameInstance(Instance instance, string newName) =>
 		ChangeValue("Rename instance", new[] { instance }, new[] { instance.Name }, newName, (target, name) => target.Name = name);
 
+	internal void ChangeUIField(string title, UIField target, UIFieldState before, UIFieldState after)
+	{
+		if (before != after) PushCommand(new UIFieldStateCommand(title, target, before, after));
+	}
+
 	public enum GroupAsEnum
 	{
 		Model,
