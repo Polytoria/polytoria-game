@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-using Godot;
-
 namespace Polytoria.Datamodel.Creator;
 
 internal sealed class CreateInstancesCommand(CreatorSelections selections, Instance[] instances, Instance[] parents, string title) : CommandBase
@@ -15,7 +13,6 @@ internal sealed class CreateInstancesCommand(CreatorSelections selections, Insta
 		for (int index = 0; index < instances.Length; index++)
 		{
 			instances[index].ParentOverride = parents[index];
-			instances[index].Name = instances[index].Name.TrimSuffix("_DELETED");
 			selections.Select(instances[index]);
 		}
 	}
@@ -26,7 +23,6 @@ internal sealed class CreateInstancesCommand(CreatorSelections selections, Insta
 		foreach (Instance instance in instances)
 		{
 			instance.ParentOverride = instance.Root.TemporaryContainer;
-			instance.Name += "_DELETED";
 			selections.Deselect(instance);
 		}
 	}
