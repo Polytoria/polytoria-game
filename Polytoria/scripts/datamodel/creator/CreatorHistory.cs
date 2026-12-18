@@ -16,68 +16,39 @@ namespace Polytoria.Datamodel.Creator;
 public sealed partial class CreatorHistory : Instance
 {
 	private const int MaxCommands = 200;
-	private readonly CommandBase?[] _commands = new CommandBase?[MaxCommands];
+	private readonly CommandBuffer _commands = new(MaxCommands, ex => PT.PrintErr(ex));
 	private CallbackCommand? _currentAction;
-	private int _oldest;
-	private int _count;
-	private int _cursor;
 	private bool _isReplaying;
 
 	public void Undo()
 	{
-		if (_cursor == 0) return;
+		CommandBase? command = _commands.StepBack();
+		if (command == null) return;
 
-		CommandBase command = _commands[SlotOf(_cursor - 1)]!;
-		_cursor--;
 		Replay(command, apply: false);
 		CreatorService.Interface.StatusBar?.SetStatus("Undo " + command.Title);
 	}
 
 	public void Redo()
 	{
-		if (_cursor == _count) return;
+		CommandBase? command = _commands.StepForward();
+		if (command == null) return;
 
-		CommandBase command = _commands[SlotOf(_cursor)]!;
-		_cursor++;
 		Replay(command, apply: true);
 		CreatorService.Interface.StatusBar?.SetStatus("Redo " + command.Title);
 	}
 
 	public override void PreDelete()
 	{
-		while (_count > 0)
-		{
-			_count--;
-			DisposeAt(SlotOf(_count));
-		}
-		_cursor = 0;
+		_commands.Clear();
 		base.PreDelete();
 	}
-
-	private int SlotOf(int offset) => (_oldest + offset) % MaxCommands;
 
 	private void PushCommand(CommandBase command)
 	{
 		if (_isReplaying) return;
 
-		// Anything past the cursor is redo history
-		while (_count > _cursor)
-		{
-			_count--;
-			DisposeAt(SlotOf(_count));
-		}
-
-		if (_count == MaxCommands)
-		{
-			DisposeAt(_oldest);
-			_oldest = (_oldest + 1) % MaxCommands;
-			_count--;
-			_cursor--;
-		}
-
-		_commands[SlotOf(_count)] = command;
-		_count++;
-		_cursor++;
+		_commands.Push(command);
 		Replay(command, apply: true);
 	}
 
@@ -96,21 +67,6 @@ public sealed partial class CreatorHistory : Instance
 		finally
 		{
 			_isReplaying = false;
-		}
-	}
-
-	private void DisposeAt(int slot)
-	{
-		CommandBase? command = _commands[slot];
-		_commands[slot] = null;
-
-		try
-		{
-			command?.Dispose();
-		}
-		catch (Exception ex)
-		{
-			PT.PrintErr(ex);
 		}
 	}
 
