@@ -6,21 +6,19 @@ using Godot;
 
 namespace Polytoria.Datamodel.Creator;
 
-internal sealed class TransformCommand(string title, (Dynamic Item, Transform3D Before, Transform3D After)[] changes) : IHistoryCommand
+internal sealed class TransformCommand(string title, (Dynamic Item, Transform3D Before, Transform3D After)[] changes) : CommandBase
 {
-	public string Title => title;
+	public override string Title => title;
 
-	public void Apply()
+	protected override void OnApply()
 	{
 		foreach (var (item, _, after) in changes) Move(item, after);
 	}
 
-	public void Revert()
+	protected override void OnRevert()
 	{
 		foreach (var (item, before, _) in changes) Move(item, before);
 	}
-
-	public void Dispose() { }
 
 	private static void Move(Dynamic item, Transform3D to)
 	{

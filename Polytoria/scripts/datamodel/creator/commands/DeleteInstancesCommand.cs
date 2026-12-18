@@ -6,15 +6,14 @@ using System.Linq;
 
 namespace Polytoria.Datamodel.Creator;
 
-internal sealed class DeleteInstancesCommand : IHistoryCommand
+internal sealed class DeleteInstancesCommand : CommandBase
 {
 	private readonly record struct Entry(Instance Instance, string OriginalName, Instance Parent, int Index);
 
 	private readonly CreatorSelections _selections;
 	private readonly Entry[] _entries;
-	private bool _applied;
 
-	public string Title => "Delete instances";
+	public override string Title => "Delete instances";
 
 	public DeleteInstancesCommand(CreatorSelections selections, Instance[] instances)
 	{
@@ -24,7 +23,7 @@ internal sealed class DeleteInstancesCommand : IHistoryCommand
 			.Select(instance => new Entry(instance, instance.Name, instance.Parent!, instance.Index))];
 	}
 
-	public void Apply()
+	protected override void OnApply()
 	{
 		foreach (Entry entry in _entries)
 		{
@@ -32,10 +31,9 @@ internal sealed class DeleteInstancesCommand : IHistoryCommand
 			entry.Instance.Name = entry.OriginalName + "_DELETED";
 			_selections.Deselect(entry.Instance);
 		}
-		_applied = true;
 	}
 
-	public void Revert()
+	protected override void OnRevert()
 	{
 		_selections.DeselectAll();
 		foreach (Entry entry in _entries.OrderBy(entry => entry.Index))
@@ -45,12 +43,11 @@ internal sealed class DeleteInstancesCommand : IHistoryCommand
 			entry.Parent.MoveChild(entry.Instance, entry.Index);
 			_selections.Select(entry.Instance);
 		}
-		_applied = false;
 	}
 
-	public void Dispose()
+	public override void Dispose()
 	{
-		if (!_applied) return;
+		if (!Applied) return;
 
 		foreach (Entry entry in _entries)
 		{

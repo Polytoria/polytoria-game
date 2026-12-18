@@ -16,7 +16,7 @@ namespace Polytoria.Datamodel.Creator;
 public sealed partial class CreatorHistory : Instance
 {
 	private const int MaxCommands = 200;
-	private readonly IHistoryCommand?[] _commands = new IHistoryCommand?[MaxCommands];
+	private readonly CommandBase?[] _commands = new CommandBase?[MaxCommands];
 	private CallbackCommand? _currentAction;
 	private int _oldest;
 	private int _count;
@@ -27,7 +27,7 @@ public sealed partial class CreatorHistory : Instance
 	{
 		if (_cursor == 0) return;
 
-		IHistoryCommand command = _commands[SlotOf(_cursor - 1)]!;
+		CommandBase command = _commands[SlotOf(_cursor - 1)]!;
 		_cursor--;
 		Replay(command, apply: false);
 		CreatorService.Interface.StatusBar?.SetStatus("Undo " + command.Title);
@@ -37,7 +37,7 @@ public sealed partial class CreatorHistory : Instance
 	{
 		if (_cursor == _count) return;
 
-		IHistoryCommand command = _commands[SlotOf(_cursor)]!;
+		CommandBase command = _commands[SlotOf(_cursor)]!;
 		_cursor++;
 		Replay(command, apply: true);
 		CreatorService.Interface.StatusBar?.SetStatus("Redo " + command.Title);
@@ -56,7 +56,7 @@ public sealed partial class CreatorHistory : Instance
 
 	private int SlotOf(int offset) => (_oldest + offset) % MaxCommands;
 
-	private void PushCommand(IHistoryCommand command)
+	private void PushCommand(CommandBase command)
 	{
 		if (_isReplaying) return;
 
@@ -81,7 +81,7 @@ public sealed partial class CreatorHistory : Instance
 		Replay(command, apply: true);
 	}
 
-	private void Replay(IHistoryCommand command, bool apply)
+	private void Replay(CommandBase command, bool apply)
 	{
 		_isReplaying = true;
 		try
@@ -101,7 +101,7 @@ public sealed partial class CreatorHistory : Instance
 
 	private void DisposeAt(int slot)
 	{
-		IHistoryCommand? command = _commands[slot];
+		CommandBase? command = _commands[slot];
 		_commands[slot] = null;
 
 		try

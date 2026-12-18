@@ -6,13 +6,11 @@ using Godot;
 
 namespace Polytoria.Datamodel.Creator;
 
-internal sealed class CreateInstancesCommand(CreatorSelections selections, Instance[] instances, Instance[] parents, string title) : IHistoryCommand
+internal sealed class CreateInstancesCommand(CreatorSelections selections, Instance[] instances, Instance[] parents, string title) : CommandBase
 {
-	private bool _applied;
+	public override string Title => title;
 
-	public string Title => title;
-
-	public void Apply()
+	protected override void OnApply()
 	{
 		for (int index = 0; index < instances.Length; index++)
 		{
@@ -20,10 +18,9 @@ internal sealed class CreateInstancesCommand(CreatorSelections selections, Insta
 			instances[index].Name = instances[index].Name.TrimSuffix("_DELETED");
 			selections.Select(instances[index]);
 		}
-		_applied = true;
 	}
 
-	public void Revert()
+	protected override void OnRevert()
 	{
 		selections.DeselectAll();
 		foreach (Instance instance in instances)
@@ -32,12 +29,11 @@ internal sealed class CreateInstancesCommand(CreatorSelections selections, Insta
 			instance.Name += "_DELETED";
 			selections.Deselect(instance);
 		}
-		_applied = false;
 	}
 
-	public void Dispose()
+	public override void Dispose()
 	{
-		if (_applied) return;
+		if (Applied) return;
 
 		foreach (Instance instance in instances)
 		{

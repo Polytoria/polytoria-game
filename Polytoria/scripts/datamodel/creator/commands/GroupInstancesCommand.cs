@@ -8,16 +8,15 @@ using static Polytoria.Datamodel.Creator.CreatorHistory;
 
 namespace Polytoria.Datamodel.Creator;
 
-internal sealed class GroupInstancesCommand(CreatorSelections selections, Instance[] instances, GroupAsEnum groupType) : IHistoryCommand
+internal sealed class GroupInstancesCommand(CreatorSelections selections, Instance[] instances, GroupAsEnum groupType) : CommandBase
 {
 	private readonly List<(Instance Item, Instance Parent, int Index)> _origins = [];
 	private Instance? _group;
 	private Instance? _groupParent;
-	private bool _applied;
 
-	public string Title => "Group instances";
+	public override string Title => "Group instances";
 
-	public void Apply()
+	protected override void OnApply()
 	{
 		if (_group == null)
 		{
@@ -39,10 +38,9 @@ internal sealed class GroupInstancesCommand(CreatorSelections selections, Instan
 			}
 			selections.SelectOnly(_group);
 		}
-		_applied = true;
 	}
 
-	public void Revert()
+	protected override void OnRevert()
 	{
 		if (_group == null) return;
 
@@ -54,11 +52,10 @@ internal sealed class GroupInstancesCommand(CreatorSelections selections, Instan
 			selections.Select(item);
 		}
 		_group.ParentOverride = _group.Root.TemporaryContainer;
-		_applied = false;
 	}
 
-	public void Dispose()
+	public override void Dispose()
 	{
-		if (!_applied) _group?.Delete();
+		if (!Applied) _group?.Delete();
 	}
 }

@@ -7,15 +7,14 @@ using System.Linq;
 
 namespace Polytoria.Datamodel.Creator;
 
-internal sealed class UngroupInstancesCommand : IHistoryCommand
+internal sealed class UngroupInstancesCommand : CommandBase
 {
 	private readonly record struct Entry(Instance Model, Instance Parent, int Index, Instance[] Children);
 
 	private readonly CreatorSelections _selections;
 	private readonly Entry[] _groups;
-	private bool _applied;
 
-	public string Title => "Ungroup instances";
+	public override string Title => "Ungroup instances";
 	public bool IsEmpty => _groups.Length == 0;
 
 	public UngroupInstancesCommand(CreatorSelections selections, Instance[] instances)
@@ -26,7 +25,7 @@ internal sealed class UngroupInstancesCommand : IHistoryCommand
 			.Select(instance => new Entry(instance, instance.Parent!, instance.Index, instance.GetChildren()))];
 	}
 
-	public void Apply()
+	protected override void OnApply()
 	{
 		_selections.DeselectAll();
 		foreach (var (model, parent, _, children) in _groups)
@@ -38,10 +37,9 @@ internal sealed class UngroupInstancesCommand : IHistoryCommand
 			}
 			model.ParentOverride = model.Root.TemporaryContainer;
 		}
-		_applied = true;
 	}
 
-	public void Revert()
+	protected override void OnRevert()
 	{
 		_selections.DeselectAll();
 		foreach (var (model, parent, index, children) in _groups.OrderBy(group => group.Index))
@@ -54,12 +52,11 @@ internal sealed class UngroupInstancesCommand : IHistoryCommand
 			}
 			_selections.Select(model);
 		}
-		_applied = false;
 	}
 
-	public void Dispose()
+	public override void Dispose()
 	{
-		if (!_applied) return;
+		if (!Applied) return;
 
 		foreach (Entry group in _groups)
 		{

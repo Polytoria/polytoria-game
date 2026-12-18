@@ -9,13 +9,13 @@ using System.Collections.Generic;
 
 namespace Polytoria.Datamodel.Creator;
 
-internal sealed class CallbackCommand(string title) : IHistoryCommand
+internal sealed class CallbackCommand(string title) : CommandBase
 {
-	public string Title { get; } = title;
+	public override string Title { get; } = title;
 	public List<PTCallback> DoCallbacks { get; } = [];
 	public List<PTCallback> UndoCallbacks { get; } = [];
 
-	public void Apply()
+	protected override void OnApply()
 	{
 		foreach (PTCallback callback in DoCallbacks)
 		{
@@ -23,15 +23,13 @@ internal sealed class CallbackCommand(string title) : IHistoryCommand
 		}
 	}
 
-	public void Revert()
+	protected override void OnRevert()
 	{
 		for (int index = UndoCallbacks.Count - 1; index >= 0; index--)
 		{
 			Invoke(UndoCallbacks[index]);
 		}
 	}
-
-	public void Dispose() { }
 
 	private static void Invoke(PTCallback callback)
 	{

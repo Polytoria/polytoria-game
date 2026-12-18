@@ -4,11 +4,11 @@
 
 namespace Polytoria.Datamodel.Creator;
 
-internal sealed class ReparentInstancesCommand(CreatorSelections selections, (Instance Item, Instance? OldParent, int OldIndex, Instance NewParent, int NewIndex)[] moves) : IHistoryCommand
+internal sealed class ReparentInstancesCommand(CreatorSelections selections, (Instance Item, Instance? OldParent, int OldIndex, Instance NewParent, int NewIndex)[] moves) : CommandBase
 {
-	public string Title => $"Move {moves.Length} instance(s)";
+	public override string Title => $"Move {moves.Length} instance(s)";
 
-	public void Apply()
+	protected override void OnApply()
 	{
 		selections.DeselectAll();
 		foreach (var (item, _, _, newParent, newIndex) in moves)
@@ -19,7 +19,7 @@ internal sealed class ReparentInstancesCommand(CreatorSelections selections, (In
 		}
 	}
 
-	public void Revert()
+	protected override void OnRevert()
 	{
 		selections.DeselectAll();
 		for (int index = moves.Length - 1; index >= 0; index--)
@@ -32,6 +32,4 @@ internal sealed class ReparentInstancesCommand(CreatorSelections selections, (In
 			selections.Select(item);
 		}
 	}
-
-	public void Dispose() { }
 }

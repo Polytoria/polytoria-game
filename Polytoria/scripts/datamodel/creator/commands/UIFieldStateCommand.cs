@@ -20,20 +20,17 @@ internal readonly record struct UIFieldState(Vector2 PositionOffset, Vector2 Pos
 	}
 }
 
-internal sealed class UIFieldStateCommand(
-	string title, UIField target, UIFieldState before, UIFieldState after) : IHistoryCommand
+internal sealed class UIFieldStateCommand(string title, UIField target, UIFieldState before, UIFieldState after) : CommandBase
 {
-	public string Title => title;
+	public override string Title => title;
 
-	public void Apply()
+	protected override void OnApply()
 	{
 		if (!target.IsDeleted) after.ApplyTo(target);
 	}
 
-	public void Revert()
+	protected override void OnRevert()
 	{
 		if (!target.IsDeleted) before.ApplyTo(target);
 	}
-
-	public void Dispose() { }
 }

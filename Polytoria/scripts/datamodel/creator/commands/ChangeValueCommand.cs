@@ -6,26 +6,21 @@ using System;
 
 namespace Polytoria.Datamodel.Creator;
 
-internal sealed class ChangeValueCommand<TTarget, TValue>(
-	string title, TTarget[] targets, TValue[] oldValues, TValue newValue,
-	Action<TTarget, TValue> set, Action<TValue>? onChanged = null) : IHistoryCommand
-	where TTarget : NetworkedObject
+internal sealed class ChangeValueCommand<TTarget, TValue>(string title, TTarget[] targets, TValue[] oldValues, TValue newValue, Action<TTarget, TValue> set, Action<TValue>? onChanged = null) : CommandBase where TTarget : NetworkedObject
 {
-	public string Title => title;
+	public override string Title => title;
 
-	public void Apply()
+	protected override void OnApply()
 	{
 		foreach (TTarget target in targets) Set(target, newValue);
 		onChanged?.Invoke(newValue);
 	}
 
-	public void Revert()
+	protected override void OnRevert()
 	{
 		for (int index = 0; index < targets.Length; index++) Set(targets[index], oldValues[index]);
 		if (oldValues.Length > 0) onChanged?.Invoke(oldValues[0]);
 	}
-
-	public void Dispose() { }
 
 	private void Set(TTarget target, TValue value)
 	{
