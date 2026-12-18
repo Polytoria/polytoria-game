@@ -378,26 +378,13 @@ public sealed partial class Properties : TabContainer
 						oldValues[item] = property.GetValue(item);
 				}
 
-				history.NewAction($"Change property {property.Name}");
-				history.AddDoCallback(new((_) =>
-				{
-					foreach (NetworkedObject item in networkedObjects)
-					{
-						property.SetValue(item, val);
-					}
-					input.SetValue(val);
-				}));
-
-				history.AddUndoCallback(new((_) =>
-				{
-					foreach (NetworkedObject item in networkedObjects)
-					{
-						property.SetValue(item, oldValues[item]);
-					}
-					input.SetValue(oldValues[networkedObjects[0]]);
-				}));
-
-				history.CommitAction();
+				history.ChangeValue(
+					$"Change property {property.Name}",
+					networkedObjects.ToArray(),
+					networkedObjects.ConvertAll(item => oldValues[item]).ToArray(),
+					val,
+					(item, value) => property.SetValue(item, value),
+					value => input.SetValue(value));
 
 				if (input is ColorProperty)
 				{

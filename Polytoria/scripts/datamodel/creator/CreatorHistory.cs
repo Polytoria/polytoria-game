@@ -236,27 +236,14 @@ public sealed partial class CreatorHistory : Instance
 	public void CreateInstances(Instance[] instances, Instance[] parents, string title = "Create instances") =>
 		PushCommand(new CreateInstancesCommand(Root.CreatorContext.Selections, instances, parents, title));
 
-	public void RenameInstance(Instance instance, string newName)
-	{
-		string oldName = instance.Name;
-
-		NewAction("Rename instance");
-
-		AddDoCallback(new((_) =>
-		{
-			instance.Name = newName;
-		}));
-
-		AddUndoCallback(new((_) =>
-		{
-			instance.Name = oldName;
-		}));
-
-		CommitAction();
-	}
-
 	public void ChangeTransforms(string title, (Dynamic Item, Transform3D Before, Transform3D After)[] changes) =>
 		PushCommand(new TransformCommand(title, changes));
+
+	public void ChangeValue<TTarget, TValue>(string title, TTarget[] targets, TValue[] oldValues, TValue newValue, Action<TTarget, TValue> set, Action<TValue>? onChanged = null) where TTarget : NetworkedObject =>
+		PushCommand(new ChangeValueCommand<TTarget, TValue>(title, targets, oldValues, newValue, set, onChanged));
+
+	public void RenameInstance(Instance instance, string newName) =>
+		ChangeValue("Rename instance", new[] { instance }, new[] { instance.Name }, newName, (target, name) => target.Name = name);
 
 	public enum GroupAsEnum
 	{

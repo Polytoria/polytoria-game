@@ -760,37 +760,13 @@ public sealed partial class Gizmos : Node
 		CreatorHistory history = Root.CreatorContext.History;
 		if (CreatorService.Interface.ToolMode == ToolModeEnum.Paint)
 		{
-			Color newC = CreatorService.Interface.TargetPartColor;
-			Dictionary<Part, Color> oldColors = [];
-			foreach (Part p in parts) oldColors[p] = p.Color;
-
-			history.NewAction("Paint Part");
-			history.AddDoCallback(new((_) =>
-			{
-				foreach (Part p in parts) p.Color = newC;
-			}));
-			history.AddUndoCallback(new((_) =>
-			{
-				foreach (Part p in parts) p.Color = oldColors[p];
-			}));
-			history.CommitAction();
+			history.ChangeValue("Paint Part", parts.ToArray(), parts.ConvertAll(p => p.Color).ToArray(),
+				CreatorService.Interface.TargetPartColor, (part, color) => part.Color = color);
 		}
 		else if (CreatorService.Interface.ToolMode == ToolModeEnum.Brush)
 		{
-			Part.PartMaterialEnum newC = CreatorService.Interface.TargetPartMaterial;
-			Dictionary<Part, Part.PartMaterialEnum> oldMaterials = [];
-			foreach (Part p in parts) oldMaterials[p] = p.Material;
-
-			history.NewAction("Brush Part");
-			history.AddDoCallback(new((_) =>
-			{
-				foreach (Part p in parts) p.Material = newC;
-			}));
-			history.AddUndoCallback(new((_) =>
-			{
-				foreach (Part p in parts) p.Material = oldMaterials[p];
-			}));
-			history.CommitAction();
+			history.ChangeValue("Brush Part", parts.ToArray(), parts.ConvertAll(p => p.Material).ToArray(),
+				CreatorService.Interface.TargetPartMaterial, (part, material) => part.Material = material);
 		}
 	}
 
