@@ -384,15 +384,7 @@ public sealed partial class Gizmos : Node
 		_historyStart.Clear();
 		if (changes.Count == 0) return;
 
-		_history.NewAction(_historyTitle);
-
-		foreach ((Dynamic item, Transform3D before, Transform3D after) in changes)
-		{
-			_history.AddUndoCallback(new((_) => { if (!item.IsDeleted) item.SetGlobalTransform(before); }));
-			_history.AddDoCallback(new((_) => { if (!item.IsDeleted) item.SetGlobalTransform(after); }));
-		}
-
-		_history.CommitAction();
+		_history.ChangeTransforms(_historyTitle, [.. changes]);
 	}
 
 	private void RunTracked(string title, Action change)

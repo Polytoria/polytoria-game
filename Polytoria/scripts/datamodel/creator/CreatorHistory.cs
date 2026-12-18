@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+using Godot;
 using Polytoria.Attributes;
 using Polytoria.Scripting;
 using Polytoria.Shared;
@@ -253,6 +254,9 @@ public sealed partial class CreatorHistory : Instance
 
 		CommitAction();
 	}
+
+	public void ChangeTransforms(string title, (Dynamic Item, Transform3D Before, Transform3D After)[] changes) =>
+		PushCommand(new TransformCommand(title, changes));
 
 	public enum GroupAsEnum
 	{
