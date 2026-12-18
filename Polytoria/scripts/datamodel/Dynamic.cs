@@ -1234,7 +1234,7 @@ public partial class Dynamic : Instance
 	internal void SetGlobalTransformRaw(Transform3D to)
 	{
 		if (!GDNode3D.IsInsideTree()) return;
-		if (_oldGlobalTransformApplied == to) return;
+		if (_oldGlobalTransformApplied == to && GetGlobalTransform().IsEqualApprox(to)) return;
 		_oldGlobalTransformApplied = to;
 
 		Vector3 scale = new Vector3(
@@ -1253,7 +1253,7 @@ public partial class Dynamic : Instance
 	internal void SetLocalTransformRaw(Transform3D to)
 	{
 		if (!GDNode3D.IsInsideTree()) return;
-		if (_oldLocalTransformApplied == to) return;
+		if (_oldLocalTransformApplied == to && GetLocalTransform().IsEqualApprox(to)) return;
 		_oldLocalTransformApplied = to;
 
 		Vector3 scale = new Vector3(
