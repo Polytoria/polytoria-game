@@ -273,8 +273,6 @@ public partial class GUI3D : Dynamic
 		{
 			Camera3D? cam = Globals.Singleton.GetViewport().GetCamera3D();
 
-			//For some reason, sometimes, GetCamera3D returns null.
-			//So, this check is in place.
 			if (cam == null)
 			    return;
 			
