@@ -612,10 +612,8 @@ public sealed partial class CreatorService : Node, IScriptObject
 			args.InsertRange(0, ["-ctoken", PolyCreatorAPI.Token]);
 		}
 
-		args.AddRange("--rendering-method", RenderingDeviceSwitcher.GetCurrentDriverName());
-
-		// Ignore rendering method switcher flag, use the same one as creator's
-		args.Add("-rmswignore");
+		// Use the same rendering method as creator's, instead of the one in client settings
+		args.AddRange("--rendering-method", Globals.RenderingMethod);
 
 		LocalTestWorlds.Add(placeFilePath);
 

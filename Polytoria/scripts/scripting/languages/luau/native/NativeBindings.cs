@@ -12,7 +12,7 @@ namespace Polytoria.Scripting.Luau;
 public delegate int LuaContinuation(IntPtr L, int status);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-public delegate void LuaUserdataDestructor(IntPtr userData);
+public delegate void LuaUserdataDestructor(IntPtr L, IntPtr userData);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 public delegate void LuaInterrupt(IntPtr L, int gc);
@@ -28,6 +28,7 @@ public struct LuauCompileOptions
 	internal IntPtr vectorLib;
 	internal IntPtr vectorCtor;
 	internal IntPtr vectorType;
+	internal int vectorPrecision;
 
 	internal IntPtr mutableGlobals;
 	internal IntPtr userdataTypes;
@@ -59,14 +60,12 @@ public struct LuaCallbacks
 internal partial class NativeBindings
 {
 #if GODOT_ANDROID
-	private const string LuaLibraryName = "libLuau.VM.so";
-	private const string CompilerLibraryName = "libLuau.Compiler.so";
+	private const string LuaLibraryName = "libluau.so";
 #else
-	private const string LuaLibraryName = "Luau.VM";
-	private const string CompilerLibraryName = "Luau.Compiler";
+	private const string LuaLibraryName = "luau";
 #endif
 
-	[LibraryImport(CompilerLibraryName, StringMarshalling = StringMarshalling.Utf8)]
+	[LibraryImport(LuaLibraryName, StringMarshalling = StringMarshalling.Utf8)]
 	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
 	internal static partial IntPtr luau_compile(string source, IntPtr size, IntPtr options, out IntPtr outsize);
 

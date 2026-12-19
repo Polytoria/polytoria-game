@@ -12,6 +12,9 @@ Polytoria/export_presets.cfg
 bin/
 obj/
 
+# Native libraries
+/Luau.Native/build/
+
 # Debug symbol files
 *.pdb
 

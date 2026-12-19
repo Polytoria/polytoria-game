@@ -208,9 +208,6 @@ public partial class DebugConsole : Control
 	{
 		data.LoggedAt = DateTime.Now;
 
-
-
-
 		// Binary search insertion to maintain sorted order
 		var index = _logs.BinarySearch(data, Comparer<LogData>.Create((a, b) => a.LoggedAt.CompareTo(b.LoggedAt)));
 		if (index < 0) index = ~index;
@@ -228,15 +225,10 @@ public partial class DebugConsole : Control
 		if (IsSearching || _typeFilters.Count < 3 || _sourceFilters.Count < 4)
 		{
 			ForceFullRebuild();
-
 		}
-
-
-
-
 		else
 		{
-			if (IsVisibleInTree())
+			if (IsInstanceValid(this) && IsVisibleInTree())
 				AppendSingleLog(data);
 			else
 				_hasPendingAppend = true;
