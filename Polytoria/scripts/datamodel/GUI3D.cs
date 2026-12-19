@@ -271,7 +271,7 @@ public partial class GUI3D : Dynamic
 
 		if (FaceCamera)
 		{
-			Camera3D cam = Globals.Singleton.GetViewport().GetCamera3D();
+			Camera3D? cam = Globals.Singleton.GetViewport().GetCamera3D();
 
 			//For some reason, sometimes, GetCamera3D returns null.
 			//So, this check is in place.
