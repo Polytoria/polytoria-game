@@ -1,4 +1,4 @@
-<Project Sdk="Godot.NET.Sdk/4.7.0">
+<Project Sdk="Godot.NET.Sdk/4.8.0">
 	<PropertyGroup>
 		<TargetFramework>net10.0</TargetFramework>
 		<Nullable>enable</Nullable>
@@ -7,7 +7,7 @@
 		<InvariantGlobalization>true</InvariantGlobalization>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<Configurations>Debug;ExportDebug;ExportRelease</Configurations>
-	</PropertyGroup>
+	</PropertyGroup>	
 
 	<!-- NativeAOT Configuration for Android and iOS -->
 	<PropertyGroup Condition=" '$(GodotTargetPlatform)' == 'android' Or '$(GodotTargetPlatform)' == 'ios' ">
@@ -18,44 +18,10 @@
 		<DefineConstants>$(DefineConstants);CLIENT</DefineConstants>
 	</PropertyGroup>
 
-	<ItemGroup Condition="'$(RuntimeIdentifier)' == 'ios-arm64'">
-		<DirectPInvoke Include="Luau.VM" />
-		<DirectPInvoke Include="Luau.Compiler" />
-
-		<NativeLibrary Include="native/luau/ios/libLuau.VM.a" />
-		<NativeLibrary Include="native/luau/ios/libLuau.Compiler.a" />
-		<NativeLibrary Include="native/luau/ios/libLuau.Ast.a" />
-		<NativeLibrary Include="native/luau/ios/libLuau.Bytecode.a" />
-		<NativeLibrary Include="native/luau/ios/libLuau.Common.a" />
-	</ItemGroup>
-
-	<ItemGroup Condition="'$(RuntimeIdentifier)' == 'iossimulator-arm64'">
-		<DirectPInvoke Include="Luau.VM" />
-		<DirectPInvoke Include="Luau.Compiler" />
-
-		<NativeLibrary Include="native/luau/iossimulator-arm64/libLuau.VM.a" />
-		<NativeLibrary Include="native/luau/iossimulator-arm64/libLuau.Compiler.a" />
-		<NativeLibrary Include="native/luau/iossimulator-arm64/libLuau.Ast.a" />
-		<NativeLibrary Include="native/luau/iossimulator-arm64/libLuau.Bytecode.a" />
-		<NativeLibrary Include="native/luau/iossimulator-arm64/libLuau.Common.a" />
-	</ItemGroup>
-
 	<ItemGroup>
 		<!-- Trimmer ignores, this is currently required for Godot NativeAOT projects -->
 		<TrimmerRootAssembly Include="$(TargetName)" />
 		<TrimmerRootAssembly Include="GodotSharp" />
-
-		<!-- Luau.VM -->
-		<None Include="native/Luau.VM/windows/Luau.VM.dll" Link="Luau.VM.dll" Condition="'$(GodotTargetPlatform)' == 'windows'" CopyToOutputDirectory="Always" />
-		<None Include="native/Luau.VM/macos/Luau.VM.dylib" Link="Luau.VM.dylib" Condition="'$(GodotTargetPlatform)' == 'macos'" CopyToOutputDirectory="Always" />
-		<None Include="native/Luau.VM/linux/Luau.VM.so" Link="Luau.VM.so" Condition="'$(GodotTargetPlatform)' == 'linuxbsd'" CopyToOutputDirectory="Always" />
-		<None Include="native/Luau.VM/android/libLuau.VM.so" Link="libLuau.VM.so" Condition="'$(GodotTargetPlatform)' == 'android'" CopyToOutputDirectory="Always" />
-
-		<!-- Luau.Compiler -->
-		<None Include="native/Luau.Compiler/windows/Luau.Compiler.dll" Link="Luau.Compiler.dll" Condition="'$(GodotTargetPlatform)' == 'windows'" CopyToOutputDirectory="Always" />
-		<None Include="native/Luau.Compiler/macos/Luau.Compiler.dylib" Link="Luau.Compiler.dylib" Condition="'$(GodotTargetPlatform)' == 'macos'" CopyToOutputDirectory="Always" />
-		<None Include="native/Luau.Compiler/linux/Luau.Compiler.so" Link="Luau.Compiler.so" Condition="'$(GodotTargetPlatform)' == 'linuxbsd'" CopyToOutputDirectory="Always" />
-		<None Include="native/Luau.Compiler/android/libLuau.Compiler.so" Link="libLuau.Compiler.so" Condition="'$(GodotTargetPlatform)' == 'android'" CopyToOutputDirectory="Always" />
 
 		<!-- Discord Game SDK -->
 		<None Include="native/discord/windows/discord_game_sdk.dll" Link="discord_game_sdk.dll" Condition="'$(GodotTargetPlatform)' == 'windows'" CopyToOutputDirectory="Always" />
@@ -151,6 +117,19 @@
 		<DefineConstants>$(DefineConstants);PT_PRIVATE_API</DefineConstants>
 	</PropertyGroup>
 
+	<!-- Native Libraries -->
+	<Import Project="..\Targets\NativeLibs.targets" />
+
+	<!-- Creator code completion and formatting executables -->
+	<ItemGroup Condition="'$(IsCreator)' == 'true'">
+		<None Include="native/luau-lsp/windows/luau-lsp.exe" Link="luau-lsp.exe" Condition="'$(GodotTargetPlatform)' == 'windows'" CopyToOutputDirectory="PreserveNewest" />
+		<None Include="native/luau-lsp/macos/luau-lsp" Link="luau-lsp" Condition="'$(GodotTargetPlatform)' == 'macos'" CopyToOutputDirectory="PreserveNewest" />
+		<None Include="native/luau-lsp/linux/luau-lsp" Link="luau-lsp" Condition="'$(GodotTargetPlatform)' == 'linuxbsd'" CopyToOutputDirectory="PreserveNewest" />
+		<None Include="native/stylua/windows/stylua.exe" Link="stylua.exe" Condition="'$(GodotTargetPlatform)' == 'windows'" CopyToOutputDirectory="PreserveNewest" />
+		<None Include="native/stylua/macos/stylua" Link="stylua" Condition="'$(GodotTargetPlatform)' == 'macos'" CopyToOutputDirectory="PreserveNewest" />
+		<None Include="native/stylua/linux/stylua" Link="stylua" Condition="'$(GodotTargetPlatform)' == 'linuxbsd'" CopyToOutputDirectory="PreserveNewest" />
+	</ItemGroup>
+
 	<!-- Delete PDB files after publish, we don't want leaks happening TヮT -->
 	<Target Name="DeleteFiles" AfterTargets="Publish">
 		<ItemGroup>
@@ -169,4 +148,13 @@
 		<EnableAotAnalyzer>false</EnableAotAnalyzer>
 		<EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
 	</PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="2dog.godotsharp" Version="$(TwoDogVersion)" />
+    </ItemGroup>
+    <ItemGroup>
+        <PackageReference Include="2dog.godotsharp.editor" Version="$(TwoDogVersion)" Condition="'$(Configuration)' == 'Debug' Or '$(Configuration)' == 'Editor'" />
+    </ItemGroup>
+    <PropertyGroup>
+		<DefaultItemExcludes>$(DefaultItemExcludes);Polytoria.Desktop/**</DefaultItemExcludes>
+    </PropertyGroup>
 </Project>

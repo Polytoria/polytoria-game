@@ -1,0 +1,9 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="Editor" />
+    <BuildType Name="Release" />
+  </Configurations>
+  <Project Path="Polytoria.Desktop/Polytoria.Desktop.csproj" />
+  <Project Path="Polytoria.csproj" />
+</Solution>

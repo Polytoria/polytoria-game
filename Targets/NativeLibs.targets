@@ -1,0 +1,117 @@
+<Project>
+	<Import Project="Native.targets" />
+
+	<PropertyGroup>
+		<NativeConfiguration Condition="'$(NativeConfiguration)' == ''">Release</NativeConfiguration>
+
+		<IsDesktopNativeTarget Condition="'$(GodotTargetPlatform)' == 'windows' Or '$(GodotTargetPlatform)' == 'macos' Or '$(GodotTargetPlatform)' == 'linuxbsd'">true</IsDesktopNativeTarget>
+		<MacOSNativeArgs>-DCMAKE_OSX_ARCHITECTURES=&quot;arm64%3Bx86_64&quot; -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0</MacOSNativeArgs>
+	</PropertyGroup>
+
+	<!-- Desktop -->
+	<PropertyGroup Condition="'$(IsDesktopNativeTarget)' == 'true'">
+		<LuauNativeShared>ON</LuauNativeShared>
+		<!-- Release exports are NativeAOT, the other configurations need a library that can be loaded at runtime -->
+		<LuauNativeShared Condition="'$(PublishAot)' == 'true' And '$(Configuration)' == 'ExportRelease'">OFF</LuauNativeShared>
+	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(IsDesktopNativeTarget)' == 'true'">
+		<LuauNativeTarget Condition="'$(LuauNativeShared)' == 'ON'">host</LuauNativeTarget>
+		<LuauNativeTarget Condition="'$(LuauNativeShared)' == 'OFF'">host-static</LuauNativeTarget>
+		<LuauNativeLibName Condition="'$(GodotTargetPlatform)' == 'windows' And '$(LuauNativeShared)' == 'ON'">luau.dll</LuauNativeLibName>
+		<LuauNativeLibName Condition="'$(GodotTargetPlatform)' == 'windows' And '$(LuauNativeShared)' == 'OFF'">luau.lib</LuauNativeLibName>
+		<LuauNativeLibName Condition="'$(GodotTargetPlatform)' == 'macos' And '$(LuauNativeShared)' == 'ON'">libluau.dylib</LuauNativeLibName>
+		<LuauNativeLibName Condition="'$(GodotTargetPlatform)' == 'linuxbsd' And '$(LuauNativeShared)' == 'ON'">libluau.so</LuauNativeLibName>
+		<LuauNativeLibName Condition="'$(GodotTargetPlatform)' != 'windows' And '$(LuauNativeShared)' == 'OFF'">libluau.a</LuauNativeLibName>
+		<LuauNativeArgs Condition="'$(GodotTargetPlatform)' == 'macos'">$(MacOSNativeArgs)</LuauNativeArgs>
+
+		<CanBuildLuauNative Condition="'$(GodotTargetPlatform)' == 'windows' And $([MSBuild]::IsOSPlatform('Windows'))">true</CanBuildLuauNative>
+		<CanBuildLuauNative Condition="'$(GodotTargetPlatform)' == 'macos' And $([MSBuild]::IsOSPlatform('OSX'))">true</CanBuildLuauNative>
+		<CanBuildLuauNative Condition="'$(GodotTargetPlatform)' == 'linuxbsd' And !$([MSBuild]::IsOSPlatform('Windows')) And !$([MSBuild]::IsOSPlatform('OSX'))">true</CanBuildLuauNative>
+	</PropertyGroup>
+
+	<!-- Android -->
+	<PropertyGroup Condition="'$(GodotTargetPlatform)' == 'android'">
+		<AndroidNativeApiLevel Condition="'$(AndroidNativeApiLevel)' == ''">24</AndroidNativeApiLevel>
+		<AndroidNativeAbi Condition="'$(RuntimeIdentifier)' == '' Or $(RuntimeIdentifier.EndsWith('-arm64'))">arm64-v8a</AndroidNativeAbi>
+		<AndroidNativeAbi Condition="$(RuntimeIdentifier.EndsWith('-x64'))">x86_64</AndroidNativeAbi>
+		<AndroidNativeAbi Condition="$(RuntimeIdentifier.EndsWith('-arm'))">armeabi-v7a</AndroidNativeAbi>
+		<AndroidNativeAbi Condition="$(RuntimeIdentifier.EndsWith('-x86'))">x86</AndroidNativeAbi>
+
+		<LuauNativeTarget>android-$(AndroidNativeAbi)</LuauNativeTarget>
+		<LuauNativeShared>ON</LuauNativeShared>
+		<LuauNativeLibName>libluau.so</LuauNativeLibName>
+		<CanBuildLuauNative>true</CanBuildLuauNative>
+	</PropertyGroup>
+
+	<!-- iOS -->
+	<PropertyGroup Condition="'$(GodotTargetPlatform)' == 'ios'">
+		<IOSNativeSdk>iphoneos</IOSNativeSdk>
+		<IOSNativeSdk Condition="$(RuntimeIdentifier.StartsWith('iossimulator'))">iphonesimulator</IOSNativeSdk>
+		<IOSNativeArch>arm64</IOSNativeArch>
+		<IOSNativeArch Condition="$(RuntimeIdentifier.EndsWith('-x64'))">x86_64</IOSNativeArch>
+
+		<LuauNativeTarget>$(IOSNativeSdk)-$(IOSNativeArch)</LuauNativeTarget>
+		<LuauNativeShared>OFF</LuauNativeShared>
+		<LuauNativeLibName>libluau.a</LuauNativeLibName>
+		<LuauNativeArgs>-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$(IOSNativeSdk) -DCMAKE_OSX_ARCHITECTURES=$(IOSNativeArch) -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0</LuauNativeArgs>
+		<CanBuildLuauNative Condition="$([MSBuild]::IsOSPlatform('OSX'))">true</CanBuildLuauNative>
+	</PropertyGroup>
+
+	<PropertyGroup>
+		<LuauSourceDir>$([MSBuild]::NormalizePath($(MSBuildThisFileDirectory), '..', 'luau'))</LuauSourceDir>
+		<LuauNativeDir>$([MSBuild]::NormalizePath($(MSBuildThisFileDirectory), '..', 'Luau.Native'))</LuauNativeDir>
+		<!-- Globals.ResolveDllPath loads the host build from this path in the Godot editor -->
+		<LuauNativeBuildDir>$([MSBuild]::NormalizePath($(LuauNativeDir), 'build', '$(LuauNativeTarget)', '$(NativeConfiguration)'))</LuauNativeBuildDir>
+		<LuauNativeLib>$([MSBuild]::NormalizePath($(LuauNativeBuildDir), 'out', '$(LuauNativeLibName)'))</LuauNativeLib>
+		<!-- Visual Studio picks the configuration when building instead -->
+		<LuauNativeBuildTypeArg Condition="'$(GodotTargetPlatform)' != 'windows'">-DCMAKE_BUILD_TYPE=$(NativeConfiguration)</LuauNativeBuildTypeArg>
+		<LuauNativeStamp>$([MSBuild]::NormalizePath($(LuauNativeBuildDir), 'luau.stamp'))</LuauNativeStamp>
+	</PropertyGroup>
+
+	<ItemGroup Condition="'$(LuauNativeShared)' == 'ON'">
+		<None Include="$(LuauNativeLib)" CopyToOutputDirectory="PreserveNewest" Link="$(LuauNativeLibName)" Visible="false" />
+	</ItemGroup>
+
+	<PropertyGroup Condition="'$(LuauNativeShared)' == 'OFF'">
+		<LinkStandardCPlusPlusLibrary>true</LinkStandardCPlusPlusLibrary>
+	</PropertyGroup>
+
+	<ItemGroup Condition="'$(LuauNativeShared)' == 'OFF'">
+		<DirectPInvoke Include="luau" />
+		<NativeLibrary Include="$(LuauNativeLib)" />
+	</ItemGroup>
+
+	<Target Name="CollectLuauNativeSources">
+		<Error Text="Luau sources are missing. Run git submodule update --init --recursive -- luau." Condition="!Exists('$(LuauSourceDir)/VM/src/lstate.cpp')" />
+		<Error Text="Luau can't be built for $(GodotTargetPlatform) on this OS. Desktop targets have to be built on the same OS, and iOS needs a Mac with Xcode." Condition="'$(CanBuildLuauNative)' != 'true'" />
+		<ItemGroup>
+			<_LuauNativeSource Include="$(LuauNativeDir)/CMakeLists.txt;$(MSBuildThisFileFullPath)" />
+			<_LuauNativeSource Include="$(LuauSourceDir)/Common/**/*.cpp;$(LuauSourceDir)/Common/**/*.h" />
+			<_LuauNativeSource Include="$(LuauSourceDir)/Ast/**/*.cpp;$(LuauSourceDir)/Ast/**/*.h" />
+			<_LuauNativeSource Include="$(LuauSourceDir)/Bytecode/**/*.cpp;$(LuauSourceDir)/Bytecode/**/*.h" />
+			<_LuauNativeSource Include="$(LuauSourceDir)/Compiler/**/*.cpp;$(LuauSourceDir)/Compiler/**/*.h" />
+			<_LuauNativeSource Include="$(LuauSourceDir)/VM/**/*.cpp;$(LuauSourceDir)/VM/**/*.h" />
+		</ItemGroup>
+		<!-- Force a rebuild if the output was removed -->
+		<Delete Files="$(LuauNativeStamp)" Condition="!Exists('$(LuauNativeLib)')" />
+	</Target>
+
+	<Target Name="ResolveLuauNativeToolchain" DependsOnTargets="ResolveCMake" />
+
+	<Target Name="ResolveLuauAndroidToolchain" BeforeTargets="ResolveLuauNativeToolchain" DependsOnTargets="ResolveNinja;ResolveAndroidNdk" Condition="'$(GodotTargetPlatform)' == 'android'">
+		<Error Text="Android NDK not found. Install one through the Android SDK manager, or set AndroidNdkDirectory / ANDROID_NDK_ROOT." Condition="'$(AndroidNdkDirectory)' == '' Or !Exists('$(AndroidNdkDirectory)/build/cmake/android.toolchain.cmake')" />
+		<PropertyGroup>
+			<LuauNativeArgs>-G Ninja -DCMAKE_MAKE_PROGRAM=&quot;$(NinjaExe)&quot; -DCMAKE_TOOLCHAIN_FILE=&quot;$(AndroidNdkDirectory)/build/cmake/android.toolchain.cmake&quot; -DANDROID_ABI=$(AndroidNativeAbi) -DANDROID_PLATFORM=android-$(AndroidNativeApiLevel)</LuauNativeArgs>
+		</PropertyGroup>
+	</Target>
+
+	<Target Name="BuildLuauNative" BeforeTargets="BeforeBuild" DependsOnTargets="CollectLuauNativeSources;ResolveLuauNativeToolchain" Inputs="@(_LuauNativeSource)" Outputs="$(LuauNativeStamp)" Condition="'$(LuauNativeTarget)' != ''">
+		<Message Text="Building Luau ($(LuauNativeTarget), $(NativeConfiguration))..." Importance="high" />
+		<Exec Command="&quot;$(CMakeExe)&quot; -S &quot;$(LuauNativeDir)&quot; -B &quot;$(LuauNativeBuildDir)&quot; $(LuauNativeBuildTypeArg) -DBUILD_SHARED_LIBS=$(LuauNativeShared) $(LuauNativeArgs)" StandardOutputImportance="high" />
+		<Exec Command="&quot;$(CMakeExe)&quot; --build &quot;$(LuauNativeBuildDir)&quot; --config $(NativeConfiguration) --parallel" StandardOutputImportance="high" />
+
+		<Error Text="Luau was not found at $(LuauNativeLib). Make sure CMake and a C++ compiler are installed (or set CMakeExe)." Condition="!Exists('$(LuauNativeLib)')" />
+		<Touch Files="$(LuauNativeStamp)" AlwaysCreate="true" />
+	</Target>
+</Project>
