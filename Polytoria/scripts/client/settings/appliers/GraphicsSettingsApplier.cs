@@ -11,12 +11,18 @@ namespace Polytoria.Client.Settings.Appliers;
 
 public sealed partial class GraphicsSettingsApplier : Node
 {
-	public const string NodeName = "GraphicsSettingsApplier";
+	public static GraphicsSettingsApplier? Current { get; private set; }
 
 	public ISettingsContext? Settings { get; set; }
 	private bool _postProcessingDirty;
 
 	public Viewport? RenderViewport { get; set; }
+
+	public override void _EnterTree()
+	{
+		Current = this;
+		base._EnterTree();
+	}
 
 	public override void _Ready()
 	{
@@ -38,6 +44,8 @@ public sealed partial class GraphicsSettingsApplier : Node
 	public override void _ExitTree()
 	{
 		Settings?.Changed -= OnChanged;
+		if (Current == this)
+			Current = null;
 		base._ExitTree();
 	}
 

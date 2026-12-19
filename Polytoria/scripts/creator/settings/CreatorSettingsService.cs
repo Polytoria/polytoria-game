@@ -4,19 +4,19 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Godot;
 using Polytoria.Shared;
 using Polytoria.Shared.Settings;
 
 namespace Polytoria.Creator.Settings;
 
-public sealed partial class CreatorSettingsService : SettingsServiceBase
+public sealed class CreatorSettingsService : SettingsServiceBase
 {
-	private const string SettingsPathConst = "user://creator/creator_settings.json";
-	private const string RenderingMethodMigrationPath = "user://creator/rendering_method_migration";
+	private const string OldSettingsFileName = "creator/creator_settings";
+	private const string OldSettingsBackupFileName = "creator/creator_settings.old";
+	private const string RenderingMethodMigrationFileName = "creator/rendering_method_migration";
 	public static CreatorSettingsService Instance { get; private set; } = null!;
 
 	private static readonly Dictionary<string, string> OldToNewKeyMap = new()
@@ -36,40 +36,37 @@ public sealed partial class CreatorSettingsService : SettingsServiceBase
 		["Popups.CloseTabWarning"] = CreatorSettingKeys.Popups.CloseTabWarning,
 	};
 
-	protected override string SettingsPath => SettingsPathConst;
+	protected override string SettingsFileName => "creator/creator_settings.json";
 	protected override IReadOnlyDictionary<string, SettingDef> Registry => CreatorSettingsRegistry.Definitions;
 
-	public CreatorSettingsService()
+	public CreatorSettingsService(string? dataDirectory = null) : base(dataDirectory)
 	{
 		Instance = this;
 	}
 
-	public void Init()
+	public void Load()
 	{
 		MigrateFromOldFormat();
-		Load();
+		LoadFile();
 		MigrateRenderingMethod();
 		ApplyDefaults();
 
-		if (!FileAccess.FileExists(SettingsPathConst))
+		if (!File.Exists(SettingsPath))
 			GraphicsPresetManager.SelectPreset(this, GraphicsPreset.Medium);
-
-		RenderingMethodOption renderingMethod = Get<RenderingMethodOption>(SharedSettingKeys.Graphics.RenderingMethod);
-		RenderingDeviceSwitcher.Switch(renderingMethod);
 	}
 
-	private static void MigrateFromOldFormat()
+	private void MigrateFromOldFormat()
 	{
-		const string oldFilePath = "user://creator/creator_settings";
+		string oldFilePath = ResolvePath(OldSettingsFileName);
 
-		if (!FileAccess.FileExists(oldFilePath))
+		if (!File.Exists(oldFilePath))
 			return;
 
 		PT.Print("Migrating creator settings from old format");
 
 		try
 		{
-			string oldJson = FileAccess.GetFileAsString(oldFilePath);
+			string oldJson = File.ReadAllText(oldFilePath);
 			var oldData = JsonSerializer.Deserialize(oldJson, MigrationJSONGenerationContext.Default.DictionaryStringString);
 
 			if (oldData == null || oldData.Count == 0)
@@ -106,12 +103,10 @@ public sealed partial class CreatorSettingsService : SettingsServiceBase
 			if (newData.Count == 0)
 				return;
 
-			string newJson = JsonSerializer.Serialize(newData, MigrationJSONGenerationContext.Default.DictionaryStringString);
-			using var newFile = FileAccess.Open(SettingsPathConst, FileAccess.ModeFlags.Write);
-			newFile.StoreString(newJson);
-			newFile.Close();
+			if (!SettingsFileUtility.Save(SettingsPath, newData))
+				return;
 
-			DirAccess.RenameAbsolute(oldFilePath, "user://creator/creator_settings.old");
+			File.Move(oldFilePath, ResolvePath(OldSettingsBackupFileName), overwrite: true);
 
 			PT.Print("Migrated creator settings from old format");
 		}
@@ -123,7 +118,8 @@ public sealed partial class CreatorSettingsService : SettingsServiceBase
 
 	private void MigrateRenderingMethod()
 	{
-		if (FileAccess.FileExists(RenderingMethodMigrationPath))
+		string migrationPath = ResolvePath(RenderingMethodMigrationFileName);
+		if (File.Exists(migrationPath))
 		{
 			return;
 		}
@@ -145,8 +141,8 @@ public sealed partial class CreatorSettingsService : SettingsServiceBase
 				}
 			}
 
-			using var file = FileAccess.Open(RenderingMethodMigrationPath, FileAccess.ModeFlags.Write);
-			file.StoreString(Globals.AppVersion);
+			Directory.CreateDirectory(Path.GetDirectoryName(migrationPath)!);
+			File.WriteAllText(migrationPath, Globals.AppVersion);
 		}
 		catch (Exception e)
 		{

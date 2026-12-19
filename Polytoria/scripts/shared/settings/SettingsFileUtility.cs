@@ -2,11 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-using Godot;
 using System;
 using System.Collections.Generic;
 using System.Text.Json;
-using FileAccess = Godot.FileAccess;
 using System.IO;
 using System.Text;
 
@@ -21,13 +19,11 @@ internal static class SettingsFileUtility
 			// Serialize BEFORE opening the file so a serialization failure doesnt break anything :pray:
 			string json = Serialize(values);
 
-			using var file = FileAccess.Open(path, FileAccess.ModeFlags.Write);
-			if (file == null)
-			{
-				PT.PrintErr($"FileAccess.Open returned null for path {path}");
-				return false;
-			}
-			file.StoreString(json);
+			string? directory = Path.GetDirectoryName(path);
+			if (!string.IsNullOrEmpty(directory))
+				Directory.CreateDirectory(directory);
+
+			File.WriteAllText(path, json);
 			return true;
 		}
 		catch (Exception e)
@@ -39,17 +35,17 @@ internal static class SettingsFileUtility
 
 	internal static void Load(string path, Dictionary<string, object?> values, IReadOnlyDictionary<string, SettingDef> definitions)
 	{
-		if (!FileAccess.FileExists(path))
+		if (!File.Exists(path))
 			return;
 
 		try
 		{
-			string json = FileAccess.GetFileAsString(path);
+			string json = File.ReadAllText(path);
 
 			if (string.IsNullOrEmpty(json))
 			{
 				PT.PrintWarn($"Settings file at '{path}' is empty, removing and using defaults.");
-				DirAccess.RemoveAbsolute(path);
+				File.Delete(path);
 				return;
 			}
 
