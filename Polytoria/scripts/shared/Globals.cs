@@ -607,6 +607,8 @@ public sealed partial class Globals : Node
 				{
 					Thread.Sleep(1);
 				}
+				// The 2dog hosts don't return Godot's exit code
+				System.Environment.ExitCode = code;
 				GetTree().Quit(code);
 			}).CallDeferred();
 		}).CallDeferred();
