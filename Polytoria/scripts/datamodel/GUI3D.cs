@@ -275,13 +275,13 @@ public partial class GUI3D : Dynamic
 
 			//For some reason, sometimes, GetCamera3D returns null.
 			//So, this check is in place.
-			if (cam != null)
-			{
-				Vector3 look = cam.ToGlobal(new(0, 0, -100)) - cam.GlobalTransform.Origin;
+			if (cam == null)
+			    return;
+			
+			Vector3 look = cam.ToGlobal(new(0, 0, -100)) - cam.GlobalTransform.Origin;
 
-				_area.LookAt(look);
-				_area.RotateObjectLocal(Vector3.Back, cam.Rotation.Z);
-			}
+			_area.LookAt(look);
+			_area.RotateObjectLocal(Vector3.Back, cam.Rotation.Z);
 		}
 		else
 		{
