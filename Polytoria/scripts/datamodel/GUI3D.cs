@@ -274,8 +274,8 @@ public partial class GUI3D : Dynamic
 			Camera3D? cam = Globals.Singleton.GetViewport().GetCamera3D();
 
 			if (cam == null)
-			    return;
-			
+				return;
+
 			Vector3 look = cam.ToGlobal(new(0, 0, -100)) - cam.GlobalTransform.Origin;
 
 			_area.LookAt(look);
