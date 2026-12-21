@@ -649,6 +649,36 @@ public partial class Dynamic : Instance
 	}
 
 	[ScriptMethod]
+	public void TranslateLocal(Vector3 translation)
+	{
+		SyncPhysicsTransform();
+		Transform3D t = GetGlobalTransform();
+		SetGlobalTransformRaw(t.Translated(t.Basis.Orthonormalized().Xform(translation)));
+		QueueTransformUpdate(AutoUpdateNetTransform, true);
+	}
+
+	[ScriptMethod]
+	public void Extrude(Vector3 localDirection, float amount)
+	{
+		SyncPhysicsTransform();
+		Vector3 newSize = NodeSize + localDirection.Abs() * amount;
+		Vector3 scale = new Vector3(
+			Mathf.Max(newSize.X, MinScale),
+			Mathf.Max(newSize.Y, MinScale),
+			Mathf.Max(newSize.Z, MinScale)
+		).SanitizeNaN(MinScale);
+		Vector3 realChange = scale - NodeSize;
+		Transform3D t = GetGlobalTransform();
+		SetGlobalTransformRaw(t.Translated(t.Basis.Orthonormalized().Xform(realChange * localDirection.Sign() * 0.5f))); // Schur product
+
+		var oldN = NodeSize;
+		NodeSize = scale;
+		PropagateParentSizeChanged(oldN);
+		OnPropertyChanged("Size");
+		QueueTransformUpdate(AutoUpdateNetTransform, true);
+	}
+
+	[ScriptMethod]
 	public void RotateAround(Vector3 point, Vector3 axis, float angle)
 	{
 		SyncPhysicsTransform();
