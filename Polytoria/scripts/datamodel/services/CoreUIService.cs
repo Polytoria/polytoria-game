@@ -119,7 +119,14 @@ public sealed partial class CoreUIService : Instance
 
 	public override void Init()
 	{
-		Root.Loaded.Once(OnGameLoaded);
+		if (Root != null && Root.IsLoaded)
+		{
+			OnGameLoaded();
+		}
+		else if (Root != null)
+		{
+			Root.Loaded.Once(OnGameLoaded);
+		}
 
 		base.Init();
 	}
