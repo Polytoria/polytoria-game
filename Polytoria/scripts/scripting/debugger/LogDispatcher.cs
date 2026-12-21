@@ -8,6 +8,7 @@ using Polytoria.Attributes;
 using Polytoria.Creator.UI;
 #endif
 using Polytoria.Datamodel;
+using Polytoria.Datamodel.Services;
 using Polytoria.Networking;
 using Polytoria.Shared;
 using Polytoria.Utils;
@@ -51,6 +52,7 @@ public partial class LogDispatcher : NetworkedObject
 
 	public void LogInfo(Datamodel.Script from, string content)
 	{
+		content = FilterService.Filter(content);
 		PT.PrintV($"[Lua] {from.NetworkPath} {content}");
 		DispatchLog(new()
 		{
@@ -63,6 +65,7 @@ public partial class LogDispatcher : NetworkedObject
 
 	public void LogWarning(Datamodel.Script from, string content)
 	{
+		content = FilterService.Filter(content);
 		PT.PrintV($"[Lua] {from.NetworkPath} {content}");
 		DispatchLog(new()
 		{
@@ -75,6 +78,7 @@ public partial class LogDispatcher : NetworkedObject
 
 	public void LogError(Datamodel.Script from, string content)
 	{
+		content = FilterService.Filter(content);
 		PT.PrintErrV($"[Lua] {from.NetworkPath} {content}");
 		DispatchLog(new()
 		{

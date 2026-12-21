@@ -4,6 +4,7 @@
 
 using Godot;
 using Polytoria.Datamodel;
+using Polytoria.Datamodel.Services;
 using Polytoria.Utils;
 using System.Collections.Generic;
 
@@ -27,14 +28,14 @@ public partial class UILeaderboardTeamItem : Control
 	{
 		_isNeutral = true;
 		_neutralColor = color;
-		_teamNameLabel.Text = name;
+		_teamNameLabel.Text = FilterService.Filter(name);
 	}
 
 	public override void _Ready()
 	{
 		if (!_isNeutral)
 		{
-			_teamNameLabel.Text = TargetTeam.GetDisplayName();
+			_teamNameLabel.Text = FilterService.Filter(TargetTeam.GetDisplayName());
 			ApplyColor();
 			TargetTeam.PropertyChanged.Connect(OnPropertyChanged);
 		}
