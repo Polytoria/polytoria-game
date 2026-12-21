@@ -21,9 +21,9 @@ focus_neighbor_right = NodePath("../Scale")
 focus_next = NodePath("../Scale")
 max_value = 2000.0
 alignment = 1
-suffix = " px"
 custom_arrow_step = 1.0
 select_all_on_focus = true
+suffix = " px"
 
 [node name="Scale" type="SpinBox" parent="." unique_id=356473902]
 custom_minimum_size = Vector2(0, 24)
@@ -32,6 +32,6 @@ size_flags_horizontal = 3
 focus_neighbor_left = NodePath("../Offset")
 focus_previous = NodePath("../Offset")
 alignment = 1
-suffix = " %"
 custom_arrow_step = 1.0
 select_all_on_focus = true
+suffix = " %"
