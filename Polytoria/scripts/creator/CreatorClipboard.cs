@@ -13,6 +13,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Threading.Tasks;
 using static Polytoria.Formats.PolyFormat;
+using System.Linq;
 
 namespace Polytoria.Creator;
 
@@ -98,11 +99,11 @@ public partial class CreatorClipboard : Node
 			{
 				if (pasteInto)
 				{
-					parentTo = selections.SelectedInstances[0];
+					parentTo = selections.SelectedInstances.First();
 				}
 				else
 				{
-					parentTo = selections.SelectedInstances[0].Parent ?? root.Environment;
+					parentTo = selections.SelectedInstances.First().Parent ?? root.Environment;
 				}
 			}
 			else
