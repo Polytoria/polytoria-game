@@ -72,7 +72,7 @@ public partial class ExplorerTree : Tree
 						instances.Add(Explorer.GetInstanceFromTreeItem(clickedItem)!);
 					}
 
-					ItemContextMenu = new() { Targets = [..instances] };
+					ItemContextMenu = new() { Targets = [.. instances] };
 					AddChild(ItemContextMenu);
 					ItemContextMenu.PopupAtCursor();
 				}

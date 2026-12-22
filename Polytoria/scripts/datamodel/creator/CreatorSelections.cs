@@ -22,7 +22,7 @@ namespace Polytoria.Datamodel.Creator;
 [SaveIgnore]
 public sealed partial class CreatorSelections : Instance
 {
-	public readonly HashSet<Instance> SelectedInstances = new (ReferenceEqualityComparer.Instance);
+	public readonly HashSet<Instance> SelectedInstances = new(ReferenceEqualityComparer.Instance);
 	private bool _propertiesDirty = false;
 	private TaskCompletionSource<Instance>? _pickTcs;
 
@@ -126,7 +126,7 @@ public sealed partial class CreatorSelections : Instance
 		}
 		else if (SelectedInstances.Count > 1)
 		{
-			Properties.ShowMultiple([..SelectedInstances]);
+			Properties.ShowMultiple([.. SelectedInstances]);
 		}
 		else if (SelectedInstances.Count == 0)
 		{
