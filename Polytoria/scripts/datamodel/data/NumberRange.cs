@@ -63,9 +63,15 @@ public struct NumberRange : IScriptObject, IData
 	[ScriptMethod]
 	public readonly float Lerp(float t) => Mathf.Lerp(Min, Max, t);
 
+	/// <summary>
+	/// Returns a uniformly random number which is a member of the range. Inclusive.
+	/// </summary>
 	[ScriptMethod]
 	public readonly float Random() => Mathf.Lerp(Min, Max, GD.Randf());
 
+	/// <summary>
+	/// Returns whether a number is a member of the range. Inclusive.
+	/// </summary>
 	[ScriptMethod]
 	public readonly bool Contains(float s) => s >= Min && s <= Max;
 
