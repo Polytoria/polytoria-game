@@ -1542,7 +1542,7 @@ public partial class NetworkedObject : IScriptObject
 		return CloneInternal(parent, new Dictionary<NetworkedObject, NetworkedObject>(), true);
 	}
 
-	internal NetworkedObject CloneInternal(NetworkedObject? parent = null, Dictionary<NetworkedObject, NetworkedObject>? cloneMap = null, bool isRoot = false)
+	internal NetworkedObject CloneInternal(NetworkedObject? parent = null, Dictionary<NetworkedObject, NetworkedObject> cloneMap = null, bool isRoot = false)
 	{
 		NetworkedObject clonedRoot = NewInternal(ClassName, null, Root)!;
 		cloneMap.Add(this, clonedRoot);
@@ -1600,7 +1600,7 @@ public partial class NetworkedObject : IScriptObject
 		return clonedRoot;
 	}
 
-	public static void CopyProperties(NetworkedObject from, NetworkedObject to, Dictionary<NetworkedObject, NetworkedObject>? cloneMap = null)
+	private static void CopyProperties(NetworkedObject from, NetworkedObject to, Dictionary<NetworkedObject, NetworkedObject> cloneMap)
 	{
 		to.Root = from.Root;
 
@@ -1626,7 +1626,7 @@ public partial class NetworkedObject : IScriptObject
 				else if (val is Instance i)
 				{
 					// Handle referenced clone
-					if (cloneMap != null && cloneMap.TryGetValue(i, out NetworkedObject cloned))
+					if (cloneMap.TryGetValue(i, out NetworkedObject cloned))
 					{
 						prop.Set(to, cloned);
 					}
