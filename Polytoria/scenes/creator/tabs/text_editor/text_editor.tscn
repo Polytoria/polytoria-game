@@ -22,7 +22,6 @@ CodeEdit/styles/read_only = SubResource("StyleBoxEmpty_bcejg")
 
 [sub_resource type="FontVariation" id="FontVariation_cx2cl"]
 base_font = ExtResource("1_aql85")
-variation_face_index = 500
 opentype_features = {
 1667329140: 1
 }
