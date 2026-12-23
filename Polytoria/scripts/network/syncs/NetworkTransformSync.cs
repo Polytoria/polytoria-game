@@ -32,15 +32,11 @@ public partial class NetworkTransformSync : Instance
 	private const int SnapshotBudgetBytes = 70 * 1024;
 	private const int SnapshotTickBytes = (int)(SnapshotBudgetBytes * TickInterval);
 	private const int SnapshotBurstBytes = SnapshotTickBytes * 10;
-	private const float ImportantSpeed = 2f;
-	private const float ImportantPriority = 100f;
-	private const float UrgentPriority = 10000f;
 	private const float JumpSpeed = 8f;
-	private const uint MaxWaitTicks = 10;
 
 	private const double ViewInterval = 0.2;
 	private const double ViewTimeout = 2;
-	private const int IndexSweepTicks = 20;
+	private const int IndexSweepTicks = 200;
 	private const double IndexReuseDelay = 10;
 	private const double IndexRequestRetry = 1;
 	private const double HeldSnapshotTimeout = 2;
@@ -62,6 +58,8 @@ public partial class NetworkTransformSync : Instance
 	internal NetworkService NetService = null!;
 	internal readonly AutoOwnership Ownership = new();
 	private readonly Dictionary<string, PendingTransform> _pendingTransforms = [];
+	// Kept apart from the pending transform, which is dropped when a newer chunk already contains the write
+	private readonly Dictionary<string, (byte Seq, double At)> _pendingWriteAcks = [];
 
 	// Pending Transform batch update
 	private readonly Dictionary<string, PendingBatchTransform> _pendingBatchUpdate = [];
@@ -74,6 +72,7 @@ public partial class NetworkTransformSync : Instance
 	private readonly Dictionary<Physical, (double Start, double Lag)> _bridges = [];
 	private readonly Queue<(ushort Index, double FreedAt)> _freeIndices = new();
 	private readonly List<DueEntry> _dueEntries = [];
+	private readonly byte[] _snapshotPacket = new byte[MaxSnapshotPacketSize];
 	private readonly List<HeldSnapshot> _heldSnapshots = [];
 	private readonly Dictionary<ushort, (double Time, Vector3 Position, Vector3 Velocity)> _lastQueued = [];
 	private readonly HashSet<Dynamic> _scriptedMovers = [];
@@ -152,6 +151,9 @@ public partial class NetworkTransformSync : Instance
 
 		byte[] rawData = ZstdCompressionUtils.Compress(SerializeUtils.Serialize(data));
 		RpcId(peerID, nameof(NetRecvChunk), rawData, true);
+
+		// Snapshots sent before this point would only compete with the world download
+		_peerSnapshots.TryAdd(peerID, new(SnapshotBurstBytes));
 	}
 
 	internal void SendPlaceTransforms(int peerID, Dictionary<string, byte[]> sent)
@@ -365,18 +367,23 @@ public partial class NetworkTransformSync : Instance
 
 	private void PrunePendingTransforms()
 	{
-		if (_pendingTransforms.Count == 0 || !NetService.IsReplicationDone) return;
+		if ((_pendingTransforms.Count == 0 && _pendingWriteAcks.Count == 0) || !NetService.IsReplicationDone) return;
 		double now = World.LocalClock;
 		if (_pruneFrom == double.MinValue) _pruneFrom = now;
 		foreach (var (objID, pending) in _pendingTransforms)
 		{
 			if (now - Mathf.Max(pending.At, _pruneFrom) > PendingTransformTimeout) _pendingTransforms.Remove(objID);
 		}
+		foreach (var (objID, ack) in _pendingWriteAcks)
+		{
+			if (now - Mathf.Max(ack.At, _pruneFrom) > PendingTransformTimeout) _pendingWriteAcks.Remove(objID);
+		}
 	}
 
 	internal void DropPendingTransform(string objID)
 	{
 		_pendingTransforms.Remove(objID);
+		_pendingWriteAcks.Remove(objID);
 	}
 
 	internal void DropPendingTransformBefore(string objID, double packedAt)
@@ -399,12 +406,17 @@ public partial class NetworkTransformSync : Instance
 			dyn.UpdateTransformFromNet(pending.Transform, true, false);
 			_pendingTransforms.Remove(objID);
 		}
+		if (_pendingWriteAcks.Remove(objID, out var ack))
+		{
+			dyn.AckedServerWrite = ack.Seq;
+		}
 	}
 
 	public override void PreDelete()
 	{
 		SetProcess(false);
 		_pendingTransforms.Clear();
+		_pendingWriteAcks.Clear();
 		_pendingBatchUpdate.Clear();
 		_pendingServerTransforms.Clear();
 		_lastQueued.Clear();
@@ -599,6 +611,7 @@ public partial class NetworkTransformSync : Instance
 	{
 		if (raw.Length < SnapshotHeaderSize || raw.Length > SnapshotHeaderSize + MaxUploadEntries * SnapshotEntrySize || raw[0] != _indexEpoch) return;
 		double baseTime = BinaryPrimitives.ReadDoubleLittleEndian(raw.AsSpan(1));
+		if (!double.IsFinite(baseTime)) return;
 		double maxAge = MaxUploadAge(fromPeer);
 
 		for (int offset = SnapshotHeaderSize; offset + SnapshotEntrySize <= raw.Length; offset += SnapshotEntrySize)
@@ -635,6 +648,11 @@ public partial class NetworkTransformSync : Instance
 			}
 
 			if (transform?.Data is not { Length: 20 }) return;
+			if (!transform.Position.IsFinite())
+			{
+				LogRejected($"[Net] Non-finite position from peer {fromPeer} for {objID}");
+				return;
+			}
 			if (dyn.HasPendingNetWrite) return;
 			if (dyn.IsAwaitingWriteAck(writeSeq)) return;
 			time = Mathf.Clamp(time, NetService.Root.NetTime - maxAge, NetService.Root.NetTime + MaxFutureTime);
@@ -678,7 +696,7 @@ public partial class NetworkTransformSync : Instance
 		if (NetService.NetInstance == null || _pendingBatchUpdate.Count == 0) return;
 
 		List<BatchTransformData> reliable = [];
-		List<BatchTransformData> unreliable = [];
+		List<(Dynamic Dyn, BatchTransformData Data)> unreliable = [];
 
 		foreach (var (k, pending) in _pendingBatchUpdate)
 		{
@@ -710,7 +728,7 @@ public partial class NetworkTransformSync : Instance
 			}
 			else
 			{
-				unreliable.Add(batchData);
+				unreliable.Add((dyn, batchData));
 			}
 		}
 
@@ -745,32 +763,42 @@ public partial class NetworkTransformSync : Instance
 		}
 
 		double baseTime = NetService.Root.NetTime;
+		HashSet<int> excludedPeers = [.. batch.Select(data => data.ExcludePeer)];
+		byte[]? sharedPacket = null;
 		foreach (int peerID in NetService.NetInstance!.PeerIds)
 		{
-			byte[] raw = NewUploadBatch(baseTime, entries.Count);
-			int count = 0;
-			foreach (var (index, data) in entries)
+			byte[]? packet = excludedPeers.Contains(peerID)
+				? BuildReliablePacket(entries.FindAll(e => e.Data.ExcludePeer != peerID), baseTime)
+				: sharedPacket ??= BuildReliablePacket(entries, baseTime);
+			if (packet != null)
 			{
-				if (data.ExcludePeer == peerID) continue;
-				byte flags = (byte)((data.Lerp ? LerpFlag : 0) | (data.Rest ? RestFlag : 0));
-				WriteEntry(raw.AsSpan(SnapshotHeaderSize + count * SnapshotEntrySize), index, data.Transform, data.Time, baseTime,
-					flags, data.Velocity, data.WriteSeq);
-				count++;
-			}
-			if (count > 0)
-			{
-				RpcId(peerID, nameof(NetRecvReliableTransforms), raw.AsSpan(0, SnapshotHeaderSize + count * SnapshotEntrySize).ToArray());
+				NetService.NetInstance.SendMessage(peerID, packet, TransferMode.Reliable, ReliableTransformChannel);
 			}
 		}
 	}
 
-	private void QueueSnapshot(List<BatchTransformData> batch)
+	private byte[]? BuildReliablePacket(List<(ushort Index, BatchTransformData Data)> entries, double baseTime)
+	{
+		if (entries.Count == 0) return null;
+
+		byte[] raw = NewUploadBatch(baseTime, entries.Count);
+		int offset = SnapshotHeaderSize;
+		foreach (var (index, data) in entries)
+		{
+			byte flags = (byte)((data.Lerp ? LerpFlag : 0) | (data.Rest ? RestFlag : 0));
+			WriteEntry(raw.AsSpan(offset), index, data.Transform, data.Time, baseTime, flags, data.Velocity, data.WriteSeq);
+			offset += SnapshotEntrySize;
+		}
+		return BuildRpcPacket(nameof(NetRecvReliableTransforms), raw);
+	}
+
+	private void QueueSnapshot(List<(Dynamic Dyn, BatchTransformData Data)> batch)
 	{
 		if (batch.Count == 0) return;
 
 		List<TransformIndexData> newIndices = [];
-		List<(ushort Index, SnapshotEntry Entry, int Owner)> entries = new(batch.Count);
-		foreach (BatchTransformData data in batch)
+		List<(SnapshotEntry Entry, int Owner)> entries = new(batch.Count);
+		foreach (var (dyn, data) in batch)
 		{
 			if (!_transformIndices.TryGetValue(data.ObjID, out ushort index))
 			{
@@ -783,39 +811,36 @@ public partial class NetworkTransformSync : Instance
 				newIndices.Add(new(data.ObjID, index));
 			}
 
-			Dynamic? dyn = NetService.Root.GetNetObjectFromID(data.ObjID) as Dynamic;
 			bool bridged = dyn is Physical physical && _bridges.ContainsKey(physical);
-			int owner = dyn == null || bridged ? 1 : dyn.NetTransformAuthority;
+			int owner = bridged ? 1 : dyn.NetTransformAuthority;
 			Vector3 spin = GetSpin(dyn);
+			Basis? parentBasis = null;
 			bool lerp = data.Lerp;
 			bool urgent = !data.Lerp;
-			if (dyn != null)
+			Vector3 position = ReadVector3(data.Transform);
+			if (data.Lerp && _lastQueued.TryGetValue(index, out var last) && data.Time > last.Time)
 			{
-				Vector3 position = ReadVector3(data.Transform);
-				if (data.Lerp && _lastQueued.TryGetValue(index, out var last) && data.Time > last.Time)
+				parentBasis = dyn.GetNetParentBasis();
+				Vector3 gravity = dyn.Motion.GetLocalGravity(parentBasis);
+				if (!data.Rest && NetMotion.ShouldSnap(last.Time, last.Position, last.Velocity, data.Time, position, data.Velocity, gravity))
 				{
-					Vector3 gravity = dyn.Motion.GetLocalGravity();
-					if (!data.Rest && NetMotion.ShouldSnap(last.Time, last.Position, last.Velocity, data.Time, position, data.Velocity, gravity))
-					{
-						lerp = false;
-						urgent = true;
-					}
-					else
-					{
-						urgent = (data.Velocity - last.Velocity - gravity * (float)Mathf.Min(data.Time - last.Time, 2 * TickInterval)).Length() > JumpSpeed;
-					}
+					lerp = false;
+					urgent = true;
 				}
-				_lastQueued[index] = (data.Time, position, data.Velocity);
+				else
+				{
+					urgent = (data.Velocity - last.Velocity - gravity * (float)Mathf.Min(data.Time - last.Time, 2 * TickInterval)).Length() > JumpSpeed;
+				}
 			}
-			Vector3 angular = Vector3.Zero;
-			if (data.Lerp && !data.Rest && dyn != null)
+			_lastQueued[index] = (data.Time, position, data.Velocity);
+			Vector3 localSpin = Vector3.Zero;
+			if (data.Lerp && !data.Rest && spin != Vector3.Zero)
 			{
-				angular = dyn.GetNetParentBasis().Orthonormalized().Transposed() * spin;
+				localSpin = (parentBasis ?? dyn.GetNetParentBasis()).Orthonormalized().Transposed() * spin;
 			}
-			Vector3 globalPosition = dyn?.GetGlobalPosition() ?? Vector3.Zero;
-			SnapshotEntry entry = new(data.Transform, data.Time, lerp, data.Rest, data.Velocity, globalPosition,
-				GetMaxPeriod(spin), _snapshotTick, angular, urgent);
-			entries.Add((index, entry, owner));
+			SnapshotEntry entry = new(index, data.Transform, data.Time, lerp, data.Rest, data.Velocity, localSpin,
+				dyn.GetGlobalPosition(), GetMaxPeriod(spin), urgent);
+			entries.Add((entry, owner));
 		}
 
 		if (newIndices.Count > 0)
@@ -823,22 +848,11 @@ public partial class NetworkTransformSync : Instance
 			Rpc(nameof(NetRecvTransformIndices), (int)_indexEpoch, SerializeUtils.Serialize<TransformIndexData[]>([.. newIndices]));
 		}
 
-		foreach (int peerID in NetService.NetInstance!.PeerIds)
+		foreach (var (peerID, peer) in _peerSnapshots)
 		{
-			if (!_peerSnapshots.TryGetValue(peerID, out PeerSnapshot? peer))
+			foreach (var (entry, owner) in entries)
 			{
-				peer = new();
-				_peerSnapshots[peerID] = peer;
-			}
-			foreach (var item in entries)
-			{
-				if (item.Owner == peerID) continue;
-				SnapshotEntry merged = item.Entry;
-				if (peer.Queued.TryGetValue(item.Index, out SnapshotEntry queued))
-				{
-					merged = queued.Urgent && !item.Entry.Urgent ? queued : item.Entry with { Since = queued.Since };
-				}
-				peer.Queued[item.Index] = merged;
+				if (owner != peerID) peer.Queue(entry, _snapshotTick);
 			}
 		}
 	}
@@ -864,26 +878,33 @@ public partial class NetworkTransformSync : Instance
 		return available;
 	}
 
+	/// <summary>
+	/// Deleted objects free their index themselves, this only catches those that disappeared in another way
+	/// </summary>
 	private void FreeDeletedIndices()
 	{
-		double now = World.LocalClock;
-		foreach (var (objID, index) in _transformIndices.Where(p => NetService.Root.GetNetObjectFromID(p.Key) == null).ToArray())
+		foreach (string objID in _transformIndices.Keys.Where(id => NetService.Root.GetNetObjectFromID(id) == null).ToArray())
 		{
-			_transformIndices.Remove(objID);
-			_transformIndexIDs.Remove(index);
-			_lastQueued.Remove(index);
-			_freeIndices.Enqueue((index, now));
-			foreach (PeerSnapshot peer in _peerSnapshots.Values)
-			{
-				peer.Forget(index);
-			}
+			FreeTransformIndex(objID);
 		}
 	}
 
-	private static Vector3 GetSpin(Dynamic? dyn)
+	internal void FreeTransformIndex(string objID)
+	{
+		if (!NetService.IsServer || !_transformIndices.Remove(objID, out ushort index)) return;
+		_transformIndexIDs.Remove(index);
+		_lastQueued.Remove(index);
+		_freeIndices.Enqueue((index, World.LocalClock));
+		foreach (PeerSnapshot peer in _peerSnapshots.Values)
+		{
+			peer.Forget(index);
+		}
+	}
+
+	private static Vector3 GetSpin(Dynamic dyn)
 	{
 		if (dyn is RigidBody body && !body.IsFrozen) return body.GDRigidBody.AngularVelocity;
-		if (dyn != null && dyn.TryGetNetVelocity(out _, out Vector3 angular)) return angular;
+		if (dyn.TryGetNetVelocity(out _, out Vector3 angular)) return angular;
 		return Vector3.Zero;
 	}
 
@@ -893,11 +914,6 @@ public partial class NetworkTransformSync : Instance
 		if (turn * 4 <= Mathf.Pi / 2) return 4;
 		if (turn * 2 <= Mathf.Pi / 2) return 2;
 		return 1;
-	}
-
-	private static Vector3 GetSpinToSend(SnapshotEntry entry, uint waited)
-	{
-		return entry.Angular.Length() * (waited + 1) * TickInterval > Mathf.Pi / 2 ? entry.Angular : Vector3.Zero;
 	}
 
 	private void SendSnapshots()
@@ -911,40 +927,13 @@ public partial class NetworkTransformSync : Instance
 		foreach (var (peerID, peer) in _peerSnapshots)
 		{
 			peer.Credit = Mathf.Min(peer.Credit + credit, SnapshotBurstBytes);
-			if (peer.Queued.Count == 0) continue;
+			if (!peer.HasQueued) continue;
 
 			Vector3? focus = NetService.Root.Players.GetPlayerFromPeerID(peerID)?.GetGlobalPosition();
-			bool hasView = _peerViews.TryGetValue(peerID, out var view) && World.LocalClock - view.Time < ViewTimeout;
+			bool hasView = _peerViews.TryGetValue(peerID, out PeerView view) && World.LocalClock - view.Time < ViewTimeout;
 			Vector3 origin = focus ?? Vector3.Zero;
 			_dueEntries.Clear();
-			int dueBytes = 0;
-			foreach (var (index, entry) in peer.Queued)
-			{
-				uint period = 4;
-				if (focus is Vector3 f)
-				{
-					bool moving = entry.Velocity.Length() > ImportantSpeed;
-					period = Math.Min(peer.UpdatePeriod(index, entry.Position.DistanceTo(f), moving), entry.MaxPeriod);
-				}
-				uint waited = _snapshotTick - entry.Since;
-				if (entry.Urgent || waited > period || (_snapshotTick + index) % period == 0)
-				{
-					int size = CompactEntrySize(entry.Transform, entry.Rest, entry.Velocity, GetSpinToSend(entry, waited), origin);
-					float priority;
-					if (entry.Urgent)
-					{
-						priority = UrgentPriority * (waited + 1);
-					}
-					else
-					{
-						bool important = IsImportant(entry) || peer.Fast.Contains(index) || waited >= MaxWaitTicks;
-						priority = (float)Math.Max(waited, 1) / period * (important ? ImportantPriority : 1f);
-					}
-					if (hasView && waited < MaxWaitTicks) priority *= view.Relevance(entry.Position);
-					_dueEntries.Add(new(index, period, priority, size));
-					dueBytes += size;
-				}
-			}
+			int dueBytes = peer.CollectDue(_dueEntries, _snapshotTick, focus, hasView ? view : null);
 			if (_dueEntries.Count == 0) continue;
 
 			uint throttle = (uint)((dueBytes + SnapshotTickBytes - 1) / SnapshotTickBytes);
@@ -953,30 +942,23 @@ public partial class NetworkTransformSync : Instance
 				_dueEntries.Sort((a, b) => b.Priority.CompareTo(a.Priority));
 			}
 
-			byte[] packet = new byte[MaxSnapshotPacketSize];
 			int length = CompactHeaderSize;
 			foreach (DueEntry due in _dueEntries)
 			{
-				SnapshotEntry entry = peer.Queued[due.Index];
-				if (due.Size > peer.Credit + (entry.Urgent ? SnapshotBurstBytes : 0)) continue;
+				if (due.Size > peer.Credit + (due.Entry.IsUrgent ? SnapshotBurstBytes : 0)) continue;
 				if (length + due.Size > MaxSnapshotPacketSize)
 				{
-					SendSnapshotPacket(peerID, packet, length, baseTime, origin, throttle);
+					SendSnapshotPacket(peerID, _snapshotPacket, length, baseTime, origin, throttle);
 					length = CompactHeaderSize;
 				}
 
-				peer.Queued.Remove(due.Index);
+				peer.MarkSent(due.Entry);
 				peer.Credit -= due.Size;
-				if (entry.Velocity.Length() > ImportantSpeed) peer.Fast.Add(due.Index);
-				else peer.Fast.Remove(due.Index);
-				int periodBits = due.Period >= 4 ? 2 : due.Period >= 2 ? 1 : 0;
-				byte flags = (byte)((entry.Lerp ? LerpFlag : 0) | (periodBits << PeriodShift) | (entry.Rest ? RestFlag : 0));
-				Vector3 spin = GetSpinToSend(entry, _snapshotTick - entry.Since);
-				length += WriteCompactEntry(packet.AsSpan(length), due.Index, entry.Transform, entry.Time, baseTime, flags, entry.Velocity, spin, origin);
+				length += due.Entry.Write(_snapshotPacket.AsSpan(length), baseTime, due.Period, due.Waited, origin);
 			}
 			if (length > CompactHeaderSize)
 			{
-				SendSnapshotPacket(peerID, packet, length, baseTime, origin, throttle);
+				SendSnapshotPacket(peerID, _snapshotPacket, length, baseTime, origin, throttle);
 			}
 		}
 	}
@@ -991,17 +973,12 @@ public partial class NetworkTransformSync : Instance
 		NetService.NetInstance!.SendMessage(peerID, data, TransferMode.Unreliable, TransformChannel);
 	}
 
-	private static bool IsImportant(SnapshotEntry entry)
-	{
-		return entry.Velocity == Vector3.Zero || entry.Velocity.Length() > ImportantSpeed;
-	}
-
 	private void DropQueuedSnapshot(string objID)
 	{
 		if (!_transformIndices.TryGetValue(objID, out ushort index)) return;
 		foreach (PeerSnapshot peer in _peerSnapshots.Values)
 		{
-			peer.Queued.Remove(index);
+			peer.Drop(index);
 		}
 	}
 
@@ -1011,7 +988,10 @@ public partial class NetworkTransformSync : Instance
 		_transformIndexIDs.Clear();
 		_freeIndices.Clear();
 		_lastQueued.Clear();
-		_peerSnapshots.Clear();
+		foreach (int peerID in _peerSnapshots.Keys.ToArray())
+		{
+			_peerSnapshots[peerID] = new(SnapshotBurstBytes);
+		}
 		_nextIndex = 0;
 		_indexEpoch++;
 	}
@@ -1159,11 +1139,12 @@ public partial class NetworkTransformSync : Instance
 			{
 				dyn.UpdateTransformFromNet(entry.Transform, true, (entry.Flags & LerpFlag) != 0, entry.Time, 1,
 					(entry.Flags & RestFlag) != 0, entry.Velocity);
-				if (entry.WriteSeq != 0 && dyn.NetTransformAuthority == NetService.LocalPeerID) dyn.AckedServerWrite = entry.WriteSeq;
+				if (entry.WriteSeq != 0) dyn.AckedServerWrite = entry.WriteSeq;
 			}
 			else if (!NetService.ReplicateSync.IsRemoved(objID))
 			{
 				_pendingTransforms[objID] = new() { Transform = entry.Transform, FromPeer = RemoteSenderId, SentAt = baseTime };
+				if (entry.WriteSeq != 0) _pendingWriteAcks[objID] = (entry.WriteSeq, World.LocalClock);
 			}
 		}
 	}
@@ -1189,69 +1170,7 @@ public partial class NetworkTransformSync : Instance
 		Vector3? Velocity,
 		double Since);
 
-	private readonly record struct SnapshotEntry(
-		byte[] Transform,
-		double Time,
-		bool Lerp,
-		bool Rest,
-		Vector3 Velocity,
-		Vector3 Position,
-		uint MaxPeriod,
-		uint Since,
-		Vector3 Angular,
-		bool Urgent);
-
-	private readonly record struct DueEntry(ushort Index, uint Period, float Priority, int Size);
-
 	private readonly record struct HeldSnapshot(ushort Index, TransformPayloadDto Transform, byte Flags, double Time, Vector3 Velocity, Vector3 Spin, double ReceivedAt);
-
-	private readonly record struct PeerView(Vector3 Origin, Vector3 Forward, double Time)
-	{
-		private const float ViewCos = 0.3f;
-		private const float ViewNear = 100;
-		private const float BehindWeight = 0.25f;
-		private const float MinRelevance = 0.05f;
-
-		public float Relevance(Vector3 position)
-		{
-			Vector3 offset = position - Origin;
-			float distance = offset.Length();
-			if (distance < 0.001f) return 1;
-			float facing = offset.Dot(Forward) / distance > ViewCos ? 1 : BehindWeight;
-			return Mathf.Max(facing * Mathf.Min(1, ViewNear / distance), MinRelevance);
-		}
-	}
-
-	private sealed class PeerSnapshot
-	{
-		private const float NearDistance = 256;
-		private const float MidDistance = 512;
-		private const float TierHysteresis = 0.1f;
-
-		public readonly Dictionary<ushort, SnapshotEntry> Queued = [];
-		public readonly HashSet<ushort> Fast = [];
-		public int Credit = SnapshotBurstBytes;
-		private readonly Dictionary<ushort, uint> _periods = [];
-
-		public void Forget(ushort index)
-		{
-			Queued.Remove(index);
-			Fast.Remove(index);
-			_periods.Remove(index);
-		}
-
-		public uint UpdatePeriod(ushort index, float distance, bool moving)
-		{
-			uint closer = PeriodFor(distance / (1 + TierHysteresis));
-			uint farther = PeriodFor(distance / (1 - TierHysteresis));
-			uint period = _periods.TryGetValue(index, out uint current) ? Math.Clamp(current, closer, farther) : PeriodFor(distance);
-			if (moving && current != 0 && period > current) period = current;
-			_periods[index] = period;
-			return period;
-		}
-
-		private static uint PeriodFor(float distance) => distance < NearDistance ? 1u : distance < MidDistance ? 2u : 4u;
-	}
 
 	private struct PendingTransform()
 	{

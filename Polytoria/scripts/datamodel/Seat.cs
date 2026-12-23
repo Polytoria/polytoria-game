@@ -27,7 +27,13 @@ public partial class Seat : Part
 			}
 			return _occupant;
 		}
-		set => _occupant = value;
+		set
+		{
+			if (_occupant == value) return;
+			_occupant = value;
+			// The sit and jump RPCs set the occupant on every peer
+			OnPropertyChanged(syncToNet: false);
+		}
 	}
 
 	[Editable, ScriptProperty, DefaultValue(true)]

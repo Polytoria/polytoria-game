@@ -6,6 +6,7 @@ using Polytoria.Datamodel;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 
 namespace Polytoria.Formats;
@@ -35,6 +36,7 @@ internal static partial class DatamodelMetaRegistry
 {
 	private static readonly Dictionary<Type, DatamodelMetaProp[]> _declaredProps = [];
 	private static readonly ConcurrentDictionary<Type, Dictionary<string, DatamodelMetaProp>> _resolvedProps = [];
+	private static readonly ConcurrentDictionary<Type, DatamodelMetaProp[]> _cloneProps = [];
 
 	static DatamodelMetaRegistry()
 	{
@@ -69,5 +71,11 @@ internal static partial class DatamodelMetaRegistry
 	internal static Dictionary<string, DatamodelMetaProp> GetProps(Type type)
 	{
 		return _resolvedProps.GetOrAdd(type, Resolve);
+	}
+
+	internal static DatamodelMetaProp[] GetCloneProps(Type type)
+	{
+		return _cloneProps.GetOrAdd(type, static t => [.. GetProps(t).Values.Where(
+			static prop => (prop.IsEditable || prop.HasCloneInclude) && !prop.HasCloneIgnore && prop.Property.CanWrite)]);
 	}
 }

@@ -23,6 +23,7 @@ public sealed partial class Sound : Dynamic
 	public const float SoundDistanceMultipler = 1.25f;
 	private const float MinPitch = 1.17549435E-38f; // smallest float above denormals
 	private const float MaxVolume = 2f;
+	private const string LoopingParameter = "parameters/looping";
 	private AudioStreamPlayer? _audioPlayer;
 	private AudioStreamPlayer3D? _audioPlayer3D;
 	private bool _playAfterLoad = false;
@@ -52,12 +53,7 @@ public sealed partial class Sound : Dynamic
 		get => _asset;
 		set
 		{
-			if (_asset != null && _asset != value)
-			{
-				_asset.ResourceLoaded -= OnResourceLoaded;
-				_asset.UnlinkFrom(this);
-			}
-			_asset = value;
+			ResourceAsset.Assign(ref _asset, value, this, OnResourceLoaded);
 
 			_audioPlayer?.Stream = null;
 			_audioPlayer3D?.Stream = null;
@@ -66,8 +62,6 @@ public sealed partial class Sound : Dynamic
 			if (_asset != null)
 			{
 				Loading = true;
-				_asset.LinkTo(this);
-				_asset.ResourceLoaded += OnResourceLoaded;
 
 				if (_asset.IsResourceLoaded && _asset.Resource != null)
 				{
@@ -148,8 +142,7 @@ public sealed partial class Sound : Dynamic
 		set
 		{
 			_loop = value;
-
-			SetStreamLoop(_currentStream, value);
+			UpdateLoop();
 			OnPropertyChanged();
 		}
 	}
@@ -167,8 +160,7 @@ public sealed partial class Sound : Dynamic
 			}
 
 			_loopStart = value;
-
-			SetStreamLoopStart(_currentStream, value);
+			UpdateLoopStart();
 			OnPropertyChanged();
 		}
 	}
@@ -195,6 +187,7 @@ public sealed partial class Sound : Dynamic
 			_paused = value;
 			_audioPlayer?.StreamPaused = value;
 			_audioPlayer3D?.StreamPaused = value;
+			if (!value) UpdateLoopStart();
 			OnPropertyChanged();
 		}
 	}
@@ -207,6 +200,7 @@ public sealed partial class Sound : Dynamic
 		{
 			_maxDistance = value;
 			UpdateMaxDistance();
+			OnPropertyChanged();
 		}
 	}
 
@@ -300,6 +294,9 @@ public sealed partial class Sound : Dynamic
 
 	private void CreateAudioPlayer()
 	{
+		bool wasPlaying = IsPlayerActive;
+		float position = Time;
+
 		_audioPlayer?.QueueFree();
 		_audioPlayer3D?.QueueFree();
 
@@ -337,6 +334,10 @@ public sealed partial class Sound : Dynamic
 		UpdateMaxDistance();
 		UpdateVolume();
 		UpdatePitch();
+		UpdatePan();
+		UpdateLoop();
+
+		if (wasPlaying) PlayFrom(position);
 	}
 
 	private void CleanupAudioPlayer()
@@ -380,6 +381,64 @@ public sealed partial class Sound : Dynamic
 		_efPanner?.Pan = _pan;
 	}
 
+	private void UpdateLoop()
+	{
+		// The stream is shared by every sound with the same audio, looping is set on the player instead
+		_audioPlayer?.Set(LoopingParameter, _loop);
+		_audioPlayer3D?.Set(LoopingParameter, _loop);
+	}
+
+	private void UpdateLoopStart()
+	{
+		// Without a loaded stream this runs again from OnResourceLoaded
+		if (_prevAsset == null || _currentStream == null) return;
+
+		if (_currentStream == _prevAsset)
+		{
+			// Replacing the stream would end a paused playback, so that waits until it is unpaused
+			if (_loopStart == 0 || (Playing && _paused)) return;
+
+			UsePrivateStream(_currentStream);
+		}
+
+		switch (_currentStream)
+		{
+			case AudioStreamMP3 aStream:
+				aStream.LoopOffset = _loopStart;
+				break;
+			case AudioStreamOggVorbis aStream:
+				aStream.LoopOffset = _loopStart;
+				break;
+				// unused in Polytoria
+				//case AudioStreamWav aStream:
+		}
+	}
+
+	/// <summary>
+	/// Continues with a copy of the shared stream, which this sound is free to change
+	/// </summary>
+	private void UsePrivateStream(AudioStream shared)
+	{
+		bool wasPlaying = IsPlayerActive;
+		float position = Time;
+
+		_currentStream = (AudioStream)shared.Duplicate();
+		_audioPlayer?.Stream = _currentStream;
+		_audioPlayer3D?.Stream = _currentStream;
+		UpdateLoop();
+
+		if (wasPlaying) PlayFrom(position);
+	}
+
+	// False while paused, unlike Playing
+	private bool IsPlayerActive => _audioPlayer?.Playing ?? _audioPlayer3D?.Playing ?? false;
+
+	private void PlayFrom(float position)
+	{
+		_audioPlayer?.Play(position);
+		_audioPlayer3D?.Play(position);
+	}
+
 	private void CreatePTAudioAsset()
 	{
 		Loading = true;
@@ -407,8 +466,9 @@ public sealed partial class Sound : Dynamic
 	{
 		if (Paused)
 		{
+			bool resumes = Playing || _playAfterLoad;
 			Paused = false;
-			return;
+			if (resumes) return;
 		}
 		InternalPlay();
 
@@ -528,7 +588,7 @@ public sealed partial class Sound : Dynamic
 
 			clone.Finished += f;
 
-			SetStreamLoop(clone.Stream, false);
+			clone.Set(LoopingParameter, false);
 			clone.Play();
 		}
 
@@ -548,13 +608,14 @@ public sealed partial class Sound : Dynamic
 
 			clone3D.Finished += f;
 
-			SetStreamLoop(clone3D.Stream, false);
+			clone3D.Set(LoopingParameter, false);
 			clone3D.Play();
 		}
 	}
 
 	private void InternalStop()
 	{
+		_playAfterLoad = false;
 		Playing = false;
 		if (HasAuthority)
 		{
@@ -589,36 +650,6 @@ public sealed partial class Sound : Dynamic
 		{
 			_playAfterLoad = false;
 			InternalPlay();
-		}
-	}
-
-	private static void SetStreamLoop(AudioStream? stream, bool val)
-	{
-		switch (stream)
-		{
-			case AudioStreamMP3 aStream:
-				aStream.Loop = val;
-				break;
-			case AudioStreamOggVorbis aStream:
-				aStream.Loop = val;
-				break;
-				// unused in Polytoria
-				//case AudioStreamWav aStream:
-		}
-	}
-
-	private static void SetStreamLoopStart(AudioStream? stream, float val)
-	{
-		switch (stream)
-		{
-			case AudioStreamMP3 aStream:
-				aStream.LoopOffset = val;
-				break;
-			case AudioStreamOggVorbis aStream:
-				aStream.LoopOffset = val;
-				break;
-				// unused in Polytoria
-				//case AudioStreamWav aStream:
 		}
 	}
 }

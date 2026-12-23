@@ -45,7 +45,8 @@ public partial class CreatorEntry : Node
 		cmdargs.TryGetValue("proj", out string? creatorFilePath);
 		if (creatorFilePath != null)
 		{
-			_ = CreatorService.Singleton.CreateNewSession(creatorFilePath);
+			// The interface is not ready yet
+			PT.CallDeferred(() => _ = CreatorService.Singleton.CreateNewSession(creatorFilePath));
 		}
 
 		// Import legacy world cmd arguments

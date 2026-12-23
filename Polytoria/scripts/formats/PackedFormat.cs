@@ -31,6 +31,7 @@ public static partial class PackedFormat
 {
 	internal const string MetaExtension = ".meta";
 	private const int MaxParallelism = 10;
+	private const int MaxDeflateRatio = 1032;
 
 	internal static string GetStamp()
 	{
@@ -61,12 +62,17 @@ public static partial class PackedFormat
 		File.WriteAllText(metaPath, JsonSerializer.Serialize(dict, ProjectJSONGenerationContext.Default.DictionaryStringString));
 	}
 
-	public static async Task<byte[]> PackProject(string projectPath, IProgress<LoadOverlayProgress>? progress = null)
+	public static Task<byte[]> PackProject(string projectPath, IProgress<LoadOverlayProgress>? progress = null)
+	{
+		return Globals.RunInBackground(() => PackProjectToBytes(projectPath, progress, CompressionLevel.Optimal));
+	}
+
+	private static byte[] PackProjectToBytes(string projectPath, IProgress<LoadOverlayProgress>? progress, CompressionLevel compression)
 	{
 		using MemoryStream stream = new();
 		using (ZipArchive archive = new(stream, ZipArchiveMode.Create, true))
 		{
-			await PackProjectToArchive(projectPath, archive, progress);
+			PackProjectToArchive(projectPath, archive, progress, compression);
 		}
 		return stream.ToArray();
 	}
@@ -81,7 +87,7 @@ public static partial class PackedFormat
 		return stream.ToArray();
 	}
 
-	public static async Task PackProjectToArchive(string projectPath, ZipArchive archive, IProgress<LoadOverlayProgress>? progress = null)
+	private static void PackProjectToArchive(string projectPath, ZipArchive archive, IProgress<LoadOverlayProgress>? progress, CompressionLevel compression)
 	{
 		string metaJsonPath = projectPath.PathJoin(Globals.ProjectMetaFileName);
 		string inputJsonPath = projectPath.PathJoin(Globals.ProjectInputMapName);
@@ -167,11 +173,11 @@ public static partial class PackedFormat
 			MaxDegreeOfParallelism = Math.Min(MaxParallelism, System.Environment.ProcessorCount)
 		};
 
-		await Parallel.ForEachAsync(filesToProcess, parallelOptions, async (fileInfo, ct) =>
+		Parallel.ForEach(filesToProcess, parallelOptions, fileInfo =>
 		{
 			var (id, linkedPath, originPath) = fileInfo;
 
-			byte[] fileData = await File.ReadAllBytesAsync(originPath, ct);
+			byte[] fileData = File.ReadAllBytes(originPath);
 			fileContents[linkedPath] = fileData;
 
 			int current = Interlocked.Increment(ref readCount);
@@ -197,7 +203,7 @@ public static partial class PackedFormat
 
 			if (fileContents.TryGetValue(linkedPath, out byte[]? fileData))
 			{
-				ZipArchiveEntry entry = archive.CreateEntry(linkedPath);
+				ZipArchiveEntry entry = archive.CreateEntry(linkedPath, compression);
 				using Stream entryStream = entry.Open();
 				entryStream.Write(fileData);
 			}
@@ -312,10 +318,13 @@ public static partial class PackedFormat
 		indexWriter.Write(indexJson);
 	}
 
-	public static async Task PackProjectToFile(string projectPath, string filePath, IProgress<LoadOverlayProgress>? progress = null)
+	public static Task PackProjectToFile(string projectPath, string filePath, IProgress<LoadOverlayProgress>? progress = null, CompressionLevel compression = CompressionLevel.Optimal)
 	{
-		byte[] data = await PackProject(projectPath, progress);
-		File.WriteAllBytes(filePath, data);
+		return Globals.RunInBackground(() =>
+		{
+			File.WriteAllBytes(filePath, PackProjectToBytes(projectPath, progress, compression));
+			return true;
+		});
 	}
 
 	public static async Task PackModelToFile(Instance model, string filePath)
@@ -413,21 +422,7 @@ public static partial class PackedFormat
 		CreatorProjectMetadata metadata;
 
 		// Preload files
-		Dictionary<string, byte[]> files = [];
-
-		foreach (ZipArchiveEntry entry in archive.Entries)
-		{
-			if (entry.FullName.EndsWith('/')) continue; // Skip directories
-			using Stream entryStream = entry.Open();
-			using MemoryStream ms = new();
-			entryStream.CopyTo(ms);
-
-			byte[] content = ms.ToArray();
-			string relativePath = entry.FullName.SanitizePath();
-
-			files[relativePath] = content;
-		}
-
+		Dictionary<string, byte[]> files = ReadEntries(archive);
 		root.IO.FileStructure = files;
 
 		// Read index
@@ -487,6 +482,27 @@ public static partial class PackedFormat
 		LoadPackedWorldFromArchive(root, archive, entryPath);
 	}
 
+	private static Dictionary<string, byte[]> ReadEntries(ZipArchive archive)
+	{
+		Dictionary<string, byte[]> files = [];
+
+		foreach (ZipArchiveEntry entry in archive.Entries)
+		{
+			if (entry.FullName.EndsWith('/')) continue; // Skip directories
+
+			using Stream entryStream = entry.Open();
+
+			// The declared length can be wrong. It is only the initial capacity, and at most what deflate can expand the data to
+			long capacity = Math.Min(entry.Length, entry.CompressedLength * MaxDeflateRatio);
+			using MemoryStream content = new((int)Math.Min(capacity, Array.MaxLength));
+			entryStream.CopyTo(content);
+
+			files[entry.FullName.SanitizePath()] = content.Length == content.Capacity ? content.GetBuffer() : content.ToArray();
+		}
+
+		return files;
+	}
+
 	public static ModelData? ReadModelData(byte[] data)
 	{
 		using MemoryStream stream = new(data);
@@ -496,39 +512,17 @@ public static partial class PackedFormat
 
 	private static ModelData? ReadModelDataFromArchive(ZipArchive archive)
 	{
-		ZipArchiveEntry? entryFile = archive.GetEntry("model.ptmodel");
-		if (entryFile == null) return null;
+		if (archive.GetEntry("model.ptmodel") == null) return null;
 
-		List<string> files = [.. archive.Entries
-			.Where(e => !e.FullName.EndsWith('/'))
-			.Select(e => e.FullName.SanitizePath())];
-
-		using Stream entryStream = entryFile.Open();
-		using MemoryStream ms = new();
-		entryStream.CopyTo(ms);
-		byte[] entryByte = ms.ToArray();
-
-		PolyFormat.PolyRootData rootData = PolyFormat.ReadRootDataBytes(entryByte);
+		Dictionary<string, byte[]> fileContents = ReadEntries(archive);
+		PolyFormat.PolyRootData rootData = PolyFormat.ReadRootDataBytes(fileContents["model.ptmodel"]);
 
 		if (rootData.Objects.Length == 0) return null;
 
-		string packedModelName = rootData.Objects[0].Name;
-
-		Dictionary<string, byte[]> fileContents = [];
-		foreach (ZipArchiveEntry entry in archive.Entries)
-		{
-			if (entry.FullName.EndsWith('/')) continue;
-
-			using Stream stream = entry.Open();
-			using MemoryStream memStream = new();
-			stream.CopyTo(memStream);
-			fileContents[entry.FullName.SanitizePath()] = memStream.ToArray();
-		}
-
 		return new()
 		{
-			ModelName = packedModelName,
-			Files = [.. files],
+			ModelName = rootData.Objects[0].Name,
+			Files = [.. fileContents.Keys],
 			RootData = rootData,
 			FileContents = fileContents
 		};

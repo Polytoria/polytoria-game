@@ -27,6 +27,7 @@ public partial class Animator : Instance
 	private static readonly StringName DynBlendPath = "parameters/DynBlend/blend_amount";
 	private static readonly Dictionary<string, StringName> _oneShotActiveParams = [];
 	private float _targetDynBlendValue = 0f;
+	private float _currentDynBlendValue = 0f;
 	public HashSet<string> AnimationList = [];
 	public Dictionary<string, MeshAnimationAsset> AnimationAssetList = [];
 
@@ -36,6 +37,7 @@ public partial class Animator : Instance
 
 	private string? _currentOneShot;
 	private string? _pendingOneShot;
+	internal bool IsPlayingOneShot => _targetDynBlendValue != 0 && (_currentOneShot != null || _pendingOneShot != null);
 
 	private string _currentAnimation = "";
 	private bool _queuePostAnimationImport = false;
@@ -149,6 +151,7 @@ public partial class Animator : Instance
 		{
 			_hasDynBlend = true;
 			_dynBlend = (AnimationNodeBlend2)_blendTreeRoot.GetNode("DynBlend");
+			_currentDynBlendValue = (float)AnimationTree.Get(DynBlendPath);
 		}
 
 		if (!_blendTreeRoot.HasNode("DynBlendTree"))
@@ -213,18 +216,18 @@ public partial class Animator : Instance
 		base.Process(delta);
 		if (_dynBlend == null || AnimationTree == null)
 			return;
+		if (_currentDynBlendValue == _targetDynBlendValue && _pendingOneShot == null && _currentOneShot == null) return;
 		if (!Node.IsInstanceValid(AnimationTree)) return;
 
 		// Smooth step toward target
-		float currentValue = (float)AnimationTree.Get(DynBlendPath);
-		if (currentValue != _targetDynBlendValue)
+		if (_currentDynBlendValue != _targetDynBlendValue)
 		{
-			float newValue = Mathf.Lerp(currentValue, _targetDynBlendValue, MathUtils.ExpDecay((float)delta, BlendSpeed));
+			float newValue = Mathf.Lerp(_currentDynBlendValue, _targetDynBlendValue, MathUtils.ExpDecay((float)delta, BlendSpeed));
 			if (Mathf.Abs(newValue - _targetDynBlendValue) < 0.0001f)
 			{
 				newValue = _targetDynBlendValue;
 			}
-			AnimationTree.Set(DynBlendPath, newValue);
+			SetDynBlend(newValue);
 		}
 
 		// Check if pending oneshot became active
@@ -247,14 +250,25 @@ public partial class Animator : Instance
 			// the animation finished or was aborted
 			if (!isActive)
 			{
-				_dynPlayback.Start("End");
-				_targetDynBlendValue = 0f;
-
-				// Snap back to zero dynblend
-				AnimationTree.Set(DynBlendPath, 0);
 				_currentOneShot = null;
+				EndOneShot();
 			}
 		}
+	}
+
+	private void EndOneShot()
+	{
+		_dynPlayback.Start("End");
+		_targetDynBlendValue = 0f;
+
+		// Snap back to zero dynblend, fading out would show the rest pose
+		SetDynBlend(0);
+	}
+
+	private void SetDynBlend(float value)
+	{
+		_currentDynBlendValue = value;
+		AnimationTree.Set(DynBlendPath, value);
 	}
 
 	private static StringName GetOneShotActiveParam(string oneShotPath)
@@ -309,6 +323,7 @@ public partial class Animator : Instance
 				if (prevLib == animLib) return;
 
 				prevLib = animLib;
+				MakeTreeUnique();
 				AnimPlay.AddAnimationLibrary(internalKey, animLib);
 				AnimationTree.AddAnimationLibrary(internalKey, animLib);
 
@@ -356,16 +371,29 @@ public partial class Animator : Instance
 		asset.LoadResource();
 	}
 
+	/// <summary>
+	/// Characters share one animation tree, custom animations must only be added to a copy of it
+	/// </summary>
+	private void MakeTreeUnique()
+	{
+		string lastNodeName = _lastNodeName;
+		string lastNodeNameInDynState = _lastNodeNameInDynState;
+		AnimationTree.TreeRoot = (AnimationRootNode)AnimationTree.TreeRoot.Duplicate(true);
+		AnimatorInit();
+		_lastNodeName = lastNodeName;
+		_lastNodeNameInDynState = lastNodeNameInDynState;
+	}
+
 	internal void ImportAnimationRaw(string animationKey, string animationName, Godot.Animation.LoopModeEnum loopMode = Godot.Animation.LoopModeEnum.Linear)
 	{
+		AnimationList.Add(animationKey);
+
 		string filteredAnimKey = animationKey.Replace('/', '_');
 		if (_dynTrack.HasNode(filteredAnimKey))
 		{
 			// already exists
 			return;
 		}
-
-		AnimationList.Add(animationKey);
 
 		// Create animation node
 		AnimationNodeAnimation animationNode = new()
@@ -391,25 +419,30 @@ public partial class Animator : Instance
 	{
 		string oneshotKey = animationKey.Replace('/', '_') + "_oneshot";
 		string animKey = animationKey.Replace('/', '_') + "_anim";
-		if (_blendTree.HasNode(oneshotKey) || _blendTree.HasNode(animKey))
-		{
-			// already exists
-			return;
-		}
 		AnimationList.Add(animationKey);
 
-		AnimationNodeAnimation animationNode = new() { Animation = animationName };
-
 		AnimationNodeBlendTree targetTree = _blendTreeRoot;
+		string lastNodeName = _lastNodeName;
 
 		if (!impluse)
 		{
 			targetTree = _blendTree;
+			lastNodeName = _lastNodeNameInDynState;
+			_lastNodeNameInDynState = oneshotKey;
 		}
 		else
 		{
 			_impluseOneShots.Add(animationKey);
+			_lastNodeName = oneshotKey;
 		}
+
+		if (targetTree.HasNode(oneshotKey))
+		{
+			// already exists
+			return;
+		}
+
+		AnimationNodeAnimation animationNode = new() { Animation = animationName };
 
 		// Animation -> OneShot
 		AnimationNodeOneShot animationOneShot = new();
@@ -419,16 +452,8 @@ public partial class Animator : Instance
 
 		// Disconnect previous output
 		targetTree.DisconnectNode("output", 0);
-		if (!impluse)
-		{
-			// OneShot -> Last node in DynState
-			targetTree.ConnectNode(oneshotKey, 0, _lastNodeNameInDynState);
-		}
-		else
-		{
-			// OneShot -> Last node
-			targetTree.ConnectNode(oneshotKey, 0, _lastNodeName);
-		}
+		// OneShot -> Last node
+		targetTree.ConnectNode(oneshotKey, 0, lastNodeName);
 		// Oneshot -> output
 		targetTree.ConnectNode("output", 0, oneshotKey);
 
@@ -442,15 +467,6 @@ public partial class Animator : Instance
 			{
 				animationOneShot.SetFilterPath(anim.TrackGetPath(i), true);
 			}
-		}
-
-		if (impluse)
-		{
-			_lastNodeName = oneshotKey;
-		}
-		else
-		{
-			_lastNodeNameInDynState = oneshotKey;
 		}
 	}
 
@@ -525,6 +541,9 @@ public partial class Animator : Instance
 		// Call on next frame, wait for stop to run properly
 		Callable.From(() =>
 		{
+			// Stopped or replaced in the meantime
+			if (CurrentAnimation != animationKey) return;
+
 			if (_dynTrack.HasNode(filteredAnimKey))
 			{
 				_dynPlayback.Start(filteredAnimKey);
@@ -564,8 +583,8 @@ public partial class Animator : Instance
 	[ScriptMethod]
 	public void StopAnimation()
 	{
-		// If dynblend value is already none, return
-		if (_targetDynBlendValue == 0) return;
+		// Nothing is playing or about to start
+		if (_targetDynBlendValue == 0 && CurrentAnimation == "") return;
 		InternalStopAnimation();
 
 		if (HasAuthority)
@@ -577,7 +596,7 @@ public partial class Animator : Instance
 	[ScriptMethod]
 	public void StopOneShotAnimation()
 	{
-		AbortCurrentOneShot();
+		InternalStopOneShot();
 
 		if (HasAuthority)
 		{
@@ -595,7 +614,7 @@ public partial class Animator : Instance
 	[NetRpc(AuthorityMode.Authority, TransferMode = TransferMode.Reliable)]
 	private void NetAbortOneShot()
 	{
-		AbortCurrentOneShot();
+		InternalStopOneShot();
 	}
 
 	private void InternalStopAnimation()
@@ -605,13 +624,23 @@ public partial class Animator : Instance
 		_targetDynBlendValue = 0;
 	}
 
-	private void AbortCurrentOneShot()
+	private void InternalStopOneShot()
 	{
-		if (_currentOneShot != null)
+		if (AbortCurrentOneShot())
 		{
-			AnimationTree.Set(_currentOneShot + "/request", (int)AnimationNodeOneShot.OneShotRequest.Abort);
-			_currentOneShot = null;
+			EndOneShot();
 		}
+	}
+
+	private bool AbortCurrentOneShot()
+	{
+		string? oneShot = _currentOneShot ?? _pendingOneShot;
+		if (oneShot == null) return false;
+
+		AnimationTree.Set(oneShot + "/request", (int)AnimationNodeOneShot.OneShotRequest.Abort);
+		_currentOneShot = null;
+		_pendingOneShot = null;
+		return true;
 	}
 
 	// We need this for now since memory pack doesn't like dictionaries in release builds

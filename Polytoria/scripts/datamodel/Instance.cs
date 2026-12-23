@@ -34,17 +34,38 @@ public partial class Instance : NetworkedObject
 	private string? _legacyName = null;
 	private string[] _tags = [];
 	private bool _archivable;
-	internal readonly Dictionary<string, Instance> legacyChild = [];
+	private Dictionary<string, Instance>? _legacyChild;
+	internal Dictionary<string, Instance> legacyChild => _legacyChild ??= [];
 	private bool _isHidden = false;
 	private bool _editableChildren;
 	private FileLinkAsset? _linkedModel;
 	private Instance? _modelRoot;
 
-	internal Dictionary<string, Instance> NameToChild = [];
+	private Dictionary<string, Instance>? _nameToChild;
+	internal Dictionary<string, Instance> NameToChild => _nameToChild ??= [];
 	internal HashSet<string>? DuplicateNames;
 	internal HashSet<string>? DuplicateLegacyNames;
 	internal List<Instance> Children = [];
-	internal int Index = 0;
+	private int _index;
+	private bool _childIndicesDirty;
+
+	/// <summary>
+	/// Set while this instance is included in <see cref="World.InstanceCount"/>
+	/// </summary>
+	internal bool CountedInTree;
+
+	/// <summary>
+	/// Position in the children of the parent
+	/// </summary>
+	internal int Index
+	{
+		get
+		{
+			if (NetworkParent is Instance { _childIndicesDirty: true } parent) parent.RenumberChildren();
+			return _index;
+		}
+		set => _index = value;
+	}
 
 	[ScriptProperty, IgnoreCleanup]
 	public Instance? Parent
@@ -112,15 +133,17 @@ public partial class Instance : NetworkedObject
 			bool isTemp = false;
 			bool chunkOverride = false;
 			bool oldParentIsTemp = false;
-			NetworkedObject[]? descendants = GetReplicateDescendants();
+			bool wasInTemporary = IsInTemporary;
+			NetworkedObject[] descendants = wasInTemporary ? GetReplicateDescendants() : [];
 
 			if (Root != null && value != null)
 			{
-				oldParentIsTemp = oldParent == Root.TemporaryContainer;
+				Temporary temporary = Root.TemporaryContainer;
+				oldParentIsTemp = oldParent == temporary;
 				chunkOverride = Root.Network != null && Root.Network.IsServer && oldParentIsTemp && !AutoReplicate;
-				isTemp = value == Root.TemporaryContainer || value.IsDescendantOf(Root.TemporaryContainer);
+				isTemp = value == temporary || value.IsDescendantOf(temporary);
 
-				if (IsInTemporary && !isTemp)
+				if (wasInTemporary && !isTemp)
 				{
 					if (chunkOverride)
 					{
@@ -146,7 +169,7 @@ public partial class Instance : NetworkedObject
 					}).CallDeferred();
 				}
 
-				// Rerun name enforcement in case of reparenting from temp
+				// Rerun name enforcement in case of reparenting from temp, the only place where names are not kept unique
 				foreach (NetworkedObject item in descendants)
 				{
 					if (item is Instance preI)
@@ -284,22 +307,10 @@ public partial class Instance : NetworkedObject
 		get => _linkedModel;
 		set
 		{
-			if (_linkedModel != null && _linkedModel != value)
-			{
-				_linkedModel.UnlinkFrom(this);
-			}
-			_linkedModel = value;
-			if (_linkedModel != null)
-			{
-				_linkedModel.LinkTo(this);
+			BaseAsset.Assign(ref _linkedModel, value, this);
 #if CREATOR
-				Explorer.RefreshLinked(this);
-			}
-			else
-			{
-				Explorer.RefreshLinked(this);
+			Explorer.RefreshLinked(this);
 #endif
-			}
 		}
 	}
 
@@ -321,7 +332,8 @@ public partial class Instance : NetworkedObject
 	}
 
 
-	public Dictionary<string, Instance> ModelChildren = [];
+	// Copies of a model share the IDs of their children, so this can't be keyed by ID
+	public HashSet<Instance> ModelChildren => field ??= new(ReferenceEqualityComparer.Instance);
 
 	[Editable(IsHidden = true), DefaultValue(false)]
 	public bool EditableChildren
@@ -352,12 +364,12 @@ public partial class Instance : NetworkedObject
 
 			foreach (string tag in value.Except(oldTags))
 			{
-				TagAdded.Invoke(tag);
+				_tagAdded?.Invoke(tag);
 			}
 
 			foreach (string tag in oldTags.Except(value))
 			{
-				TagRemoved.Invoke(tag);
+				_tagRemoved?.Invoke(tag);
 			}
 
 			OnPropertyChanged();
@@ -382,12 +394,36 @@ public partial class Instance : NetworkedObject
 
 	public bool IsInTemporary => IsDescendantOfClass<Temporary>();
 
-	[ScriptProperty] public PTSignal<Instance> ChildAdded { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Instance> ChildRemoved { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Instance> ChildDeleting { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Instance> ChildDeleted { get; private set; } = new();
-	[ScriptProperty] public PTSignal<string> TagAdded { get; private set; } = new();
-	[ScriptProperty] public PTSignal<string> TagRemoved { get; private set; } = new();
+	private PTSignal<Instance>? _childAdded;
+	private PTSignal<Instance>? _childRemoved;
+	private PTSignal<Instance>? _childDeleting;
+	private PTSignal<Instance>? _childDeleted;
+	private PTSignal<string>? _tagAdded;
+	private PTSignal<string>? _tagRemoved;
+
+	[ScriptProperty, IgnoreCleanup] public PTSignal<Instance> ChildAdded => _childAdded ??= new();
+	[ScriptProperty, IgnoreCleanup] public PTSignal<Instance> ChildRemoved => _childRemoved ??= new();
+	[ScriptProperty, IgnoreCleanup] public PTSignal<Instance> ChildDeleting => _childDeleting ??= new();
+	[ScriptProperty, IgnoreCleanup] public PTSignal<Instance> ChildDeleted => _childDeleted ??= new();
+	[ScriptProperty, IgnoreCleanup] public PTSignal<string> TagAdded => _tagAdded ??= new();
+	[ScriptProperty, IgnoreCleanup] public PTSignal<string> TagRemoved => _tagRemoved ??= new();
+
+	// Without creating the signals of objects that nobody listens to
+	internal void InvokeChildAdded(Instance child) => _childAdded?.Invoke(child);
+	internal void InvokeChildRemoved(Instance child) => _childRemoved?.Invoke(child);
+	internal void InvokeChildDeleting(NetworkedObject child) => _childDeleting?.Invoke(child);
+	internal void InvokeChildDeleted(NetworkedObject child) => _childDeleted?.Invoke(child);
+
+	private protected override void DisconnectSignals()
+	{
+		base.DisconnectSignals();
+		_childAdded?.DisconnectAll();
+		_childRemoved?.DisconnectAll();
+		_childDeleting?.DisconnectAll();
+		_childDeleted?.DisconnectAll();
+		_tagAdded?.DisconnectAll();
+		_tagRemoved?.DisconnectAll();
+	}
 
 	internal void AddLegacyNameToParent()
 	{
@@ -449,39 +485,73 @@ public partial class Instance : NetworkedObject
 		}
 	}
 
+	/// <summary>
+	/// Remove a child from <see cref="Children"/>
+	/// </summary>
+	internal void RemoveFromChildren(Instance child)
+	{
+		int position = GetChildPosition(child);
+		if (position < 0) return;
+
+		Children.RemoveAt(position);
+		if (position < Children.Count) _childIndicesDirty = true;
+	}
+
+	/// <summary>
+	/// Get the position in <see cref="Children"/>, or -1. <see cref="Index"/> can differ from it on clients, where a replicate sets it.
+	/// </summary>
+	private int GetChildPosition(Instance child)
+	{
+		// Clearing a parent removes its first child again and again, while the indices of the others get more outdated each time
+		if (Children.Count > 0 && ReferenceEquals(Children[0], child)) return 0;
+
+		// Removals only move siblings to the front, so the child is normally at or shortly before its last known index
+		int position = SearchBackwards(child, Math.Min(child._index, Children.Count - 1));
+		return position >= 0 ? position : SearchBackwards(child, Children.Count - 1);
+	}
+
+	private int SearchBackwards(Instance child, int position)
+	{
+		while (position >= 0 && !ReferenceEquals(Children[position], child)) position--;
+		return position;
+	}
+
+	private void RenumberChildren()
+	{
+		for (int i = 0; i < Children.Count; i++)
+		{
+			Children[i]._index = i;
+		}
+		_childIndicesDirty = false;
+	}
+
 	[ScriptMethod]
 	public Instance[] GetDescendants()
 	{
 		List<Instance> instances = [];
+		AddDescendants(instances);
+		return [.. instances];
+	}
 
+	private void AddDescendants(List<Instance> instances)
+	{
 		foreach (Instance child in Children)
 		{
 			instances.Add(child);
-
-			// Recursively add descendants
-			instances.AddRange(child.GetDescendants());
+			child.AddDescendants(instances);
 		}
-
-		return [.. instances];
 	}
 
 	[ScriptMethod]
 	public Instance? FindChild(string name)
 	{
-		return name != null ? NameToChild.GetValueOrDefault(name) : null;
+		return name != null ? _nameToChild?.GetValueOrDefault(name) : null;
 	}
 
 	public T? FindChild<T>(string name) where T : Instance
 	{
-		foreach (Instance child in Children)
-		{
-			if (child.Name == name)
-			{
-				return (T)child;
-			}
-		}
-
-		return default;
+		// Deleting this instance clears Children but not the name lookup
+		return Children.Count > 0 ? (T?)FindChild(name) : null;
 	}
 
 	[ScriptMethod]
@@ -556,7 +626,16 @@ public partial class Instance : NetworkedObject
 
 		if (legacyChild.TryGetValue(name, out Instance? val))
 		{
-			return val;
+			if (val.Parent == this && val.LegacyName == name) return val;
+
+			// The entry was added before the child was renamed or removed
+			legacyChild.Remove(name);
+			foreach (Instance other in Children)
+			{
+				if (other.LegacyName != name) continue;
+				legacyChild[name] = other;
+				return other;
+			}
 		}
 
 		if (NameToChild.TryGetValue(name, out Instance? child) && child.LegacyName == name)
@@ -570,7 +649,7 @@ public partial class Instance : NetworkedObject
 	[ScriptMethod]
 	public Instance? FindChildByClass(string className)
 	{
-		foreach (Instance child in GetChildren())
+		foreach (Instance child in Children)
 		{
 			if (child.ClassName == className)
 			{
@@ -584,7 +663,7 @@ public partial class Instance : NetworkedObject
 	[ScriptMethod]
 	public Instance? FindChildWithTag(string tag)
 	{
-		foreach (Instance child in GetChildren())
+		foreach (Instance child in Children)
 		{
 			if (child.HasTag(tag))
 			{
@@ -616,30 +695,24 @@ public partial class Instance : NetworkedObject
 	[ScriptMethod]
 	public Instance[] GetChildrenWithTag(string tag)
 	{
-		List<Instance> Children = [];
-		foreach (Instance child in GetChildren())
+		List<Instance> instances = [];
+		foreach (Instance child in Children)
 		{
 			if (child.HasTag(tag))
 			{
-				Children.Add(child);
+				instances.Add(child);
 			}
 		}
 
-		return [.. Children];
+		return [.. instances];
 	}
 
 	[ScriptMethod]
 	public Instance[] GetDescendantsWithTag(string tag)
 	{
 		List<Instance> des = [];
-		foreach (Instance child in GetDescendants())
-		{
-			if (child.HasTag(tag))
-			{
-				des.Add(child);
-			}
-		}
-
+		AddDescendants(des);
+		des.RemoveAll(child => !child.HasTag(tag));
 		return [.. des];
 	}
 
@@ -665,15 +738,7 @@ public partial class Instance : NetworkedObject
 	[ScriptLegacyMethod("FindChildByClass")]
 	public Instance? LegacyFindChildByClass(string className)
 	{
-		foreach (Instance child in GetChildren())
-		{
-			if (child.ClassName == XmlFormat.ConvertClassName(className))
-			{
-				return child;
-			}
-		}
-
-		return null;
+		return FindChildByClass(XmlFormat.ConvertClassName(className));
 	}
 
 	[ScriptMethod]
@@ -686,7 +751,9 @@ public partial class Instance : NetworkedObject
 	[ScriptMethod]
 	public void MoveChild(Instance child, int index)
 	{
-		InternalMoveChild(child.Name, index);
+		if (child.Parent != this) return;
+
+		InternalMoveChild(child, index);
 
 		// Root may not be available
 		if (Root != null && Root.Network != null && Root.Network.IsServer)
@@ -699,20 +766,13 @@ public partial class Instance : NetworkedObject
 	private void NetMoveChild(string name, int index)
 	{
 		if (RemoteSenderId != 1) return;
-		InternalMoveChild(name, index);
+		if (FindChild(name) is Instance child) InternalMoveChild(child, index);
 	}
 
-	internal void InternalMoveChild(string childName, int index)
+	private void InternalMoveChild(Instance child, int index)
 	{
-		Instance? child = FindChild(childName);
-		if (child == null) return;
-
-		int childIndex = Children.IndexOf(child);
-
-		if (childIndex == -1)
-		{
-			throw new InvalidOperationException("Child is not a child of this instance");
-		}
+		int childIndex = GetChildPosition(child);
+		if (childIndex < 0) return;
 
 		int targetIndex = Math.Clamp(index, 0, Children.Count - 1);
 
@@ -723,21 +783,39 @@ public partial class Instance : NetworkedObject
 
 		Children.RemoveAt(childIndex);
 		Children.Insert(targetIndex, child);
-
-		for (int i = 0; i < Children.Count; i++)
-		{
-			Children[i].Index = i;
-		}
+		RenumberChildren();
 
 #if CREATOR
-		Explorer.Move(child, index);
+		Explorer.Move(child);
 #endif
-		if (child.GDNode != null)
+		if (Node.IsInstanceValid(child.GDNode) && child.GDNode.GetParent() == SlotNode)
 		{
-			GDNode?.MoveChild(child.GDNode, index);
+			// Godot counts a negative index from the end, scripts can rely on -1 to draw a child on top
+			SlotNode.MoveChild(child.GDNode, index < 0 ? index : GetNodeIndex(child, targetIndex));
 		}
 
 		child.PostIndexMove();
+	}
+
+	/// <summary>
+	/// Get the node index that places a child after the given number of siblings. The slot can also contain nodes that belong
+	/// to no child, such as the background of a view.
+	/// </summary>
+	private int GetNodeIndex(Instance child, int siblingsBefore)
+	{
+		int nodeCount = SlotNode.GetChildCount();
+		// Only UI is drawn in the order of its nodes
+		if (nodeCount == Children.Count || child.GDNode is not CanvasItem) return siblingsBefore;
+
+		int nodeIndex = 0;
+		for (int i = 0; i < nodeCount; i++)
+		{
+			Node node = SlotNode.GetChild(i);
+			if (node == child.GDNode) continue;
+			if (GetNetObjFromProxy(node) != null && siblingsBefore-- == 0) break;
+			nodeIndex++;
+		}
+		return nodeIndex;
 	}
 
 #if CREATOR
@@ -798,7 +876,7 @@ public partial class Instance : NetworkedObject
 	{
 		List<Instance> instances = [];
 
-		foreach (Instance item in GetChildren())
+		foreach (Instance item in Children)
 		{
 			if (item.ClassName == className)
 			{
@@ -818,7 +896,7 @@ public partial class Instance : NetworkedObject
 	public T[] GetChildrenOfClass<T>() where T : Instance
 	{
 		List<T> instances = [];
-		foreach (Instance item in GetChildren())
+		foreach (Instance item in Children)
 		{
 			if (item is T typedItem)
 			{
@@ -947,11 +1025,6 @@ public partial class Instance : NetworkedObject
 		return null;
 	}
 
-	public Instance? GetModelChildFromID(string objID)
-	{
-		return ModelChildren.TryGetValue(objID, out Instance? instance) ? instance : null;
-	}
-
 #if CREATOR
 	public void SaveModel()
 	{
@@ -975,12 +1048,12 @@ public partial class Instance : NetworkedObject
 
 	public void RegisterModelChild(Instance i)
 	{
-		ModelChildren.Add(i.ObjectID, i);
+		ModelChildren.Add(i);
 	}
 
 	public void UnregisterModelChild(Instance i)
 	{
-		ModelChildren.Remove(i.ObjectID);
+		ModelChildren.Remove(i);
 	}
 
 	[ScriptMethod]
@@ -1013,12 +1086,12 @@ public partial class Instance : NetworkedObject
 	{
 		// Put in callable so when reparented to another hidden it doesn't stack
 		bool myVal = _isHidden;
-		Callable.From(() =>
+		PT.CallDeferred(() =>
 		{
 			if (_isHidden != myVal) return;
 			if (IsDeleted) return;
 			HiddenChanged(_isHidden);
-		}).CallDeferred();
+		});
 	}
 
 	[ScriptMethod]

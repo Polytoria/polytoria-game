@@ -47,17 +47,27 @@ public sealed partial class PolytorianModel : CharacterModel
 
 	private int _loadAppearanceCount = 0;
 
+	private const string SkeletonPath = "Character/Poly/Skeleton3D";
 	internal Skeleton3D Skeleton = null!;
 	internal AnimationTree AnimTree = null!;
 	private VisibleOnScreenNotifier3D? _screenNotifier;
 	private bool _isOnScreen;
 	private double _skippedAnimTime;
+	private bool _advancesAnimTree;
+
+	private const double AnimRateCheckInterval = 0.25;
+	private const double ServerAnimInterval = 0.09;
+	private double _animInterval;
+	// Random so that characters don't all update in the same frame
+	private double _animRateCheckIn = Random.Shared.NextDouble() * AnimRateCheckInterval;
+	private bool _attachmentRequested;
 
 	private static readonly Shader _limbShader = GD.Load<Shader>("res://resources/shaders/character/limb.gdshader");
 	private static readonly Shader _transparentLimbShader = GD.Load<Shader>("res://resources/shaders/character/limb_transparent.gdshader");
 	private static readonly Texture2D _defaultFace = GD.Load<Texture2D>("res://assets/textures/client/character/DefaultFace.png");
 	private static readonly StringName _albedoParam = "albedo";
 	private static readonly StringName _albedoTexParam = "albedo_texture";
+	private static readonly StringName[] _clothLayerParams = ["cloth_layer_1", "cloth_layer_2", "cloth_layer_3", "cloth_layer_4"];
 
 	private ImageAsset? _faceImage;
 	private MeshAsset? _bodyMesh;
@@ -68,21 +78,60 @@ public sealed partial class PolytorianModel : CharacterModel
 	private readonly ShaderMaterial _leftLegMat = new() { Shader = _limbShader };
 	private readonly ShaderMaterial _rightLegMat = new() { Shader = _limbShader };
 	private ShaderMaterial[] LimbMats => [_torsoMat, _leftArmMat, _rightArmMat, _leftLegMat, _rightLegMat];
-	private PhysicalBoneSimulator3D _ragdollBoneSim = null!;
+	private const string RagdollScene = "res://scenes/datamodel/PolytorianRagdoll.tscn";
 	private PhysicalBoneSimulator3D? _lastPhysicalBoneSim = null!;
-	private readonly Dictionary<string, float> _blendTargets = [];
-	private static readonly Dictionary<string, StringName> _blendParamNames = [];
-	private static StringName? _timeScaleParamName;
+
+	// Indexed by CharacterModelBlendEnum
+	private static readonly StringName[] _blendParams =
+	[
+		"parameters/Sit/blend_amount",
+		"parameters/GearHold_L/blend_amount",
+		"parameters/GearHold_R/blend_amount",
+		"parameters/LookXAdd/add_amount",
+		"parameters/LookYAdd/add_amount",
+	];
+	private readonly float[] _blendTargets = new float[_blendParams.Length];
+	private readonly float[] _appliedBlends = new float[_blendParams.Length];
+
+	private static readonly StringName _timeScaleParam = "parameters/TimeScale/scale";
+	private float? _appliedSpeed;
+
+	private static readonly StringName _idleCondition = "parameters/StateMachine/conditions/idle";
+	private static readonly StringName _movingCondition = "parameters/StateMachine/conditions/moving";
+	private static readonly StringName _notMovingCondition = "parameters/StateMachine/conditions/not_moving";
+	private static readonly StringName _jumpingCondition = "parameters/StateMachine/conditions/jumping";
+	private static readonly StringName _climbingCondition = "parameters/StateMachine/conditions/climbing";
+	private static readonly StringName _notClimbingCondition = "parameters/StateMachine/conditions/not_climbing";
+	private static readonly StringName _walkingCondition = "parameters/StateMachine/WalkRun/conditions/walking";
+	private static readonly StringName _runningCondition = "parameters/StateMachine/WalkRun/conditions/running";
+
 	private int _toBeLoadedCount = 0;
 	private bool _faceLoaded = false;
 	private float _lastLookBlendX = 0;
 	private float _lastLookBlendY = 0;
 	private bool _faceOverrided = false;
 	private bool _bodyOverrided = false;
-	private CharacterAnimHelper _helper = null!;
 	private readonly Dictionary<CharacterAttachmentEnum, Dynamic> _attachmentEnumToDyn = [];
 	private PackedScene? _bodyPkScene;
 	private bool _updateClothDirty = false;
+
+	private readonly record struct AttachmentPoint(string Bone, string Name, Transform3D Offset);
+	private static readonly Dictionary<CharacterAttachmentEnum, AttachmentPoint> _attachmentPoints = new()
+	{
+		[CharacterAttachmentEnum.Head] = new("Head_2", "HeadAttachment", new(0.9999999f, -4.4408974e-16f, 3.5527137e-15f, 6.661337e-16f, 0.99999976f, 0, 0, 0, 0.99999994f, 0, 1, 0)),
+		[CharacterAttachmentEnum.UpperTorso] = new("UpperTorso", "UpperTorsoAttachment", new(0.99999994f, 4.3368077e-19f, -1.1657349e-15f, -4.3368084e-19f, 0.99999976f, -1.21159585e-17f, 1.1657349e-15f, 1.2115957e-17f, 0.99999994f, 3.713621e-09f, 1.5146804f, 9.787074e-12f)),
+		[CharacterAttachmentEnum.LowerTorso] = new("LowerTorso", "LowerTorsoAttachment", new(0.99999994f, -1.3552524e-20f, -4.718448e-15f, 1.3552526e-20f, 0.99999976f, -1.30172015e-17f, 4.718448e-15f, 1.3017199e-17f, 0.99999994f, 7.450431e-09f, 0.4131713f, 6.4939443e-12f)),
+		[CharacterAttachmentEnum.ShoulderLeft] = new("UpperArm.L", "LeftShoulderAttachment", new(3.2722954e-05f, 0.0052844277f, 0.999986f, 0.99998087f, -0.0061898483f, -1.2503131e-08f, 0.006189764f, 0.9999666f, -0.0052845296f, 0.0001679038f, 0.059589665f, 0.031754337f)),
+		[CharacterAttachmentEnum.ShoulderRight] = new("UpperArm.R", "RightShoulderAttachment", new(3.2722957e-05f, -0.0052844575f, -0.999986f, -0.999981f, -0.0061898786f, -1.2160905e-08f, -0.0061897947f, 0.9999667f, -0.0052845594f, -0.00016790692f, 0.059589434f, 0.03175338f)),
+		[CharacterAttachmentEnum.ElbowLeft] = new("LowerArm.L", "LeftElbowAttachment", new(0, -5.9604634e-08f, 0.99999994f, 1, -5.9604634e-08f, -3.5527133e-15f, 5.9604645e-08f, 0.9999998f, 5.960464e-08f, 1.0420942e-07f, -0.27169204f, 0.043510437f)),
+		[CharacterAttachmentEnum.ElbowRight] = new("LowerArm.R", "RightElbowAttachment", new(0, 5.960463e-08f, -0.99999994f, -1, 5.960463e-08f, 3.5527135e-15f, 5.9604645e-08f, 0.99999976f, 5.9604638e-08f, 6.183982e-07f, -0.2716925f, 0.043510437f)),
+		[CharacterAttachmentEnum.HandLeft] = new("Hand.L", "LeftHandAttachment", new(0.060304303f, 0.23175763f, 0.97090256f, 0.9677746f, -0.25181875f, -4.1950234e-08f, 0.24449149f, 0.9396148f, -0.23947483f, -0.022497147f, 1.0546184f, -0.09121002f)),
+		[CharacterAttachmentEnum.HandRight] = new("Hand.R", "RightHandAttachment", new(0.060304437f, -0.23175769f, -0.97090244f, -0.9677746f, -0.25181872f, -1.550449e-07f, -0.24449147f, 0.93961465f, -0.23947492f, 0.022496456f, 1.0546179f, -0.09121032f)),
+		[CharacterAttachmentEnum.LegLeft] = new("UpperLeg.L", "LeftLegAttachment", new(0.99880797f, 0.047052328f, -0.012287007f, 0.04751406f, -0.9980477f, 0.040503506f, -0.010357185f, -0.041039456f, -0.9991011f, 0.06109222f, 0.43303087f, 0.01680324f)),
+		[CharacterAttachmentEnum.LegRight] = new("UpperLeg.R", "RightLegAttachment", new(0.99880797f, -0.04705234f, 0.01228691f, -0.047514062f, -0.99804765f, 0.040503506f, 0.010357087f, -0.04103945f, -0.99910116f, -0.06109216f, 0.43303087f, 0.016803287f)),
+		[CharacterAttachmentEnum.KneeLeft] = new("LowerLeg.L", "LeftKneeAttachment", new(0.99906194f, 0.022746671f, -0.036602452f, 0.02144924f, -0.9991399f, -0.03545249f, -0.037377212f, 0.03463451f, -0.99869794f, -0.054274112f, 0.17396529f, 0.11198425f)),
+		[CharacterAttachmentEnum.KneeRight] = new("LowerLeg.R", "RightKneeAttachment", new(0.9990619f, -0.022746667f, 0.036602363f, -0.021449242f, -0.9991398f, -0.035452493f, 0.03737712f, 0.03463451f, -0.998698f, 0.0542742f, 0.173966f, 0.11198423f)),
+	};
 
 	public PhysicalBone3D? VelocityPhysicalBone;
 
@@ -171,12 +220,7 @@ public sealed partial class PolytorianModel : CharacterModel
 		get => _faceImage;
 		set
 		{
-			if (_faceImage != null && _faceImage != value)
-			{
-				_faceImage.ResourceLoaded -= OnFaceLoaded;
-				_faceImage.UnlinkFrom(this);
-			}
-			_faceImage = value;
+			ResourceAsset.Assign(ref _faceImage, value, this, OnFaceLoaded);
 
 			// Clear current face
 			_headMat.SetShaderParameter(_albedoTexParam, new());
@@ -185,8 +229,6 @@ public sealed partial class PolytorianModel : CharacterModel
 				_faceOverrided = true;
 				_faceLoaded = false;
 				AddLoadCount();
-				_faceImage.LinkTo(this);
-				_faceImage.ResourceLoaded += OnFaceLoaded;
 
 				if (_faceImage.IsResourceLoaded && _faceImage.Resource != null)
 				{
@@ -212,19 +254,12 @@ public sealed partial class PolytorianModel : CharacterModel
 		get => _bodyMesh;
 		set
 		{
-			if (_bodyMesh != null && _bodyMesh != value)
-			{
-				_bodyMesh.ResourceLoaded -= OnBodyLoaded;
-				_bodyMesh.UnlinkFrom(this);
-			}
+			ResourceAsset.Assign(ref _bodyMesh, value, this, OnBodyLoaded);
 			OnBodyLoaded(null);
-			_bodyMesh = value;
 			if (_bodyMesh != null)
 			{
 				AddLoadCount();
 				_bodyOverrided = true;
-				_bodyMesh.LinkTo(this);
-				_bodyMesh.ResourceLoaded += OnBodyLoaded;
 				if (_bodyMesh.IsResourceLoaded && _bodyMesh.Resource != null)
 				{
 					OnBodyLoaded(_bodyMesh.Resource);
@@ -259,12 +294,8 @@ public sealed partial class PolytorianModel : CharacterModel
 	{
 		FaceImage = null;
 
-		_helper = new() { Name = "CharacterHelper", Target = this };
-		Globals.Singleton.AddChild(_helper, true);
-
-		Skeleton = GDNode.GetNode<Skeleton3D>("Character/Poly/Skeleton3D");
+		Skeleton = GDNode.GetNode<Skeleton3D>(SkeletonPath);
 		Skeleton.ShowRestOnly = false;
-		_ragdollBoneSim = GDNode.GetNode<PhysicalBoneSimulator3D>("Character/Poly/Skeleton3D/RagdollBone");
 		HeadMeshInstance = GDNode.GetNode<MeshInstance3D>("Character/Poly/Skeleton3D/Head");
 		TorsoMeshInstance = GDNode.GetNode<MeshInstance3D>("Character/Poly/Skeleton3D/Torso");
 		LeftArmMeshInstance = GDNode.GetNode<MeshInstance3D>("Character/Poly/Skeleton3D/LeftArm");
@@ -284,14 +315,20 @@ public sealed partial class PolytorianModel : CharacterModel
 
 		AnimTree = GDNode.GetNode<AnimationTree>("AnimationTree");
 		AnimTree.Active = true;
+		RecvStateValue(CurrentState);
+		RecvSpeedValue(CurrentSpeed);
 
-		if (!Globals.IsHeadless && Root?.SessionType != World.SessionTypeEnum.Renderer)
+		_advancesAnimTree = Root?.SessionType != World.SessionTypeEnum.Renderer;
+		if (_advancesAnimTree)
 		{
 			AnimTree.CallbackModeProcess = AnimationMixer.AnimationCallbackModeProcess.Manual;
-			_screenNotifier = new() { Aabb = new Aabb(new Vector3(-3, -3.5f, -3), new Vector3(6, 9, 6)) };
-			_screenNotifier.ScreenEntered += () => _isOnScreen = true;
-			_screenNotifier.ScreenExited += () => _isOnScreen = false;
-			GDNode.AddChild(_screenNotifier, @internal: Node.InternalMode.Back);
+			if (!Globals.IsHeadless)
+			{
+				_screenNotifier = new() { Aabb = CharacterVisibility.ScreenBounds(NodeSize) };
+				_screenNotifier.ScreenEntered += () => _isOnScreen = true;
+				_screenNotifier.ScreenExited += () => _isOnScreen = false;
+				GDNode.AddChild(_screenNotifier, @internal: Node.InternalMode.Back);
+			}
 		}
 
 		base.Init();
@@ -300,9 +337,6 @@ public sealed partial class PolytorianModel : CharacterModel
 
 	public override void PreDelete()
 	{
-		// Free helper
-		_helper?.QueueFree();
-
 		// Free materials
 		_headMat.Dispose();
 		foreach (ShaderMaterial mat in LimbMats)
@@ -382,8 +416,6 @@ public sealed partial class PolytorianModel : CharacterModel
 
 		if (Animator == null) return;
 
-		AnimTree.AdvanceExpressionBaseNode = _helper.GetPath();
-
 		Animator.SetNetworkAuthority(NetworkAuthority);
 
 		Animator.AnimationTree = AnimTree;
@@ -416,6 +448,7 @@ public sealed partial class PolytorianModel : CharacterModel
 	{
 		Pivot?.Scale = newSize;
 		CollisionPivot?.Scale = newSize;
+		_screenNotifier?.Aabb = CharacterVisibility.ScreenBounds(newSize);
 		base.OnNodeSizeChanged(newSize);
 	}
 
@@ -429,52 +462,99 @@ public sealed partial class PolytorianModel : CharacterModel
 			UpdateClothMaterials();
 		}
 
-		if (_screenNotifier != null && (IsHidden || !_isOnScreen))
-		{
-			_skippedAnimTime += delta;
-			return;
-		}
+		_skippedAnimTime += delta;
+		if (_screenNotifier != null && (IsHidden || !_isOnScreen)) return;
 
-		delta += Mathf.Min(_skippedAnimTime, 5.0);
+		_animRateCheckIn -= delta;
+		if (_animRateCheckIn <= 0)
+		{
+			_animRateCheckIn = AnimRateCheckInterval;
+			_animInterval = GetAnimInterval();
+		}
+		if (_skippedAnimTime < _animInterval) return;
+
+		double animDelta = Math.Min(_skippedAnimTime, 5.0);
 		_skippedAnimTime = 0;
 
-		foreach (KeyValuePair<string, float> kvp in _blendTargets)
+		UpdateBlends((float)animDelta);
+		if (_advancesAnimTree && AnimTree.Active)
 		{
-			string propName = kvp.Key;
-			float target = kvp.Value;
+			AnimTree.Advance(animDelta);
+		}
+	}
 
-			if (!_blendParamNames.TryGetValue(propName, out StringName? paramName))
-			{
-				paramName = propName;
-				_blendParamNames[propName] = paramName;
-			}
+	private void UpdateBlends(float delta)
+	{
+		for (int i = 0; i < _blendParams.Length; i++)
+		{
+			float current = _appliedBlends[i];
+			float target = _blendTargets[i];
+			if (current == target) continue;
 
-			float rawCurrent = (float)AnimTree.Get(paramName);
-			float current = rawCurrent;
+			bool isLook = (CharacterModelBlendEnum)i is CharacterModelBlendEnum.LookX or CharacterModelBlendEnum.LookY;
+			float newValue = isLook
+				? Mathf.Lerp(current, target, MathUtils.ExpDecay(delta, LookBlendSpeed))
+				: Mathf.MoveToward(current, target, delta * BlendSpeed);
+			if (newValue == current) continue;
 
-			if (!float.IsFinite(current)) current = 0f;
+			_appliedBlends[i] = newValue;
+			AnimTree.Set(_blendParams[i], newValue);
+		}
+	}
 
-			float targetBlendSpeed = BlendSpeed;
-			float newValue;
+	/// <summary>
+	/// Seconds between two pose updates, infinite while nothing can observe the pose
+	/// </summary>
+	private double GetAnimInterval()
+	{
+		if (!_advancesAnimTree || NeedsExactPose()) return 0;
 
-			if (propName.Contains("Look"))
-			{
-				targetBlendSpeed = LookBlendSpeed;
-
-				newValue = Mathf.Lerp(current, target, MathUtils.ExpDecay((float)delta, targetBlendSpeed));
-			}
-			else
-			{
-				newValue = Mathf.MoveToward(current, target, (float)delta * targetBlendSpeed);
-			}
-			if (newValue == rawCurrent) continue;
-			AnimTree.Set(paramName, newValue);
+		if (Globals.IsHeadless)
+		{
+			return IsHidden ? double.PositiveInfinity : ServerAnimInterval;
 		}
 
-		if (_screenNotifier != null && AnimTree.Active)
+		if (Parent is Player { IsLocal: true } || Animator is { IsPlayingOneShot: true }) return 0;
+		if (Root?.Environment.CurrentCamera?.Target is Dynamic target && (target == this || target == Parent)) return 0;
+
+		Camera3D? camera = GDNode.GetViewport()?.GetCamera3D();
+		if (camera == null || camera.Projection != Camera3D.ProjectionType.Perspective) return 0;
+
+		return CharacterVisibility.UpdateInterval(NodeSize, camera.GlobalPosition.DistanceTo(GetGlobalPosition()), camera.Fov);
+	}
+
+	/// <summary>
+	/// Whether a script, a ragdoll, a tool or a collider depends on the pose of every frame
+	/// </summary>
+	private bool NeedsExactPose()
+	{
+		if (_attachmentRequested || Ragdolling) return true;
+
+		if (Parent is NPC npc)
 		{
-			AnimTree.Advance(delta);
+			foreach (Instance child in npc.Children)
+			{
+				if (child is Tool) return true;
+			}
 		}
+
+		foreach (Instance child in Children)
+		{
+			if (child is Accessory && HasContacts(child)) return true;
+		}
+		return false;
+	}
+
+	/// <summary>
+	/// Whether a part below root collides or has its touch events listened to
+	/// </summary>
+	private static bool HasContacts(Instance root)
+	{
+		foreach (Instance child in root.Children)
+		{
+			if (child is Physical { CanCollide: true } or Physical { PhysicalArea.Monitoring: true } || HasContacts(child)) return true;
+		}
+		return false;
 	}
 
 	private void UpdateClothMaterials()
@@ -482,34 +562,46 @@ public sealed partial class PolytorianModel : CharacterModel
 		// TODO: combine the face into the composite texture
 		// currently the head gets a unique material since its face isn't baked into the texture
 
-		ImageTexture composite = null!;
-		Clothing[] clothings = GetChildrenOfClass<Clothing>();
-		if (clothings.Length != 0)
+		List<Texture2D> layers = [];
+		foreach (Clothing clothing in GetChildrenOfClass<Clothing>())
 		{
-			Image result = Image.CreateEmpty(ClothingWidth, ClothingHeight, false, ClothingFormat);
-			// the loop draws from back to front, like a painter
-			// clothing is ordered from front to back
-			clothings.Reverse();
-			foreach (Clothing clothing in clothings)
+			// Skip unloaded ones
+			if (clothing.ClothTexture != null)
 			{
-				Texture2D? texture = clothing.ClothTexture;
-				// Skip unloaded ones
-				if (texture != null)
-				{
-					Image image = texture.GetImage();
-					// just in case the clothing isn't the correct format or size
-					// Godot will skip these if the format or size already match
-					image.Convert(ClothingFormat);
-					image.Resize(ClothingWidth, ClothingHeight);
-					result.BlendRect(image, _clothingRect, Vector2I.Zero);
-				}
+				layers.Add(clothing.ClothTexture);
 			}
-			composite = ImageTexture.CreateFromImage(result);
 		}
+
+		// The shader draws from back to front, like a painter
+		// clothing is ordered from front to back
+		layers.Reverse();
+		if (layers.Count > _clothLayerParams.Length)
+		{
+			layers = [CombineClothLayers(layers)];
+		}
+
 		foreach (ShaderMaterial mat in LimbMats)
 		{
-			mat.SetShaderParameter(_albedoTexParam, composite);
+			for (int i = 0; i < _clothLayerParams.Length; i++)
+			{
+				mat.SetShaderParameter(_clothLayerParams[i], i < layers.Count ? layers[i] : null!);
+			}
 		}
+	}
+
+	private static ImageTexture CombineClothLayers(List<Texture2D> layers)
+	{
+		Image result = Image.CreateEmpty(ClothingWidth, ClothingHeight, false, ClothingFormat);
+		foreach (Texture2D texture in layers)
+		{
+			Image image = texture.GetImage();
+			// just in case the clothing isn't the correct format or size
+			// Godot will skip these if the format or size already match
+			image.Convert(ClothingFormat);
+			image.Resize(ClothingWidth, ClothingHeight);
+			result.BlendRect(image, _clothingRect, Vector2I.Zero);
+		}
+		return ImageTexture.CreateFromImage(result);
 	}
 
 	private void OnFaceLoaded(Resource tex)
@@ -617,8 +709,14 @@ public sealed partial class PolytorianModel : CharacterModel
 	{
 		if (_lastPhysicalBoneSim != null) return;
 
-		// need duplicates cuz godot won't adapt dynamically to bones
-		PhysicalBoneSimulator3D s = (PhysicalBoneSimulator3D)_ragdollBoneSim.Duplicate();
+		// Nodes that are added during the ragdoll would show the standing pose until the next frame
+		foreach (AttachmentPoint point in _attachmentPoints.Values)
+		{
+			GetOrCreateBoneNode(point.Bone);
+		}
+
+		// need a new one each time cuz godot won't adapt dynamically to bones
+		PhysicalBoneSimulator3D s = Globals.CreateInstanceFromScene<PhysicalBoneSimulator3D>(RagdollScene);
 
 		VelocityPhysicalBone = s.GetNode<PhysicalBone3D>("Physical Bone UpperTorso");
 
@@ -652,9 +750,19 @@ public sealed partial class PolytorianModel : CharacterModel
 	[ScriptMethod]
 	public override Dynamic GetAttachment(CharacterAttachmentEnum attachmentEnum)
 	{
+		if (!_attachmentRequested)
+		{
+			_attachmentRequested = true;
+			_animRateCheckIn = 0;
+		}
+		return GetOrCreateAttachment(attachmentEnum);
+	}
+
+	internal override Dynamic GetOrCreateAttachment(CharacterAttachmentEnum attachmentEnum)
+	{
 		if (!_attachmentEnumToDyn.TryGetValue(attachmentEnum, out Dynamic? dyn) || dyn.IsDeleted || !Node.IsInstanceValid(dyn.GDNode))
 		{
-			Node3D a = GetNode3DAttachment(attachmentEnum);
+			Node3D a = CreateAttachmentNode(attachmentEnum);
 			dyn = New<Dynamic>();
 			dyn.OverrideGDNode(a);
 			_attachmentEnumToDyn[attachmentEnum] = dyn;
@@ -663,66 +771,63 @@ public sealed partial class PolytorianModel : CharacterModel
 		return dyn;
 	}
 
-	public Node3D GetNode3DAttachment(CharacterAttachmentEnum attachmentEnum)
+	private Node3D CreateAttachmentNode(CharacterAttachmentEnum attachmentEnum)
 	{
-		Node3D result = attachmentEnum switch
+		if (!_attachmentPoints.TryGetValue(attachmentEnum, out AttachmentPoint point))
 		{
-			CharacterAttachmentEnum.Head => GDNode.GetNode<Node3D>("Character/Poly/Skeleton3D/O_Head/HeadAttachment"),
-			CharacterAttachmentEnum.UpperTorso => GDNode.GetNode<Node3D>("Character/Poly/Skeleton3D/O_UpperTorso/UpperTorsoAttachment"),
-			CharacterAttachmentEnum.LowerTorso => GDNode.GetNode<Node3D>("Character/Poly/Skeleton3D/O_LowerTorso/LowerTorsoAttachment"),
-			CharacterAttachmentEnum.ShoulderLeft => GDNode.GetNode<Node3D>("Character/Poly/Skeleton3D/O_UpperArm_L/LeftShoulderAttachment"),
-			CharacterAttachmentEnum.ShoulderRight => GDNode.GetNode<Node3D>("Character/Poly/Skeleton3D/O_UpperArm_R/RightShoulderAttachment"),
-			CharacterAttachmentEnum.ElbowLeft => GDNode.GetNode<Node3D>("Character/Poly/Skeleton3D/O_LowerArm_L/LeftElbowAttachment"),
-			CharacterAttachmentEnum.ElbowRight => GDNode.GetNode<Node3D>("Character/Poly/Skeleton3D/O_LowerArm_R/RightElbowAttachment"),
-			CharacterAttachmentEnum.HandLeft => GDNode.GetNode<Node3D>("Character/Poly/Skeleton3D/O_Hand_L/LeftHandAttachment"),
-			CharacterAttachmentEnum.HandRight => GDNode.GetNode<Node3D>("Character/Poly/Skeleton3D/O_Hand_R/RightHandAttachment"),
-			CharacterAttachmentEnum.LegLeft => GDNode.GetNode<Node3D>("Character/Poly/Skeleton3D/O_UpperLeg_L/LeftLegAttachment"),
-			CharacterAttachmentEnum.LegRight => GDNode.GetNode<Node3D>("Character/Poly/Skeleton3D/O_UpperLeg_R/RightLegAttachment"),
-			CharacterAttachmentEnum.KneeLeft => GDNode.GetNode<Node3D>("Character/Poly/Skeleton3D/O_LowerLeg_L/LeftKneeAttachment"),
-			CharacterAttachmentEnum.KneeRight => GDNode.GetNode<Node3D>("Character/Poly/Skeleton3D/O_LowerLeg_R/RightKneeAttachment"),
-			_ => throw new NotImplementedException(),
-		};
+			throw new NotImplementedException();
+		}
 
-		return result;
+		Node3D attachment = new() { Name = point.Name, Transform = point.Offset };
+		GetOrCreateBoneNode(point.Bone).AddChild(attachment);
+		return attachment;
+	}
+
+	private BoneAttachment3D GetOrCreateBoneNode(string bone)
+	{
+		// Can be requested before Init, when Skeleton is not set yet
+		Skeleton3D skeleton = GDNode.GetNode<Skeleton3D>(SkeletonPath);
+		string nodeName = "O_" + bone.Replace('.', '_');
+		BoneAttachment3D? boneNode = skeleton.GetNodeOrNull<BoneAttachment3D>(nodeName);
+		if (boneNode == null)
+		{
+			boneNode = new() { Name = nodeName, BoneName = bone };
+			skeleton.AddChild(boneNode);
+		}
+		return boneNode;
 	}
 
 	public override void RecvBlendValue(CharacterModelBlendEnum blendName, float blendValue)
 	{
 		if (!float.IsFinite(blendValue)) return;
-
-		string propName = "";
-		switch (blendName)
-		{
-			case CharacterModelBlendEnum.Sitting:
-				propName = "parameters/Sit/blend_amount";
-				break;
-			case CharacterModelBlendEnum.ToolHoldLeft:
-				propName = "parameters/GearHold_L/blend_amount";
-				break;
-			case CharacterModelBlendEnum.ToolHoldRight:
-				propName = "parameters/GearHold_R/blend_amount";
-				break;
-			case CharacterModelBlendEnum.LookX:
-				propName = "parameters/LookXAdd/add_amount";
-				break;
-			case CharacterModelBlendEnum.LookY:
-				propName = "parameters/LookYAdd/add_amount";
-				break;
-		}
-
-		if (propName != "")
-		{
-			_blendTargets[propName] = blendValue;
-		}
+		_blendTargets[(int)blendName] = blendValue;
 	}
 
 	public override void RecvSpeedValue(float speedValue)
 	{
-		if (!float.IsFinite(speedValue)) return;
+		if (!float.IsFinite(speedValue) || speedValue == _appliedSpeed) return;
+		if (!Node.IsInstanceValid(AnimTree)) return;
 
-		if (AnimTree == null) return;
-		_timeScaleParamName ??= "parameters/TimeScale/scale";
-		AnimTree.Set(_timeScaleParamName, speedValue);
+		_appliedSpeed = speedValue;
+		AnimTree.Set(_timeScaleParam, speedValue);
+	}
+
+	public override void RecvStateValue(CharacterModelStateEnum state)
+	{
+		if (!Node.IsInstanceValid(AnimTree)) return;
+
+		bool walking = state == CharacterModelStateEnum.Walking;
+		bool running = state == CharacterModelStateEnum.Running;
+		bool climbing = state == CharacterModelStateEnum.Climbing;
+
+		AnimTree.Set(_idleCondition, state == CharacterModelStateEnum.Idle);
+		AnimTree.Set(_movingCondition, walking || running);
+		AnimTree.Set(_notMovingCondition, !walking && !running);
+		AnimTree.Set(_jumpingCondition, state == CharacterModelStateEnum.Jumping);
+		AnimTree.Set(_climbingCondition, climbing);
+		AnimTree.Set(_notClimbingCondition, !climbing);
+		AnimTree.Set(_walkingCondition, walking);
+		AnimTree.Set(_runningCondition, running);
 	}
 
 	public override void ApplyCameraModifier(Camera camera)
@@ -770,6 +875,9 @@ public sealed partial class PolytorianModel : CharacterModel
 	[ScriptMethod]
 	public void ClearAppearance()
 	{
+		// Cancel an appearance that is still loading, it would undo the clear
+		_loadAppearanceCount++;
+
 		HeadColor = _defaultBodyColor;
 		TorsoColor = _defaultBodyColor;
 		LeftArmColor = _defaultBodyColor;
@@ -921,7 +1029,8 @@ public sealed partial class PolytorianModel : CharacterModel
 
 	internal void QueueRenderCloth()
 	{
-		_updateClothDirty = true;
+		// Without a display nothing shows the clothes
+		_updateClothDirty = !Globals.IsHeadless;
 	}
 
 	public void SetAnimationOverrideTo(bool to)

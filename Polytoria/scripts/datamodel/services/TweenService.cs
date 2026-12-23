@@ -15,26 +15,8 @@ namespace Polytoria.Datamodel.Services;
 [Static("Tween"), ExplorerExclude, SaveIgnore]
 public sealed partial class TweenService : Instance
 {
-	private readonly Dictionary<int, WeakReference<Tween>> _legacyTweenIDs = [];
+	private readonly Dictionary<int, Tween> _legacyTweens = [];
 	private int _tweenCount = 0;
-
-	private void CleanupTweens()
-	{
-		List<int> dead = [];
-
-		foreach (var (twid, twr) in _legacyTweenIDs)
-		{
-			if (!twr.TryGetTarget(out _))
-			{
-				dead.Add(twid);
-			}
-		}
-
-		foreach (int id in dead)
-		{
-			_legacyTweenIDs.Remove(id);
-		}
-	}
 
 	[ScriptMethod]
 	public TweenObject NewTween()
@@ -47,21 +29,19 @@ public sealed partial class TweenService : Instance
 		return tween;
 	}
 
-	private int RegisterTween(Tween tw)
+	private int StartLegacyTween(Variant from, Variant to, float time, Callable step, LeanTweenType tweenType, PTCallback? callOnComplete)
 	{
-		CleanupTweens();
+		Tween tw = GDNode.CreateTween();
+		InitLeanEase(tw, tweenType);
+		tw.TweenMethod(step, from, to, time);
 
 		_tweenCount++;
 		int myID = _tweenCount;
-		_legacyTweenIDs.Add(myID, new(tw));
+		_legacyTweens.Add(myID, tw);
 
-		void f()
-		{
-			_legacyTweenIDs.Remove(myID);
-			tw.Finished -= f;
-		}
-
-		tw.Finished += f;
+		// A handler that captures the tween would keep it alive after it was cancelled
+		tw.Finished += () => callOnComplete?.Invoke();
+		tw.Finished += () => _legacyTweens.Remove(myID);
 
 		return myID;
 	}
@@ -211,148 +191,86 @@ public sealed partial class TweenService : Instance
 	[ScriptLegacyMethod("TweenPosition")]
 	public int CompatTweenPosition(Dynamic target, Vector3 destination, float time, LeanTweenType tweenType = LeanTweenType.linear, PTCallback? callOnComplete = null)
 	{
-		return CompatTweenVector3(target.Position, destination, time, new((v3) =>
-		{
-			target.Position = (Vector3)v3[0]!;
-		}), tweenType, callOnComplete);
+		return StartLegacyTween(target.Position, destination, time, PositionStep(target), tweenType, callOnComplete);
 	}
 
 	[ScriptLegacyMethod("TweenRotation")]
 	public int CompatTweenRotation(Dynamic target, Vector3 destination, float time, LeanTweenType tweenType = LeanTweenType.linear, PTCallback? callOnComplete = null)
 	{
-		Tween tw = GDNode.CreateTween();
-		InitLeanEase(tw, tweenType);
-
-		tw.TweenMethod(Callable.From((Quaternion val) =>
+		Callable step = Callable.From((Quaternion val) =>
 		{
+			if (target.IsDeleted) return;
 			target.GDNode3D.Quaternion = val;
-		}), target.GDNode3D.Quaternion, Quaternion.FromEuler(destination.FlipEuler()), time);
-
-		void callComplete()
-		{
-			callOnComplete?.Invoke();
-			tw.Finished -= callComplete;
-		}
-
-		tw.Finished += callComplete;
-
-		return RegisterTween(tw);
+		});
+		return StartLegacyTween(target.GDNode3D.Quaternion, Quaternion.FromEuler(destination.FlipEuler()), time, step, tweenType, callOnComplete);
 	}
 
 	[ScriptLegacyMethod("TweenSize")]
 	public int CompatTweenSize(Dynamic target, Vector3 destination, float time, LeanTweenType tweenType = LeanTweenType.linear, PTCallback? callOnComplete = null)
 	{
-		return CompatTweenVector3(target.Size, destination, time, new((v3) =>
-		{
-			target.Size = (Vector3)v3[0]!;
-		}), tweenType, callOnComplete);
+		return StartLegacyTween(target.Size, destination, time, SizeStep(target), tweenType, callOnComplete);
 	}
 
 	[ScriptLegacyMethod("TweenNumber")]
 	public int CompatTweenNumber(float from, float to, float time, PTCallback? callback, LeanTweenType tweenType = LeanTweenType.linear, PTCallback? callOnComplete = null)
 	{
-		Tween tw = GDNode.CreateTween();
-		InitLeanEase(tw, tweenType);
-
-		tw.TweenMethod(Callable.From((float val) =>
-		{
-			callback?.Invoke(val);
-		}), from, to, time);
-
-		void callComplete()
-		{
-			callOnComplete?.Invoke();
-			tw.Finished -= callComplete;
-		}
-
-		tw.Finished += callComplete;
-
-		return RegisterTween(tw);
+		return StartLegacyTween(from, to, time, Callable.From((float val) => callback?.InvokeOne(val)), tweenType, callOnComplete);
 	}
 
 	[ScriptLegacyMethod("TweenColor")]
 	public int CompatTweenColor(Color from, Color to, float time, PTCallback? callback, LeanTweenType tweenType = LeanTweenType.linear, PTCallback? callOnComplete = null)
 	{
-		Tween tw = GDNode.CreateTween();
-		InitLeanEase(tw, tweenType);
-
-		tw.TweenMethod(Callable.From((Color val) =>
-		{
-			callback?.Invoke(val);
-		}), from, to, time);
-
-		void callComplete()
-		{
-			callOnComplete?.Invoke();
-			tw.Finished -= callComplete;
-		}
-
-		tw.Finished += callComplete;
-
-		return RegisterTween(tw);
+		return StartLegacyTween(from, to, time, Callable.From((Color val) => callback?.InvokeOne(val)), tweenType, callOnComplete);
 	}
 
 	[ScriptLegacyMethod("TweenVector3")]
 	public int CompatTweenVector3(Vector3 from, Vector3 to, float time, PTCallback? callback, LeanTweenType tweenType = LeanTweenType.linear, PTCallback? callOnComplete = null)
 	{
-		Tween tw = GDNode.CreateTween();
-		InitLeanEase(tw, tweenType);
-
-		tw.TweenMethod(Callable.From((Vector3 val) =>
-		{
-			callback?.Invoke(val);
-		}), from, to, time);
-
-		void callComplete()
-		{
-			callOnComplete?.Invoke();
-			tw.Finished -= callComplete;
-		}
-
-		tw.Finished += callComplete;
-
-		return RegisterTween(tw);
+		return StartLegacyTween(from, to, time, Callable.From((Vector3 val) => callback?.InvokeOne(val)), tweenType, callOnComplete);
 	}
 
 	[ScriptLegacyMethod("TweenVector2")]
 	public int CompatTweenVector2(Vector2 from, Vector2 to, float time, PTCallback? callback, LeanTweenType tweenType = LeanTweenType.linear, PTCallback? callOnComplete = null)
 	{
-		Tween tw = GDNode.CreateTween();
-		InitLeanEase(tw, tweenType);
-
-		tw.TweenMethod(Callable.From((Vector2 val) =>
-		{
-			callback?.Invoke(val);
-		}), from, to, time);
-
-		void callComplete()
-		{
-			callOnComplete?.Invoke();
-			tw.Finished -= callComplete;
-		}
-
-		tw.Finished += callComplete;
-
-		return RegisterTween(tw);
+		return StartLegacyTween(from, to, time, Callable.From((Vector2 val) => callback?.InvokeOne(val)), tweenType, callOnComplete);
 	}
 
 	[ScriptLegacyMethod("Cancel")]
 	public void CompatCancel(int id, bool _ = false)
 	{
-		if (_legacyTweenIDs.TryGetValue(id, out WeakReference<Tween>? wtw) && wtw.TryGetTarget(out var tw))
+		if (_legacyTweens.Remove(id, out Tween? tw))
 		{
-			tw.Stop();
+			tw.Kill();
 		}
-		_legacyTweenIDs.Remove(id);
 	}
 
 	[ScriptLegacyMethod("CancelAll")]
 	public void CompatCancelAll()
 	{
-		foreach ((int id, _) in _legacyTweenIDs)
+		foreach (Tween tw in _legacyTweens.Values)
 		{
-			CompatCancel(id);
+			tw.Kill();
 		}
+		_legacyTweens.Clear();
+	}
+
+	private static Callable PositionStep(Dynamic target)
+	{
+		return Callable.From((Vector3 val) =>
+		{
+			// The tween keeps running when its target is deleted
+			if (target.IsDeleted) return;
+			target.Position = val;
+		});
+	}
+
+	private static Callable SizeStep(Dynamic target)
+	{
+		return Callable.From((Vector3 val) =>
+		{
+			if (target.IsDeleted) return;
+			target.Size = val;
+		});
 	}
 
 	public class TweenObject : IScriptObject
@@ -451,7 +369,9 @@ public sealed partial class TweenService : Instance
 		{
 			Looped = false;
 			Parallel = true;
-			tween.Finished += () => { Finished.Invoke(); };
+			// Capturing only the signal keeps the tween out of its own handler, which would leak it
+			PTSignal finished = Finished;
+			tween.Finished += () => finished.Invoke();
 		}
 
 		[ScriptMethod]
@@ -471,28 +391,26 @@ public sealed partial class TweenService : Instance
 		[ScriptMethod]
 		public TweenObject TweenPosition(Dynamic target, Vector3 destination, float time)
 		{
-			return TweenVector3(target.Position, destination, time, new((v3) =>
-			{
-				target.Position = (Vector3)v3[0]!;
-			}));
+			tween.TweenMethod(PositionStep(target), target.Position, destination, time);
+			return this;
 		}
 
 		[ScriptMethod]
 		public TweenObject TweenRotation(Dynamic target, Vector3 destination, float time)
 		{
-			return TweenQuaternion(target.Quaternion, Quaternion.FromEuler(destination.DegToRad()), time, new((q) =>
+			tween.TweenMethod(Callable.From((Quaternion val) =>
 			{
-				target.Quaternion = (Quaternion)q[0]!;
-			}));
+				if (target.IsDeleted) return;
+				target.Quaternion = val;
+			}), target.Quaternion, Quaternion.FromEuler(destination.DegToRad()), time);
+			return this;
 		}
 
 		[ScriptMethod]
 		public TweenObject TweenSize(Dynamic target, Vector3 destination, float time)
 		{
-			return TweenVector3(target.Size, destination, time, new((v3) =>
-			{
-				target.Size = (Vector3)v3[0]!;
-			}));
+			tween.TweenMethod(SizeStep(target), target.Size, destination, time);
+			return this;
 		}
 
 		[ScriptMethod]
@@ -500,7 +418,7 @@ public sealed partial class TweenService : Instance
 		{
 			tween.TweenMethod(Callable.From((Color val) =>
 			{
-				callback.Invoke(val);
+				callback.InvokeOne(val);
 			}), from, to, time);
 			return this;
 		}
@@ -510,7 +428,7 @@ public sealed partial class TweenService : Instance
 		{
 			tween.TweenMethod(Callable.From((float val) =>
 			{
-				callback.Invoke(val);
+				callback.InvokeOne(val);
 			}), from, to, time);
 			return this;
 		}
@@ -520,7 +438,7 @@ public sealed partial class TweenService : Instance
 		{
 			tween.TweenMethod(Callable.From((Vector2 val) =>
 			{
-				callback.Invoke(val);
+				callback.InvokeOne(val);
 			}), from, to, time);
 			return this;
 		}
@@ -530,7 +448,7 @@ public sealed partial class TweenService : Instance
 		{
 			tween.TweenMethod(Callable.From((Vector3 val) =>
 			{
-				callback.Invoke(val);
+				callback.InvokeOne(val);
 			}), from, to, time);
 			return this;
 		}
@@ -540,7 +458,7 @@ public sealed partial class TweenService : Instance
 		{
 			tween.TweenMethod(Callable.From((Quaternion val) =>
 			{
-				callback.Invoke(val);
+				callback.InvokeOne(val);
 			}), from, to, time);
 			return this;
 		}

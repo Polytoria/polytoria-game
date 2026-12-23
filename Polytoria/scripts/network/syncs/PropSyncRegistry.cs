@@ -22,6 +22,11 @@ public sealed class PropSyncProp
 	public required Func<NetworkedObject, object?> GetValue { get; init; }
 	public required Action<NetworkedObject, object?> SetValue { get; init; }
 	public required Func<object?, byte[]> Serialize { get; init; }
+	/// <summary>
+	/// Reads and serializes the property without boxing it, returns null if the property is null.
+	/// Not available for object references, enums and types without a typed serializer.
+	/// </summary>
+	public required Func<NetworkedObject, byte[]?>? SerializeFrom { get; init; }
 	public required Func<byte[], object?> Deserialize { get; init; }
 	public int Index { get; internal set; }
 }

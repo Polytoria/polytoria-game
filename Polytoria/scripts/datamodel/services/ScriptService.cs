@@ -27,9 +27,9 @@ namespace Polytoria.Datamodel.Services;
 public sealed partial class ScriptService : Instance
 {
 	private const DynamicallyAccessedMemberTypes DynamicallyAccessedTypes = DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods;
+	private const BindingFlags ScriptMemberFlags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy;
 
-	private static readonly Dictionary<CacheKey, MethodsCacheData> _methodsCache = [];
-	private static readonly Dictionary<CacheKey, PropertyInfo?> _propertyCache = [];
+	private static readonly Dictionary<(Type, bool), MemberTable> _memberTables = [];
 	private static readonly Dictionary<Type, (MethodInfo, ScriptMetamethodAttribute)[]> _metaMethodCache = [];
 
 	// Dictionary of all data type exposed to scripting
@@ -122,6 +122,14 @@ public sealed partial class ScriptService : Instance
 		script.LanguageProvider.Close(script);
 	}
 
+	/// <summary>
+	/// Check if any script still has a reference to an object. Can stay true until the next garbage collection of the script language
+	/// </summary>
+	internal bool IsReferenced(NetworkedObject obj)
+	{
+		return _languageProviders.Values.Any(provider => provider.IsReferenced(obj));
+	}
+
 	private void RegisterLanguageProvider(ScriptLanguagesEnum lang, IScriptLanguageProvider provider)
 	{
 		_languageProviders.Add(lang, provider);
@@ -192,44 +200,11 @@ public sealed partial class ScriptService : Instance
 #pragma warning disable IL2114 // 'DynamicallyAccessedMembersAttribute' on a type or one of its base types references a member which has 'DynamicallyAccessedMembersAttribute' requirements.
 	internal static PropertyInfo? GetScriptPropertyOfName(
 #pragma warning restore IL2114 // 'DynamicallyAccessedMembersAttribute' on a type or one of its base types references a member which has 'DynamicallyAccessedMembersAttribute' requirements.
-		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type,
+		[DynamicallyAccessedMembers(DynamicallyAccessedTypes)] Type type,
 		string name,
 		bool compat = false)
 	{
-		CacheKey cacheKey = new() { Type = type, Key = name, IsCompatibility = compat };
-
-		// Try to get from cache first
-		if (_propertyCache.TryGetValue(cacheKey, out PropertyInfo? cached))
-			return cached;
-
-		PropertyInfo? result = null;
-
-		PropertyInfo[] props = type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy);
-
-		if (!compat)
-		{
-			result = props.FirstOrDefault(p =>
-				p.IsDefined(typeof(ScriptPropertyAttribute), false) &&
-				p.Name == name);
-		}
-		else
-		{
-			// try legacy properties first
-			// and then case-insensitive ScriptPropertyAttribute
-			result = props.FirstOrDefault(p =>
-			{
-				ScriptLegacyPropertyAttribute? legacyAttr = p.GetCustomAttribute<ScriptLegacyPropertyAttribute>();
-				return legacyAttr != null &&
-					   legacyAttr.PropertyName.Equals(name, StringComparison.OrdinalIgnoreCase);
-			}) ?? props.FirstOrDefault(p =>
-					p.IsDefined(typeof(ScriptPropertyAttribute), false) &&
-					p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-		}
-
-		// Cache result
-		_propertyCache.TryAdd(cacheKey, result);
-
-		return result;
+		return GetMemberTable(type, compat).Properties.GetValueOrDefault(name);
 	}
 
 	public static void FreePTCallback(PTCallback action)
@@ -246,10 +221,13 @@ public sealed partial class ScriptService : Instance
 		if (_metaMethodCache.TryGetValue(type, out (MethodInfo, ScriptMetamethodAttribute)[]? cached))
 			return cached;
 
-		(MethodInfo, ScriptMetamethodAttribute)[] metamethods = [.. type
-			.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy)
-			.Select(m => (Method: m, Attribute: m.GetCustomAttribute<ScriptMetamethodAttribute>(true)!))
-			.Where(t => t.Attribute != null)];
+		// Most types only inherit them
+		(MethodInfo, ScriptMetamethodAttribute)[] metamethods = type.BaseType != null && !ScriptInterfaceInvokers.DeclaresMetamethods(type)
+			? GetMetamethods(type.BaseType)
+			: [.. type
+				.GetMethods(ScriptMemberFlags)
+				.Select(m => (Method: m, Attribute: m.GetCustomAttribute<ScriptMetamethodAttribute>(true)!))
+				.Where(t => t.Attribute != null)];
 
 		_metaMethodCache.TryAdd(type, metamethods);
 
@@ -257,9 +235,17 @@ public sealed partial class ScriptService : Instance
 	}
 
 
-	internal static bool IsObjectConvertible(object arg, Type targetType)
+	internal static bool IsObjectConvertible(object? arg, Type targetType)
+	{
+		bool dependsOnValue = false;
+		return IsObjectConvertible(arg, targetType, ref dependsOnValue);
+	}
+
+	/// <param name="dependsOnValue">Set to true if the result may differ for another value of the same type</param>
+	internal static bool IsObjectConvertible(object? arg, Type targetType, ref bool dependsOnValue)
 	{
 		if (targetType == typeof(object)) return true;
+		if (arg == null) return !targetType.IsValueType || Nullable.GetUnderlyingType(targetType) != null;
 
 		Type argType = arg.GetType();
 		if (argType == targetType) return true;
@@ -283,6 +269,10 @@ public sealed partial class ScriptService : Instance
 				|| underlying == typeof(long)
 				|| underlying == typeof(uint)
 				|| underlying == typeof(short);
+
+		// Whether a table fits depends on its contents
+		if (arg is Array or IDictionary)
+			dependsOnValue = true;
 
 		// Array target, check element type compatibility
 		if (targetType.IsArray && arg is object[] objArr)
@@ -309,9 +299,7 @@ public sealed partial class ScriptService : Instance
 			Type keyType = ga[0], valType = ga[1];
 			foreach (DictionaryEntry entry in srcDict)
 			{
-				if (entry.Key != null && !keyType.IsAssignableFrom(entry.Key.GetType()))
-					return false;
-				if (entry.Value != null && !valType.IsAssignableFrom(entry.Value.GetType()))
+				if (!IsObjectConvertible(entry.Key, keyType) || !IsObjectConvertible(entry.Value, valType))
 					return false;
 			}
 			return true;
@@ -320,7 +308,10 @@ public sealed partial class ScriptService : Instance
 		// string to double
 		if (arg is string s && (underlying == typeof(int) || underlying == typeof(long)
 			|| underlying == typeof(short) || underlying == typeof(float) || underlying == typeof(double)))
+		{
+			dependsOnValue = true;
 			return double.TryParse(s, out _);
+		}
 
 		// IConvertible fallback
 		if (arg is IConvertible && typeof(IConvertible).IsAssignableFrom(underlying))
@@ -333,6 +324,23 @@ public sealed partial class ScriptService : Instance
 	{
 		if (value == null)
 			return null;
+
+		Type underlayingType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+
+		// Handle common numeric conversions first, every number from Luau is a double
+		if (value is double doubleValue)
+		{
+			if (underlayingType == typeof(float))
+				return (float)doubleValue;
+			if (underlayingType == typeof(int))
+				return (int)doubleValue;
+			if (underlayingType == typeof(long))
+				return (long)doubleValue;
+			if (underlayingType == typeof(uint))
+				return (uint)doubleValue;
+			if (underlayingType == typeof(short))
+				return (short)doubleValue;
+		}
 
 		// If types already match, return as-is
 		if (targetType.IsInstanceOfType(value))
@@ -429,27 +437,9 @@ public sealed partial class ScriptService : Instance
 			}
 		}
 
-		// Handle nullable types
-		Type underlayingType = Nullable.GetUnderlyingType(targetType) ?? targetType;
-
 		if (targetType.IsEnum)
 		{
 			return Enum.ToObject(targetType, Convert.ToInt32(value));
-		}
-
-		// Handle common numeric conversions
-		if (value is double doubleValue)
-		{
-			if (underlayingType == typeof(float))
-				return (float)doubleValue;
-			if (underlayingType == typeof(int))
-				return (int)doubleValue;
-			if (underlayingType == typeof(long))
-				return (long)doubleValue;
-			if (underlayingType == typeof(uint))
-				return (uint)doubleValue;
-			if (underlayingType == typeof(short))
-				return (short)doubleValue;
 		}
 
 		try
@@ -486,57 +476,94 @@ public sealed partial class ScriptService : Instance
 	internal static MethodsCacheData ResolveMethods([DynamicallyAccessedMembers(DynamicallyAccessedTypes)] Type type, string key, bool compatibility)
 #pragma warning restore IL2114 // 'DynamicallyAccessedMembersAttribute' on a type or one of its base types references a member which has 'DynamicallyAccessedMembersAttribute' requirements.
 	{
-		CacheKey cacheKey = new() { Type = type, Key = key, IsCompatibility = compatibility };
-
-		if (_methodsCache.TryGetValue(cacheKey, out MethodsCacheData cached))
-		{
-			return cached;
-		}
-
-		// Get all methods once
-		MethodInfo[] methods = type.GetMethods(
-			BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy
-		);
-
-		IEnumerable<MethodInfo> methodInfos = compatibility
-			? methods.Where(m =>
-				m.IsDefined(typeof(ScriptLegacyMethodAttribute)) &&
-				m.GetCustomAttribute<ScriptLegacyMethodAttribute>()?.MethodName?.Equals(key, StringComparison.CurrentCultureIgnoreCase) == true)
-			: methods.Where(m =>
-				m.IsDefined(typeof(ScriptMethodAttribute)) &&
-				(m.Name.Equals(key) ||
-				 m.GetCustomAttribute<ScriptMethodAttribute>()?.MethodName == key));
-
-		if (compatibility && !methodInfos.Any())
-		{
-			methodInfos = methods.Where(m =>
-				m.IsDefined(typeof(ScriptMethodAttribute)) &&
-				(m.Name.Equals(key, StringComparison.CurrentCultureIgnoreCase) ||
-				 m.GetCustomAttribute<ScriptMethodAttribute>()?.MethodName?.Equals(key, StringComparison.CurrentCultureIgnoreCase) == true));
-		}
-
-		bool convertParamsToGD = methodInfos.Any(m =>
-			m.GetCustomAttributes<ScriptMethodAttribute>().Any(attr => attr.ConvertParamsToGD == true) ||
-			m.GetCustomAttributes<ScriptLegacyMethodAttribute>().Any(attr => attr.ConvertParamsToGD == true));
-
-		bool getParamsAsFunction = methodInfos.Any(m =>
-			m.GetCustomAttributes<ScriptMethodAttribute>().Any(attr => attr.GetParamsAsFunction == true));
-
-		bool semiStatic = methodInfos.Any(m =>
-			m.GetCustomAttributes<ScriptMethodAttribute>().Any(attr => attr.SemiStatic == true));
-
-		MethodsCacheData cacheData = new()
-		{
-			Methods = [.. methodInfos],
-			ConvertParamsToGD = convertParamsToGD,
-			GetParamsAsFunction = getParamsAsFunction,
-			SemiStatic = semiStatic,
-		};
-
-		_methodsCache[cacheKey] = cacheData;
-
-		return cacheData;
+		return GetMemberTable(type, compatibility).Methods.GetValueOrDefault(key, MethodsCacheData.None);
 	}
+
+#pragma warning disable IL2114 // 'DynamicallyAccessedMembersAttribute' on a type or one of its base types references a member which has 'DynamicallyAccessedMembersAttribute' requirements.
+	private static MemberTable GetMemberTable([DynamicallyAccessedMembers(DynamicallyAccessedTypes)] Type type, bool compatibility)
+#pragma warning restore IL2114 // 'DynamicallyAccessedMembersAttribute' on a type or one of its base types references a member which has 'DynamicallyAccessedMembersAttribute' requirements.
+	{
+		if (_memberTables.TryGetValue((type, compatibility), out MemberTable? table))
+			return table;
+
+		table = new(
+			CollectProperties(type.GetProperties(ScriptMemberFlags), compatibility),
+			CollectMethods(type.GetMethods(ScriptMemberFlags), compatibility));
+		_memberTables[(type, compatibility)] = table;
+
+		return table;
+	}
+
+	private static Dictionary<string, PropertyInfo> CollectProperties(PropertyInfo[] properties, bool compatibility)
+	{
+		Dictionary<string, PropertyInfo> result = new(GetNameComparer(compatibility));
+
+		if (compatibility)
+		{
+			// Legacy names win over the regular ones
+			foreach (PropertyInfo property in properties)
+			{
+				if (property.GetCustomAttribute<ScriptLegacyPropertyAttribute>() is { } legacy)
+					result.TryAdd(legacy.PropertyName, property);
+			}
+		}
+
+		foreach (PropertyInfo property in properties)
+		{
+			if (property.IsDefined(typeof(ScriptPropertyAttribute), false))
+				result.TryAdd(property.Name, property);
+		}
+
+		return result;
+	}
+
+	private static Dictionary<string, MethodsCacheData> CollectMethods(MethodInfo[] methods, bool compatibility)
+	{
+		StringComparer comparer = GetNameComparer(compatibility);
+		Dictionary<string, List<AttributedMethod>> regular = new(comparer);
+		Dictionary<string, List<AttributedMethod>> legacy = new(comparer);
+
+		foreach (MethodInfo info in methods)
+		{
+			AttributedMethod method = new(info, info.GetCustomAttribute<ScriptMethodAttribute>(), info.GetCustomAttribute<ScriptLegacyMethodAttribute>());
+
+			if (method.Attribute != null)
+			{
+				AddOverload(regular, info.Name, method);
+				if (method.Attribute.MethodName is { } name && !comparer.Equals(name, info.Name))
+					AddOverload(regular, name, method);
+			}
+
+			if (compatibility && method.LegacyAttribute?.MethodName is { } legacyName)
+				AddOverload(legacy, legacyName, method);
+		}
+
+		Dictionary<string, MethodsCacheData> result = new(comparer);
+
+		// A legacy name hides the regular methods of the same name
+		foreach ((string name, List<AttributedMethod> overloads) in legacy.Concat(regular))
+		{
+			result.TryAdd(name, new()
+			{
+				Methods = [.. overloads.Select(m => m.Info)],
+				ConvertParamsToGD = overloads.Any(m => m.Attribute?.ConvertParamsToGD == true || m.LegacyAttribute?.ConvertParamsToGD == true),
+				GetParamsAsFunction = overloads.Any(m => m.Attribute?.GetParamsAsFunction == true),
+				SemiStatic = overloads.Any(m => m.Attribute?.SemiStatic == true),
+			});
+		}
+
+		return result;
+	}
+
+	private static void AddOverload(Dictionary<string, List<AttributedMethod>> methods, string name, AttributedMethod method)
+	{
+		if (!methods.TryGetValue(name, out List<AttributedMethod>? overloads))
+			methods[name] = overloads = [];
+
+		overloads.Add(method);
+	}
+
+	private static StringComparer GetNameComparer(bool compatibility) => compatibility ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
 	// --------------- HANDLE INSTANCE FOR TYPES ---------------
 	internal static object CreateInstanceForType(Type targetType)
@@ -652,37 +679,15 @@ public sealed partial class ScriptService : Instance
 
 	public struct MethodsCacheData
 	{
+		internal static readonly MethodsCacheData None = new() { Methods = [] };
+
 		public MethodInfo[] Methods;
 		public bool ConvertParamsToGD;
 		public bool GetParamsAsFunction;
 		public bool SemiStatic;
 	}
 
-	private struct CacheKey : IEquatable<CacheKey>
-	{
-		public Type Type;
-		public string Key;
-		public bool IsCompatibility;
+	private sealed record MemberTable(Dictionary<string, PropertyInfo> Properties, Dictionary<string, MethodsCacheData> Methods);
 
-		public readonly bool Equals(CacheKey other)
-		{
-			return Type == other.Type &&
-				   Key == other.Key &&
-				   IsCompatibility == other.IsCompatibility;
-		}
-
-		public override readonly bool Equals(object? obj)
-		{
-			return obj is CacheKey other && Equals(other);
-		}
-
-		public override readonly int GetHashCode()
-		{
-			return HashCode.Combine(
-				Type,
-				Key,
-				IsCompatibility
-			);
-		}
-	}
+	private readonly record struct AttributedMethod(MethodInfo Info, ScriptMethodAttribute? Attribute, ScriptLegacyMethodAttribute? LegacyAttribute);
 }

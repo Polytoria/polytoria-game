@@ -8,7 +8,9 @@ using Polytoria.Creator.Utils;
 #endif
 using Polytoria.Shared;
 using Polytoria.Shared.AssetLoaders;
+using Polytoria.Utils;
 using System;
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
@@ -30,10 +32,18 @@ public class PTAssetProvider : IAssetProvider
 
 		string url = GetAssetServeURL(item.ID, item.Type);
 		ServeResponse response = await _client.GetFromJsonAsync(url, ServeResponseGenerationContext.Default.ServeResponse);
-		byte[] buffer = await _client.GetByteArrayAsync(response.Url);
-
-		item.SizeBytes = buffer.LongLength;
 		item.DirectURL = response.Url;
+
+		if (Globals.IsHeadless && item.Type is not (ResourceType.Mesh or ResourceType.Audio))
+		{
+			// Images are never displayed, so don't download and keep them
+			using Image placeholder = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
+			item.Resource = ImageTexture.CreateFromImage(placeholder);
+			return item;
+		}
+
+		byte[] buffer = await _client.GetByteArrayAsync(response.Url);
+		item.SizeBytes = buffer.LongLength;
 
 		CacheItem result;
 		switch (item.Type)
@@ -57,9 +67,12 @@ public class PTAssetProvider : IAssetProvider
 			case ResourceType.GuildThumbnail:
 			case ResourceType.GuildBanner:
 				{
-					Image image = await Globals.RunInBackground(() => DecodeImage(buffer, item.Resize));
-					item.Resource = ImageTexture.CreateFromImage(image);
+					(Image image, Image.AlphaMode alphaMode) = await Globals.RunInBackground(() => DecodeImage(buffer, item.Resize));
+					ImageTexture texture = ImageTexture.CreateFromImage(image);
+					item.Resource = texture;
+					texture?.SetAlphaMode(alphaMode); // null if the image couldn't be decoded
 					result = item;
+					image.Dispose();
 					break;
 				}
 			default: throw new NotImplementedException();
@@ -97,18 +110,32 @@ public class PTAssetProvider : IAssetProvider
 		{
 			using GltfDocument document = new();
 			using GltfState state = new() { CreateAnimations = true };
+			if (Globals.IsHeadless)
+			{
+				state.HandleBinaryImageMode = GltfState.HandleBinaryImageModeEnum.DiscardTextures;
+			}
 
 			document.AppendFromBuffer(buffer, null, state);
 
 			return (Node3D)document.GenerateScene(state);
 		});
 
-		// Remove arbitrary nodes that may come with the GLTF (eg. Rigidbodies)
-		RemoveNonMeshNodes(scene);
+		try
+		{
+			// Remove arbitrary nodes that may come with the GLTF (eg. Rigidbodies)
+			RemoveNonMeshNodes(scene);
 
-		// Set mipmap texture filter for meshes
-		SetMipmapTextureFilter(scene);
-		FixNegScaleMeshes(scene);
+			if (!Globals.IsHeadless)
+			{
+				await SetupMipmaps(scene);
+			}
+			FixNegScaleMeshes(scene);
+		}
+		catch
+		{
+			scene.Free();
+			throw;
+		}
 
 		TaskCompletionSource<PackedScene> callback = new();
 
@@ -135,7 +162,7 @@ public class PTAssetProvider : IAssetProvider
 		return item;
 	}
 
-	private static Image DecodeImage(byte[] buffer, Vector2I? resize)
+	private static (Image Image, Image.AlphaMode AlphaMode) DecodeImage(byte[] buffer, Vector2I? resize)
 	{
 		Image image = new();
 		image.LoadPngFromBuffer(buffer);
@@ -145,16 +172,18 @@ public class PTAssetProvider : IAssetProvider
 			image.Resize(resize.Value.X, resize.Value.Y, Image.Interpolation.Lanczos);
 		}
 
-		FixAlphaEdgesIfNeeded(image);
-		image.GenerateMipmaps();
-
-		return image;
+		return (image, GenerateMipmaps(image));
 	}
 
-	private static void FixAlphaEdgesIfNeeded(Image image)
+	private static Image.AlphaMode GenerateMipmaps(Image image)
 	{
-		if (image.DetectAlpha() == Image.AlphaMode.None) return;
-		image.FixAlphaEdges();
+		Image.AlphaMode alphaMode = image.DetectAlpha();
+		if (alphaMode != Image.AlphaMode.None)
+		{
+			image.FixAlphaEdges();
+		}
+		image.GenerateMipmaps();
+		return alphaMode;
 	}
 
 	private static void RemoveNonMeshNodes(Node node)
@@ -171,11 +200,58 @@ public class PTAssetProvider : IAssetProvider
 		}
 	}
 
-	private static void SetMipmapTextureFilter(Node node)
+	/// <summary>
+	/// Set the mipmap texture filter for all materials and generate the mipmaps of their albedo textures
+	/// </summary>
+	private static async Task SetupMipmaps(Node scene)
+	{
+		// Surfaces often share a material, and materials a texture
+		HashSet<BaseMaterial3D> materials = [];
+		CollectMaterials(scene, materials);
+
+		Dictionary<ImageTexture, Image> images = [];
+		foreach (BaseMaterial3D material in materials)
+		{
+			material.TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps;
+
+			if (material.AlbedoTexture is ImageTexture source && !images.ContainsKey(source))
+			{
+				images.Add(source, source.GetImage());
+			}
+		}
+
+		if (images.Count == 0) return;
+
+		await Globals.RunInBackground(() =>
+		{
+			foreach (Image image in images.Values)
+			{
+				GenerateMipmaps(image);
+			}
+			return true;
+		});
+
+		Dictionary<ImageTexture, ImageTexture> mipmapped = [];
+		foreach ((ImageTexture source, Image image) in images)
+		{
+			mipmapped.Add(source, ImageTexture.CreateFromImage(image));
+			image.Dispose();
+		}
+
+		foreach (BaseMaterial3D material in materials)
+		{
+			if (material.AlbedoTexture is ImageTexture source)
+			{
+				material.AlbedoTexture = mipmapped[source];
+			}
+		}
+	}
+
+	private static void CollectMaterials(Node node, HashSet<BaseMaterial3D> materials)
 	{
 		foreach (Node child in node.GetChildren())
 		{
-			SetMipmapTextureFilter(child);
+			CollectMaterials(child, materials);
 
 			if (child is MeshInstance3D meshInstance)
 			{
@@ -183,15 +259,7 @@ public class PTAssetProvider : IAssetProvider
 				{
 					if (meshInstance.GetActiveMaterial(s) is BaseMaterial3D material)
 					{
-						if (material.AlbedoTexture is ImageTexture albedoTex)
-						{
-							Image img = albedoTex.GetImage();
-							FixAlphaEdgesIfNeeded(img);
-							img.GenerateMipmaps();
-							material.AlbedoTexture = ImageTexture.CreateFromImage(img);
-						}
-
-						material.TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps;
+						materials.Add(material);
 					}
 				}
 			}

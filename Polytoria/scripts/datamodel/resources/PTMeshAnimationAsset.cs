@@ -35,9 +35,14 @@ public partial class PTMeshAnimationAsset : MeshAnimationAsset
 
 	public override void LoadResource()
 	{
+		uint requestedID = AssetID;
 		AssetLoader.Singleton.GetResource(
-			new() { Type = ResourceType.Mesh, ID = AssetID },
-			OnMeshResourceLoaded
+			new() { Type = ResourceType.Mesh, ID = requestedID },
+			resource =>
+			{
+				// A slow download can finish after another animation was requested
+				if (AssetID == requestedID) OnMeshResourceLoaded(resource);
+			}
 		);
 	}
 

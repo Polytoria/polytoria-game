@@ -22,6 +22,7 @@ public partial class UIShadow : Instance
 	{
 		public Panel Panel = null!;
 		public StyleBoxFlat StyleBox = null!;
+		public (Color Color, int Size, Vector2 Offset, int Spread, UIField.CornerRadii Corners)? Style;
 	}
 
 	[Editable, ScriptProperty]
@@ -115,8 +116,10 @@ public partial class UIShadow : Instance
 		for (int i = 0; i < count; i++)
 		{
 			Panel panel = UIField.CreateOverlayPanel();
+			panel.ZIndex = -(i + 1);
 			StyleBoxFlat sb = new()
 			{
+				BgColor = new Color(0, 0, 0, 0),
 				AntiAliasing = true,
 				AntiAliasingSize = 1,
 				CornerDetail = 20,
@@ -154,39 +157,22 @@ public partial class UIShadow : Instance
 		if (_parentView == null || IsHidden || _panels.Length == 0)
 			return;
 
-		var corners = _parentView.InternalGetCorners();
-		int cTL = Mathf.RoundToInt(corners.TopLeft);
-		int cTR = Mathf.RoundToInt(corners.TopRight);
-		int cBL = Mathf.RoundToInt(corners.BottomLeft);
-		int cBR = Mathf.RoundToInt(corners.BottomRight);
-
 		for (int i = 0; i < _layers.Length && i < _panels.Length; i++)
-		{
-			ApplyLayerStyle(i, _layers[i], cTL, cTR, cBL, cBR);
-			_panels[i].Panel.ZIndex = -(i + 1);
-		}
+			ApplyLayerStyle(_panels[i], _layers[i], _parentView.Corners);
 	}
 
-	private void ApplyLayerStyle(int index, ShadowLayer layer, int cTL, int cTR, int cBL, int cBR)
+	private static void ApplyLayerStyle(ShadowPanel panel, ShadowLayer layer, UIField.CornerRadii corners)
 	{
-		StyleBoxFlat sb = _panels[index].StyleBox;
+		var style = (layer.Color, Size: Mathf.RoundToInt(layer.Radius), layer.Offset, Spread: Mathf.RoundToInt(layer.Spread), corners);
+		if (panel.Style == style) return;
+		panel.Style = style;
 
-		float a = layer.Color.A;
-		sb.BgColor = new Color(0, 0, 0, 0);
-		sb.ShadowSize = Mathf.RoundToInt(layer.Radius);
-		sb.ShadowColor = new Color(layer.Color.R, layer.Color.G, layer.Color.B, a);
+		StyleBoxFlat sb = panel.StyleBox;
+		sb.ShadowSize = style.Size;
+		sb.ShadowColor = layer.Color;
 		sb.ShadowOffset = layer.Offset;
-
-		int spread = Mathf.RoundToInt(layer.Spread);
-		sb.ExpandMarginLeft = spread;
-		sb.ExpandMarginRight = spread;
-		sb.ExpandMarginTop = spread;
-		sb.ExpandMarginBottom = spread;
-
-		sb.CornerRadiusTopLeft = cTL;
-		sb.CornerRadiusTopRight = cTR;
-		sb.CornerRadiusBottomLeft = cBL;
-		sb.CornerRadiusBottomRight = cBR;
+		sb.SetExpandMarginAll(style.Spread);
+		corners.ApplyTo(sb);
 	}
 
 	private void OnParentPropertyChanged(string propertyName)

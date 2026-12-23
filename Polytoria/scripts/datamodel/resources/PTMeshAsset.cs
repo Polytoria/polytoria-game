@@ -28,17 +28,9 @@ public partial class PTMeshAsset : MeshAsset
 		get => _texture;
 		set
 		{
-			if (_texture != null && _texture != value)
-			{
-				_texture.UnlinkFrom(this);
-				_texture.ResourceLoaded -= TextureLoaded;
-			}
-
-			_texture = value;
+			Assign(ref _texture, value, this, TextureLoaded);
 			if (_texture != null)
 			{
-				_texture.LinkTo(this);
-				_texture.ResourceLoaded += TextureLoaded;
 				if (_texture.IsResourceLoaded && _texture.Resource != null)
 				{
 					TextureLoaded(_texture.Resource);
@@ -67,9 +59,14 @@ public partial class PTMeshAsset : MeshAsset
 
 	public override void LoadResource()
 	{
+		uint requestedID = AssetID;
 		AssetLoader.Singleton.GetResource(
-			new() { Type = ResourceType.Mesh, ID = AssetID },
-			InvokeResourceLoaded
+			new() { Type = ResourceType.Mesh, ID = requestedID },
+			resource =>
+			{
+				// A slow download can finish after another mesh was requested
+				if (AssetID == requestedID) InvokeResourceLoaded(resource);
+			}
 		);
 		Texture?.LoadResource();
 	}

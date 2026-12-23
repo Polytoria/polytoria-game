@@ -7,7 +7,7 @@ using Polytoria.Attributes;
 
 namespace Polytoria.Scripting.Datatypes;
 
-public class PTBounds : IScriptGDObject
+public sealed class PTBounds : IScriptGDObject
 {
 	internal Aabb aabb;
 

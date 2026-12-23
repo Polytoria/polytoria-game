@@ -481,17 +481,17 @@ public sealed partial class Camera : Dynamic
 		{
 			if (Root.Input.IsGameFocused)
 			{
-				if (Input.IsActionPressed("zoom_in"))
+				if (Input.IsActionPressed(InputActions.ZoomIn))
 				{
 					_targetZoom -= ScrollSensitivity / 0.4f * (float)delta;
 				}
-				if (Input.IsActionPressed("zoom_out"))
+				if (Input.IsActionPressed(InputActions.ZoomOut))
 				{
 					_targetZoom += ScrollSensitivity / 0.4f * (float)delta;
 				}
 
 				// Handle Controller Right stick input
-				Vector2 axis = Input.GetVector("cam_rightward", "cam_leftward", "cam_downward", "cam_upward");
+				Vector2 axis = Input.GetVector(InputActions.CameraRightward, InputActions.CameraLeftward, InputActions.CameraDownward, InputActions.CameraUpward);
 
 				RotateCamera(axis, 2 * (float)delta, 3 * (float)delta);
 			}
@@ -581,14 +581,14 @@ public sealed partial class Camera : Dynamic
 
 			if (Input.IsKeyPressed(Key.Ctrl)) return;
 			if (!Root.Input.IsGameFocused) return;
-			Vector2 horizontalInput = Input.GetVector("leftward", "rightward", "forward", "backward");
-			float verticalInput = Input.GetAxis("downward", "upward");
+			Vector2 horizontalInput = Input.GetVector(InputActions.Leftward, InputActions.Rightward, InputActions.Forward, InputActions.Backward);
+			float verticalInput = Input.GetAxis(InputActions.Downward, InputActions.Upward);
 
 			Vector3 movement = new(horizontalInput.X, verticalInput, horizontalInput.Y);
 
 			if (movement == Vector3.Zero) return;
 
-			float speedMultiplier = Input.IsActionPressed("freelook_shift") ? 1.75f : 1;
+			float speedMultiplier = Input.IsActionPressed(InputActions.FreelookShift) ? 1.75f : 1;
 
 			GDNode3D.GlobalPosition += currentQuaternion * (movement * (_moveSpeed * speedMultiplier) * (float)delta);
 		}
@@ -810,13 +810,13 @@ public sealed partial class Camera : Dynamic
 		}
 
 		// Toggle first person
-		if (@event.IsActionPressed("cam_toggle_firstperson"))
+		if (@event.IsActionPressed(InputActions.ToggleFirstPerson))
 		{
 			ToggleFirstPerson();
 		}
 
 		// Ctrl Lock Toggle
-		if (CanLock && @event.IsActionPressed("ctrllock") && !IsFirstPerson && ClientSettingsService.Instance.Get<bool>(ClientSettingKeys.General.CtrlLock))
+		if (CanLock && @event.IsActionPressed(InputActions.CtrlLock) && !IsFirstPerson && ClientSettingsService.Instance.Get<bool>(ClientSettingKeys.General.CtrlLock))
 		{
 			if (AlwaysLocked) return;
 			CtrlLocked = !CtrlLocked;
@@ -899,17 +899,17 @@ public sealed partial class Camera : Dynamic
 			}
 		}
 
-		if (@event.IsActionPressed("camera_snap_forward"))
+		if (@event.IsActionPressed(InputActions.CameraSnapForward))
 		{
 			SnapForward();
 		}
-		else if (@event.IsActionPressed("camera_snap_backward"))
+		else if (@event.IsActionPressed(InputActions.CameraSnapBackward))
 		{
 			SnapBackward();
 		}
 
 #if CREATOR
-		if (@event.IsActionPressed("freelook_goto_target"))
+		if (@event.IsActionPressed(InputActions.FreelookGotoTarget))
 		{
 			MoveToSelected();
 		}

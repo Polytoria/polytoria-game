@@ -9,17 +9,8 @@ using System.Threading.Tasks;
 
 namespace Polytoria.Tests;
 
-public class DatamodelTest
+public class DatamodelTest : WorldTest
 {
-	public World World = null!;
-
-	public DatamodelTest()
-	{
-		Globals.UseNodes = false;
-		World = new();
-		World.InitEntry();
-		World.Setup();
-	}
 
 	[Fact]
 	public void SetStaticName_ShouldFail()

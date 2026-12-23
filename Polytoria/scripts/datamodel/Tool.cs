@@ -8,6 +8,7 @@ using Polytoria.Datamodel.Resources;
 using Polytoria.Networking;
 using Polytoria.Scripting;
 using Polytoria.Shared;
+using Polytoria.Shared.Misc;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -42,21 +43,10 @@ public sealed partial class Tool : RigidBody
 		get => _iconImage;
 		set
 		{
-			if (_iconImage != null)
-			{
-				_iconImage.ResourceLoaded -= OnToolImageLoaded;
-				if (_iconImage != value)
-				{
-					_iconImage.UnlinkFrom(this);
-				}
-			}
+			ResourceAsset.Assign(ref _iconImage, value, this, OnToolImageLoaded);
 			OnToolImageLoaded(null);
-			_iconImage = value;
 			if (_iconImage != null)
 			{
-				_iconImage.LinkTo(this);
-				_iconImage.ResourceLoaded += OnToolImageLoaded;
-
 				if (_iconImage.IsResourceLoaded && _iconImage.Resource != null)
 				{
 					OnToolImageLoaded(_iconImage.Resource);
@@ -229,12 +219,13 @@ public sealed partial class Tool : RigidBody
 
 	public void OnInput(InputEvent @event)
 	{
+		if (@event is InputEventMouseMotion) return;
 		if (Holder != Root.Players.LocalPlayer) return;
-		if (@event.IsActionPressed("activate"))
+		if (@event.IsActionPressed(InputActions.Activate))
 		{
 			Activate();
 		}
-		if (@event.IsActionReleased("activate"))
+		if (@event.IsActionReleased(InputActions.Activate))
 		{
 			Deactivate();
 		}

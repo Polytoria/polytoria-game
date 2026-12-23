@@ -54,7 +54,8 @@ public sealed partial class DisplaySettingsApplier : Node
 
 	private static void ApplyFullscreen()
 	{
-		bool fullscreen = ClientSettingsService.Instance.Get<bool>(SharedSettingKeys.Display.Fullscreen);
+		// Mobile needs fullscreen to hide the system bars
+		bool fullscreen = Globals.IsMobileBuild || ClientSettingsService.Instance.Get<bool>(SharedSettingKeys.Display.Fullscreen);
 		var defaultMode = DisplayServer.WindowMode.Maximized;
 		if (Globals.IsInGDEditor)
 		{

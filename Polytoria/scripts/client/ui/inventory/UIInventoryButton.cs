@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Godot;
+using Polytoria.Shared.Misc;
 
 namespace Polytoria.Client.UI;
 
@@ -32,7 +33,8 @@ public partial class UIInventoryButton : Button
 
 	public override void _UnhandledInput(InputEvent @event)
 	{
-		if (@event.IsActionPressed("toggle_backpack") && CoreUI.Service.UseBackpack && !CoreUI.Root.Input.IsPromptKey(@event))
+		if (@event is InputEventMouseMotion) return;
+		if (@event.IsActionPressed(InputActions.ToggleBackpack) && CoreUI.Service.UseBackpack && !CoreUI.Root.Input.IsPromptKey(@event))
 		{
 			SetPressedNoSignal(!ButtonPressed);
 		}

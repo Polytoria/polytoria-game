@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Godot;
+using Polytoria.Shared.Misc;
 
 namespace Polytoria.Client.UI.Playerlist;
 
@@ -15,7 +16,7 @@ public partial class UIPlayerList : Node
 
 	public override void _UnhandledKeyInput(InputEvent @event)
 	{
-		if (@event.IsActionPressed("toggle_leaderboard") && !CoreUIRoot.Singleton.Root.Input.IsPromptKey(@event))
+		if (@event.IsActionPressed(InputActions.ToggleLeaderboard) && !CoreUIRoot.Singleton.Root.Input.IsPromptKey(@event))
 		{
 			ToggleLeaderboard();
 		}

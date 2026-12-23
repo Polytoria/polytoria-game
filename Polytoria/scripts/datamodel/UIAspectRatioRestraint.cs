@@ -1,3 +1,4 @@
+using Godot;
 using Polytoria.Attributes;
 
 namespace Polytoria.Datamodel;
@@ -8,7 +9,6 @@ public partial class UIAspectRatioRestraint : Instance
 	private DominantAxisEnum _dominantAxis = default;
 	private AspectRatioScaleTypeEnum _scaleType = default;
 	private float _aspectRatio = 1;
-	private UIField? oldParent = null;
 
 	[Editable, ScriptProperty]
 	public DominantAxisEnum DominantAxis
@@ -40,6 +40,7 @@ public partial class UIAspectRatioRestraint : Instance
 		{
 			if (value == _aspectRatio) return;
 			_aspectRatio = value;
+			OnPropertyChanged();
 			UpdateParentSize();
 		}
 	}
@@ -50,28 +51,54 @@ public partial class UIAspectRatioRestraint : Instance
 		field.RecomputeTransform();
 	}
 
+	// The parent only knows about this restraint once the tree change is done, so its layout has to wait
 	public override void EnterTree()
 	{
-		UpdateParentSize();
-		if (oldParent == null && Parent is UIField parentField)
-		{
-			oldParent = parentField;
-		}
+		(Parent as UIField)?.QueueRecomputeTransform();
 		base.EnterTree();
 	}
 
-
-	public override void PostReparent()
+	public override void ExitTree()
 	{
-		if (oldParent is UIField field && field.NodeControl != null)
+		(Parent as UIField)?.QueueRecomputeTransform();
+		base.ExitTree();
+	}
+
+	public Vector2 Constrain(Vector2 size, Vector2 parentSize)
+	{
+		if (_aspectRatio == 0 || !float.IsFinite(_aspectRatio)) return size;
+
+		Vector2? maxSize = _scaleType switch
 		{
-			field.RecomputeTransform();
-		}
-		if (oldParent is UIField parentField)
+			AspectRatioScaleTypeEnum.FitContainer => parentSize,
+			AspectRatioScaleTypeEnum.FitMaxSize => size,
+			_ => null
+		};
+
+		if (_dominantAxis == DominantAxisEnum.Width)
 		{
-			oldParent = parentField;
+			size.Y = size.X / _aspectRatio;
 		}
-		base.PostReparent();
+		else
+		{
+			size.X = size.Y / _aspectRatio;
+		}
+
+		if (maxSize is Vector2 max && (max.X < size.X || max.Y < size.Y))
+		{
+			float subordinateAxis = 1 / _aspectRatio;
+			float dominantAxis = 1;
+			float higherAxis = Mathf.Max(dominantAxis, subordinateAxis);
+			dominantAxis /= higherAxis;
+			subordinateAxis /= higherAxis;
+
+			Vector2 ratio = _dominantAxis == DominantAxisEnum.Width
+				? new Vector2(dominantAxis, subordinateAxis)
+				: new Vector2(subordinateAxis, dominantAxis);
+			size = ratio * Mathf.Min(max.X, max.Y);
+		}
+
+		return size;
 	}
 }
 

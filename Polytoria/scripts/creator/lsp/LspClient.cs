@@ -5,7 +5,7 @@
 using Polytoria.Creator.LSP.Schemas;
 using Polytoria.Shared;
 using System;
-using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -16,8 +16,14 @@ namespace Polytoria.Creator.LSP;
 
 public class LspClient(Stream input, Stream output) : LspClientBase(input, output)
 {
-	public readonly Dictionary<string, string> LspPathToFull = new(StringComparer.OrdinalIgnoreCase);
-	public readonly Dictionary<string, string> FullToLspPath = new(StringComparer.OrdinalIgnoreCase);
+	public readonly ConcurrentDictionary<string, string> LspPathToFull = new(StringComparer.OrdinalIgnoreCase);
+	public readonly ConcurrentDictionary<string, string> FullToLspPath = new(StringComparer.OrdinalIgnoreCase);
+
+	/// <summary>
+	/// Unit of the columns in all messages, chosen by the server
+	/// </summary>
+	public string PositionEncoding { get; private set; } = LspHelper.Utf16;
+
 	public event Action<LspPublishDiagnosticsParams>? PublishDiagnostics;
 
 	public async Task InitializeAsync(string workspacePath)
@@ -56,12 +62,13 @@ public class LspClient(Stream input, Stream output) : LspClientBase(input, outpu
 				},
 				General = new()
 				{
-					PositionEncodings = ["utf-8"]
+					PositionEncodings = [LspHelper.Utf8]
 				}
 			}
 		};
 
-		await SendRequestAsync<LspInitializeResult>("initialize", initParams);
+		LspInitializeResult? result = await SendRequestAsync<LspInitializeResult>("initialize", initParams);
+		PositionEncoding = result?.Capabilities?.PositionEncoding ?? LspHelper.Utf16;
 		await SendNotificationAsync("initialized", new EmptyParams());
 	}
 
@@ -84,7 +91,7 @@ public class LspClient(Stream input, Stream output) : LspClientBase(input, outpu
 
 	public Task DidCloseAsync(string path)
 	{
-		if (FullToLspPath.Remove(path, out string? p)) LspPathToFull.Remove(p);
+		if (FullToLspPath.TryRemove(path, out string? p)) LspPathToFull.TryRemove(p, out _);
 		return SendNotificationAsync("textDocument/didClose", new LspDidCloseParams
 		{
 			TextDocument = new() { Uri = LspHelper.PathToUri(path) }
@@ -104,16 +111,14 @@ public class LspClient(Stream input, Stream output) : LspClientBase(input, outpu
 		});
 	}
 
-	public async Task<LspCompletionItem[]?> RequestCompletionAsync(string path, int line, int character, CancellationToken cancellationToken)
+	public Task<LspCompletionItem[]?> RequestCompletionAsync(string path, int line, int character, CancellationToken cancellationToken)
 	{
-		JsonElement rawResult = await SendRequestAsync<JsonElement>("textDocument/completion", new LspCompletionParams
+		return SendRequestAsync<LspCompletionItem[]>("textDocument/completion", new LspCompletionParams
 		{
 			TextDocument = new() { Uri = LspHelper.PathToUri(path) },
 			Position = new() { Line = line, Character = character },
 			Context = new() { TriggerKind = 1 }
 		}, cancellationToken);
-
-		return rawResult.Deserialize(LspJsonContext.Default.LspCompletionItemArray);
 	}
 
 	protected override void HandleServerNotification(string method, JsonElement param)

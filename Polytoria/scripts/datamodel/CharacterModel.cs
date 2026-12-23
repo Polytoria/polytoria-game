@@ -5,6 +5,7 @@
 using Polytoria.Attributes;
 using Polytoria.Networking;
 using System;
+using System.Diagnostics;
 
 namespace Polytoria.Datamodel;
 
@@ -12,9 +13,12 @@ namespace Polytoria.Datamodel;
 public partial class CharacterModel : Dynamic
 {
 	private static readonly int BlendCount = Enum.GetValues<CharacterModelBlendEnum>().Length;
+	private const double SpeedChangeInterval = 0.1;
 
 	private CharacterModelStateEnum _currentState = CharacterModelStateEnum.Idle;
 	private float _currentSpeed = 1;
+	private float _announcedSpeed;
+	private long _speedAnnouncedAt;
 	private readonly float[] _blendValues = new float[BlendCount];
 	private Animator? _animator = null;
 
@@ -59,7 +63,12 @@ public partial class CharacterModel : Dynamic
 		get => _currentState;
 		set
 		{
+			bool changed = _currentState != value;
 			_currentState = value;
+			if (changed)
+			{
+				RecvStateValue(value);
+			}
 			OnPropertyChanged();
 		}
 	}
@@ -72,6 +81,14 @@ public partial class CharacterModel : Dynamic
 		{
 			_currentSpeed = value;
 			RecvSpeedValue(value);
+
+			// The speed belongs to the state, which reaches the other clients at once
+			if (value != _announcedSpeed && Stopwatch.GetElapsedTime(_speedAnnouncedAt).TotalSeconds >= SpeedChangeInterval)
+			{
+				_announcedSpeed = value;
+				_speedAnnouncedAt = Stopwatch.GetTimestamp();
+				SkipUnreliableSyncInterval(nameof(CurrentSpeed));
+			}
 			OnPropertyChanged();
 		}
 	}
@@ -87,7 +104,12 @@ public partial class CharacterModel : Dynamic
 			}
 			return _animator;
 		}
-		set => _animator = value;
+		set
+		{
+			if (_animator == value) return;
+			_animator = value;
+			OnPropertyChanged();
+		}
 	}
 
 	[Editable, ScriptProperty]
@@ -199,9 +221,18 @@ public partial class CharacterModel : Dynamic
 
 	public virtual void RecvBlendValue(CharacterModelBlendEnum blendName, float blendValue) { }
 	public virtual void RecvSpeedValue(float speedValue) { }
+	public virtual void RecvStateValue(CharacterModelStateEnum state) { }
 
 	[ScriptMethod]
 	public virtual Dynamic GetAttachment(CharacterAttachmentEnum attachmentEnum)
+	{
+		return GetOrCreateAttachment(attachmentEnum);
+	}
+
+	/// <summary>
+	/// GetAttachment for internal use, doesn't make the model animate at full rate for a reading script
+	/// </summary>
+	internal virtual Dynamic GetOrCreateAttachment(CharacterAttachmentEnum attachmentEnum)
 	{
 		throw new NotImplementedException();
 	}

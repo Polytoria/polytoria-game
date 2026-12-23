@@ -6,6 +6,7 @@ using Polytoria.Attributes;
 using Polytoria.Datamodel.Services;
 using Polytoria.Providers.Datastore;
 using Polytoria.Scripting;
+using System.Net.Http;
 using System.Threading.Tasks;
 
 namespace Polytoria.Datamodel.Data;
@@ -40,15 +41,30 @@ public partial class Datastore : IScriptObject
 	}
 
 	[ScriptMethod]
-	public async Task SetAsync(string key, object value)
+	public async Task SetAsync([ScriptingCaller] Script caller, string key, object value)
 	{
-		await Provider.WriteData(key, value);
+		await WriteOrWarn(caller, key, value);
 	}
 
 	[ScriptMethod]
-	public async Task RemoveAsync(string key)
+	public async Task RemoveAsync([ScriptingCaller] Script caller, string key)
 	{
-		await Provider.WriteData(key, null);
+		await WriteOrWarn(caller, key, null);
+	}
+
+	/// <summary>
+	/// Published scripts save in loops without pcall, so a save that the API rejects only logs a warning
+	/// </summary>
+	private async Task WriteOrWarn(Script caller, string key, object? value)
+	{
+		try
+		{
+			await Provider.WriteData(key, value);
+		}
+		catch (HttpRequestException ex) when (ex.StatusCode != null)
+		{
+			caller.Root?.ScriptService.Logger.LogWarning(caller, $"Datastore '{_dsKey}' did not save '{key}': {ex.Message}");
+		}
 	}
 
 	[ScriptMethod, ScriptLegacyMethod(nameof(Get))]
@@ -71,7 +87,7 @@ public partial class Datastore : IScriptObject
 	[ScriptMethod, ScriptLegacyMethod(nameof(Set))]
 	public void Set(string key, object value, PTCallback? callback)
 	{
-		_ = SetAsync(key, value).ContinueWith(tsk =>
+		_ = Provider.WriteData(key, value).ContinueWith(tsk =>
 		{
 			if (tsk.IsCompletedSuccessfully)
 			{
@@ -87,7 +103,7 @@ public partial class Datastore : IScriptObject
 	[ScriptMethod, ScriptLegacyMethod(nameof(Remove))]
 	public void Remove(string key, PTCallback? callback)
 	{
-		_ = RemoveAsync(key).ContinueWith(tsk =>
+		_ = Provider.WriteData(key, null).ContinueWith(tsk =>
 		{
 			if (tsk.IsCompletedSuccessfully)
 			{

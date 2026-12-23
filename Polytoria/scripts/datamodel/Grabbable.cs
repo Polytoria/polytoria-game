@@ -7,6 +7,7 @@ using Polytoria.Attributes;
 using Polytoria.Networking;
 using Polytoria.Scripting;
 using Polytoria.Shared;
+using Polytoria.Shared.Misc;
 using static Polytoria.Datamodel.Environment;
 
 namespace Polytoria.Datamodel;
@@ -15,6 +16,7 @@ namespace Polytoria.Datamodel;
 public partial class Grabbable : Instance
 {
 	private bool _dragging = false;
+	private bool _grantedByServer = false;
 	private Physical? _parent = null!;
 
 	private float _force;
@@ -22,7 +24,8 @@ public partial class Grabbable : Instance
 	private float _maxGrabbableRange;
 	private bool _useDragForce;
 	private Player? _dragger;
-	private bool _parentOwnershipAuto = true;
+	private Physical? _givenPart;
+	private bool _givenPartOwnershipAuto = true;
 	private GrabbablePermissionModeEnum _permissionMode = GrabbablePermissionModeEnum.Everyone;
 
 	[Editable, ScriptProperty, DefaultValue(10)]
@@ -121,6 +124,11 @@ public partial class Grabbable : Instance
 			Root.PlayerGUI.SetCursorShape(Control.CursorShape.Arrow);
 		}
 		Root.Input.GodotInputEvent -= OnInput;
+		// A parent that is deleted along with this object needs no new owner
+		if (!DeletedAsChild || _givenPart != _parent)
+		{
+			ReturnOwnership();
+		}
 		base.PreDelete();
 	}
 
@@ -143,12 +151,10 @@ public partial class Grabbable : Instance
 
 	public void OnInput(InputEvent @event)
 	{
-		if (@event.IsActionReleased("activate"))
+		if (!_dragging) return;
+		if (@event.IsActionReleased(InputActions.Activate))
 		{
-			if (_dragging)
-			{
-				ReleaseDrag();
-			}
+			ReleaseDrag();
 		}
 	}
 
@@ -171,8 +177,8 @@ public partial class Grabbable : Instance
 			{
 				if (PermissionPredicate != null)
 				{
-					object?[] res = await PermissionPredicate.Call(by);
-					if (res.Length != 1) return;
+					object?[]? res = await PermissionPredicate.TryCall(by);
+					if (res?.Length != 1) return;
 					if (res[0] is bool b && b)
 					{
 						GiveDragTo(by);
@@ -195,10 +201,24 @@ public partial class Grabbable : Instance
 		if (_parent == null || _dragger != null) return;
 		_dragger = plr;
 		_dragger.SetGrabbing(_parent);
-		_parentOwnershipAuto = _parent.NetworkOwnershipAuto;
+		_givenPart = _parent;
+		_givenPartOwnershipAuto = _parent.NetworkOwnershipAuto;
 		_parent.SetNetworkAuthority(plr);
 		Grabbed.Invoke(plr);
 		RpcId(plr.PeerID, nameof(NetGrabDrag));
+	}
+
+	/// <summary>
+	/// Take the dragged part back from the player, it may no longer be the parent of this object
+	/// </summary>
+	private void ReturnOwnership()
+	{
+		if (_givenPart is { IsDeleted: false })
+		{
+			_givenPart.SetNetworkAuthority(null);
+			_givenPart.NetworkOwnershipAuto = _givenPartOwnershipAuto;
+		}
+		_givenPart = null;
 	}
 
 	private void ReleaseDrag()
@@ -211,7 +231,12 @@ public partial class Grabbable : Instance
 	[NetRpc(AuthorityMode.Server, TransferMode = TransferMode.Reliable)]
 	private void NetGrabDrag()
 	{
-		InternalGiveGrab();
+		// The drag usually has started already when the player clicked
+		if (!_dragging)
+		{
+			InternalGiveGrab();
+		}
+		_grantedByServer = true;
 	}
 
 	internal void InternalGiveGrab()
@@ -222,6 +247,7 @@ public partial class Grabbable : Instance
 			_dragger.SetGrabbing(_parent);
 		}
 		_dragging = true;
+		_grantedByServer = false;
 		Grabbed.Invoke(_dragger);
 		Root.PlayerGUI.SetCursorShape(Control.CursorShape.CanDrop);
 	}
@@ -234,14 +260,7 @@ public partial class Grabbable : Instance
 		if (p == _dragger)
 		{
 			InternalReleaseDrag();
-
-			// Return authority to server
-			if (_parent != null)
-			{
-				_parent.SetNetworkAuthority(null);
-				_parent.NetworkOwnershipAuto = _parentOwnershipAuto;
-			}
-
+			ReturnOwnership();
 			Rpc(nameof(NetReleaseDrag));
 		}
 	}
@@ -249,15 +268,23 @@ public partial class Grabbable : Instance
 	[NetRpc(AuthorityMode.Server, TransferMode = TransferMode.Reliable)]
 	private void NetReleaseDrag()
 	{
-		InternalReleaseDrag();
+		// The player who dragged has released already, the server only confirms it
+		bool isConfirmation = _grantedByServer && !_dragging;
+		_grantedByServer = false;
+		if (!isConfirmation)
+		{
+			InternalReleaseDrag();
+		}
 	}
 
 	private void InternalReleaseDrag()
 	{
+		Player? dragger = _dragger;
 		_dragging = false;
 		_dragger?.ReleaseGrabbing();
 		_dragger = null;
-		Released.Invoke();
+		// Only the server and the dragging client know who it was, everyone else gets nil
+		Released.Invoke(dragger);
 	}
 
 	public override void PhysicsProcess(double delta)
@@ -269,10 +296,7 @@ public partial class Grabbable : Instance
 		if (_dragger.IsDeleted)
 		{
 			_dragger = null;
-			if (Root.Network.IsServer && _parent != null)
-			{
-				_parent.NetworkOwnershipAuto = _parentOwnershipAuto;
-			}
+			ReturnOwnership();
 			return;
 		}
 

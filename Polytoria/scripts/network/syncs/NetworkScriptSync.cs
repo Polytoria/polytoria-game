@@ -11,6 +11,7 @@ using Polytoria.Utils;
 using Polytoria.Utils.Compression;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using static Polytoria.Datamodel.Services.NetworkService;
 
 namespace Polytoria.Networking.Synchronizers;
@@ -20,12 +21,27 @@ public partial class NetworkScriptSync : Instance
 {
 	internal NetworkService NetService = null!;
 
+	// Scripts that need their bytecode from the server
+	private readonly List<Datamodel.Script> _sourceRequests = [];
+
+	// The last batch sent to a joining player, it stays valid until a script changes
+	private List<NetBatchScriptData> _batchScripts = [];
+	private byte[]? _batchData;
+
 	private static readonly bool _useNetworkLog = false;
 
 	static NetworkScriptSync()
 	{
 		if (Globals.IsInGDEditor) return;
 		_useNetworkLog = OS.HasFeature("netlog");
+	}
+
+	public override void PreDelete()
+	{
+		_sourceRequests.Clear();
+		_batchScripts.Clear();
+		_batchData = null;
+		base.PreDelete();
 	}
 
 	public void SyncScriptsToPeer(int peerID)
@@ -54,10 +70,25 @@ public partial class NetworkScriptSync : Instance
 			}
 		}
 
-		byte[] rawData = ZstdCompressionUtils.Compress(SerializeUtils.Serialize<NetBatchScriptData[]>([.. data]));
-		RpcId(peerID, nameof(NetRecvAllScripts), rawData, true);
+		if (_batchData == null || !IsSameBatch(data, _batchScripts))
+		{
+			_batchData = ZstdCompressionUtils.Compress(SerializeUtils.Serialize<NetBatchScriptData[]>([.. data]));
+			_batchScripts = data;
+		}
+		RpcId(peerID, nameof(NetRecvAllScripts), _batchData, true);
 	}
 
+	private static bool IsSameBatch(List<NetBatchScriptData> a, List<NetBatchScriptData> b)
+	{
+		if (a.Count != b.Count) return false;
+
+		// Recompiling a script gives it a new array, so comparing the references is enough
+		for (int i = 0; i < a.Count; i++)
+		{
+			if (a[i].NetID != b[i].NetID || a[i].Bytecode != b[i].Bytecode) return false;
+		}
+		return true;
+	}
 
 	[NetRpc(AuthorityMode.Server, TransferMode = TransferMode.Reliable)]
 	private void NetRecvAllScripts(byte[] rawBytes, bool isFirstInit)
@@ -97,15 +128,38 @@ public partial class NetworkScriptSync : Instance
 		}
 	}
 
+	/// <summary>
+	/// Ask the server for the bytecode of a script that was replicated after the script batch
+	/// </summary>
 	public void RequestSource(Datamodel.Script script)
 	{
-		RpcId(1, nameof(NetReqSource), script.NetworkedObjectID);
+		if (!NetService.IsClientScriptReplicateDone || script.Bytecode != null || script.Source != "") return;
+
+		if (_sourceRequests.Count == 0)
+		{
+			Callable.From(SendSourceRequests).CallDeferred();
+		}
+		_sourceRequests.Add(script);
+	}
+
+	private void SendSourceRequests()
+	{
+		// Modules go first, client scripts start once their bytecode arrives and may require them right away
+		foreach (Datamodel.Script script in _sourceRequests.OrderBy(s => s is ClientScript))
+		{
+			// Local clones have no ID, the server doesn't know them
+			if (script.IsDeleted || script.Bytecode != null || script.NetworkedObjectID == "") continue;
+			RpcId(1, nameof(NetReqSource), script.NetworkedObjectID);
+		}
+		_sourceRequests.Clear();
 	}
 
 	[NetRpc(AuthorityMode.Any, TransferMode = TransferMode.Reliable)]
 	private void NetReqSource(string netID)
 	{
 		int r = RemoteSenderId;
+		if (NetService.Root.Players.GetPlayerFromPeerID(r) == null) return;
+
 		NetworkedObject? obj = NetService.Root.GetNetObjectFromID(netID);
 		if (obj is Datamodel.Script script && script.ShouldReplicate && script is ClientScript or ModuleScript)
 		{
@@ -125,11 +179,17 @@ public partial class NetworkScriptSync : Instance
 	[NetRpc(AuthorityMode.Server, TransferMode = TransferMode.Reliable)]
 	private void NetRecvSource(string netID, byte[] byteCode)
 	{
+		// There is no bytecode for a script without source
+		if (byteCode is not { Length: > 0 }) return;
+
 		NetworkedObject? obj = NetService.Root.GetNetObjectFromID(netID);
-		if (obj != null && obj is ClientScript script)
+		if (obj is Datamodel.Script script && script is ClientScript or ModuleScript)
 		{
 			script.Bytecode = byteCode;
-			script.TryRun();
+			if (script is ClientScript { IsWaitingForDispatch: false })
+			{
+				script.TryRun();
+			}
 		}
 	}
 

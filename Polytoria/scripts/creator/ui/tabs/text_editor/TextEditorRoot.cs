@@ -47,6 +47,7 @@ public partial class TextEditorRoot : Node
 
 	private Godot.Timer _autoCompleteTimer = null!;
 	private CancellationTokenSource? _diagCts;
+	private readonly CancellationTokenSource _closed = new();
 
 	public override void _EnterTree()
 	{
@@ -58,13 +59,21 @@ public partial class TextEditorRoot : Node
 
 	public override async void _ExitTree()
 	{
-		if (_completion != null)
+		CreatorSettingsService.Instance.Changed -= OnCreatorSettingChanged;
+		_diagCts?.Cancel();
+		_closed.Cancel();
+		base._ExitTree();
+
+		if (_completion == null) return;
+		_completion.PublishDiagnostics -= OnPublishDiagnostics;
+		try
 		{
 			await _completion.CloseScriptAsync(Container.TargetFilePathAbsolute);
-			_completion.PublishDiagnostics -= OnPublishDiagnostics;
 		}
-		CreatorSettingsService.Instance.Changed -= OnCreatorSettingChanged;
-		base._ExitTree();
+		catch (Exception ex)
+		{
+			PT.PrintErr(ex);
+		}
 	}
 
 	public override async void _Ready()
@@ -84,6 +93,7 @@ public partial class TextEditorRoot : Node
 		}
 
 		CodeEditor.Text = File.ReadAllText(Container.TargetFilePathAbsolute);
+		Saved = true;
 		CodeEditor.ClearUndoHistory();
 		CodeEditor.TextChanged += OnCodeEditTextChanged;
 		InitSyntaxHighlighter(Container.CodeCompletion);
@@ -124,12 +134,10 @@ public partial class TextEditorRoot : Node
 		{
 			case FormatMenuId:
 				{
-					if (Container.CodeCompletion == FileTypeEnum.Lua)
+					if (Container.CodeCompletion == FileTypeEnum.Lua && await FormatAsync())
 					{
-						CodeEditor.Text = await LuaFormatService.FormatScriptAsync(Container.TargetFilePathAbsolute, CodeEditor.Text);
-						OnCodeEditTextChanged();
+						SetSaved(false);
 					}
-
 
 					break;
 				}
@@ -195,7 +203,8 @@ public partial class TextEditorRoot : Node
 
 			if (diag.Severity == 1 && messages.Count < 5)
 			{
-				messages.Add($"({diag.Range.Start.Line + 1}:{diag.Range.Start.Character}): {diag.Message}");
+				int column = _completion!.ToEditorColumn(CodeEditor.GetLine(line), diag.Range.Start.Character);
+				messages.Add($"({line + 1}:{column + 1}): {diag.Message}");
 			}
 		}
 
@@ -224,8 +233,6 @@ public partial class TextEditorRoot : Node
 		{
 			CodeEditor.AcceptEvent();
 			await Save();
-			Saved = true;
-			SavedChanged?.Invoke(true);
 
 			CreatorService.Interface.StatusBar?.SetStatus("Text file saved to " + Container.TargetFilePath + " at " + DateTime.Now.ToString("HH:mm:ss"));
 		}
@@ -289,24 +296,62 @@ public partial class TextEditorRoot : Node
 
 	public async Task Save()
 	{
-		bool formatOnSave = CreatorSettingsService.Instance.Get<bool>(CreatorSettingKeys.CodeEditor.FormatOnSave);
-		if (formatOnSave && Container.CodeCompletion == FileTypeEnum.Lua)
-		{
-			CodeEditor.Text = await LuaFormatService.FormatScriptAsync(Container.TargetFilePathAbsolute, CodeEditor.Text);
-		}
+		WriteFile();
 
+		// The formatter takes a moment, the tab can be closed or edited until it is done
+		bool formatOnSave = CreatorSettingsService.Instance.Get<bool>(CreatorSettingKeys.CodeEditor.FormatOnSave);
+		if (formatOnSave && Container.CodeCompletion == FileTypeEnum.Lua && await FormatAsync())
+		{
+			WriteFile();
+		}
+	}
+
+	private void WriteFile()
+	{
 		File.WriteAllText(Container.TargetFilePathAbsolute, CodeEditor.Text);
+		SetSaved(true);
+	}
+
+	private void SetSaved(bool saved)
+	{
+		Saved = saved;
+		SavedChanged?.Invoke(saved);
+	}
+
+	/// <summary>
+	/// Format the script in the editor, does nothing if it is edited while the formatter runs
+	/// </summary>
+	/// <returns>True if the text has changed</returns>
+	private async Task<bool> FormatAsync()
+	{
+		string text = CodeEditor.Text;
+		string formatted = await LuaFormatService.FormatScriptAsync(Container.TargetFilePathAbsolute, text);
+		if (_closed.IsCancellationRequested || CodeEditor.Text != text || formatted == text) return false;
+
+		// Setting the text moves the caret and the view to the start
+		int line = CodeEditor.GetCaretLine();
+		int column = CodeEditor.GetCaretColumn();
+		double scroll = CodeEditor.ScrollVertical;
+		CodeEditor.Text = formatted;
+		CodeEditor.SetCaretLine(line, adjustViewport: false);
+		CodeEditor.SetCaretColumn(column, adjustViewport: false);
+		CodeEditor.ScrollVertical = scroll;
+
+		if (_completion != null)
+		{
+			_ = _completion.UpdateScriptChangeAsync(Container.TargetFilePathAbsolute, formatted);
+		}
+		return true;
 	}
 
 	private async void OnCodeEditTextChanged()
 	{
-		string curText = CodeEditor.Text;
-		Saved = false;
-		SavedChanged?.Invoke(false);
+		SetSaved(false);
 		if (_completion != null)
 		{
+			string curText = CodeEditor.Text;
 			await _completion.UpdateScriptChangeAsync(Container.TargetFilePathAbsolute, curText);
-			if (_oldText != curText)
+			if (_oldText != curText && !_closed.IsCancellationRequested)
 			{
 				_oldText = curText;
 
@@ -326,6 +371,7 @@ public partial class TextEditorRoot : Node
 
 		if (string.IsNullOrWhiteSpace(lineText)) return false;
 
+		col = LspHelper.ToEncodedColumn(lineText, col, LspHelper.Utf16);
 		if (col > 0)
 		{
 			char prevChar = lineText[col - 1];
@@ -348,12 +394,27 @@ public partial class TextEditorRoot : Node
 		CodeEditCompletionContext context = new()
 		{
 			ScriptPath = Container.TargetFilePathAbsolute,
-			Content = CodeEditor.Text,
+			LineText = CodeEditor.GetLine(CodeEditor.GetCaretLine()),
 			CursorLine = CodeEditor.GetCaretLine(),
 			CursorColumn = CodeEditor.GetCaretColumn(),
 		};
 
-		List<CodeEditCompletionItem> items = await _completion.GetCompletionsAsync(context);
+		List<CodeEditCompletionItem> items;
+		try
+		{
+			items = await _completion.GetCompletionsAsync(context, _closed.Token);
+		}
+		catch (OperationCanceledException)
+		{
+			return;
+		}
+		catch (Exception ex)
+		{
+			PT.PrintErr("Code completion failed: ", ex.Message);
+			return;
+		}
+
+		if (_closed.IsCancellationRequested || CodeEditor.GetCaretLine() != context.CursorLine) return;
 
 		string wcaret = GetWordBeforeCaret();
 
@@ -392,9 +453,8 @@ public partial class TextEditorRoot : Node
 
 	public string GetWordBeforeCaret()
 	{
-		int lineIndex = CodeEditor.GetCaretLine();
-		int column = CodeEditor.GetCaretColumn();
-		string lineText = CodeEditor.GetLine(lineIndex);
+		string lineText = CodeEditor.GetLine(CodeEditor.GetCaretLine());
+		int column = LspHelper.ToEncodedColumn(lineText, CodeEditor.GetCaretColumn(), LspHelper.Utf16);
 
 		if (column == 0) return string.Empty;
 

@@ -1,7 +1,7 @@
 using Polytoria.Creator.LSP.Schemas;
 using Polytoria.Shared;
 using System;
-using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -15,10 +15,16 @@ public abstract class LspClientBase : IDisposable
 	private readonly Stream _input;
 	private readonly Stream _output;
 	private readonly SemaphoreSlim _writeLock = new(1, 1);
-	private readonly Dictionary<int, TaskCompletionSource<JsonElement>> _pendingRequests = [];
+	private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonElement>> _pendingRequests = [];
 	private int _requestId;
 	private readonly Task? _readerTask;
 	private readonly CancellationTokenSource _cts = new();
+	private volatile bool _isClosed;
+
+	/// <summary>
+	/// True once the server has exited or the client is disposed
+	/// </summary>
+	public bool IsClosed => _isClosed;
 
 	protected LspClientBase(Stream input, Stream output)
 	{
@@ -32,29 +38,41 @@ public abstract class LspClientBase : IDisposable
 	protected async Task<T?> SendRequestAsync<T>(string method, object? parameters = null, CancellationToken cancellationToken = default)
 	{
 		int id = Interlocked.Increment(ref _requestId);
-		TaskCompletionSource<JsonElement> tcs = new();
+		TaskCompletionSource<JsonElement> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		using CancellationTokenSource combined = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cts.Token);
 		_pendingRequests[id] = tcs;
 
 		try
 		{
+			// The reader fails all requests it knows of when it ends, but not the ones added later
+			if (_isClosed) throw CreateClosedException();
+
 			LspRequest request = new() { Id = id, Method = method, Params = parameters };
-			await WriteMessageAsync(request, cancellationToken);
+			await WriteMessageAsync(request, combined.Token);
 
-			using CancellationTokenSource combined = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cts.Token);
-			JsonElement result = await tcs.Task.WaitAsync(combined.Token);
+			// Long completion lists are not parsed on the thread of the caller
+			JsonElement result = await tcs.Task.WaitAsync(combined.Token).ConfigureAwait(false);
 
-			return JsonSerializer.Deserialize<T>(result.GetRawText(), LspJsonContext.Default.Options);
+			return result.Deserialize<T>(LspJsonContext.Default.Options);
 		}
 		finally
 		{
-			_pendingRequests.Remove(id);
+			_pendingRequests.TryRemove(id, out _);
 		}
 	}
 
-	protected Task SendNotificationAsync(string method, object? parameters = null)
+	protected async Task SendNotificationAsync(string method, object? parameters = null)
 	{
 		LspNotification notification = new() { Method = method, Params = parameters };
-		return WriteMessageAsync(notification, CancellationToken.None);
+		try
+		{
+			await WriteMessageAsync(notification, CancellationToken.None);
+		}
+		catch (IOException ex)
+		{
+			// The server has just exited, nobody waits for an answer
+			PT.PrintErr($"LSP write error: {ex.Message}");
+		}
 	}
 
 	protected async Task WriteMessageAsync(object message, CancellationToken cancellationToken)
@@ -62,13 +80,13 @@ public abstract class LspClientBase : IDisposable
 		await _writeLock.WaitAsync(cancellationToken);
 		try
 		{
-			string json = JsonSerializer.Serialize(message, LspJsonContext.Default.Options);
-			byte[] content = Encoding.UTF8.GetBytes(json);
+			byte[] content = JsonSerializer.SerializeToUtf8Bytes(message, LspJsonContext.Default.Options);
 			byte[] header = Encoding.ASCII.GetBytes($"Content-Length: {content.Length}\r\n\r\n");
 
-			await _output.WriteAsync(header, cancellationToken);
-			await _output.WriteAsync(content, cancellationToken);
-			await _output.FlushAsync(cancellationToken);
+			// Not cancellable, the server could not read anything after half a message
+			await _output.WriteAsync(header, CancellationToken.None);
+			await _output.WriteAsync(content, CancellationToken.None);
+			await _output.FlushAsync(CancellationToken.None);
 		}
 		finally
 		{
@@ -109,7 +127,17 @@ public abstract class LspClientBase : IDisposable
 		{
 			PT.PrintErr($"LSP Reader error: {ex.Message}");
 		}
+		finally
+		{
+			_isClosed = true;
+			foreach (TaskCompletionSource<JsonElement> request in _pendingRequests.Values)
+			{
+				request.TrySetException(CreateClosedException());
+			}
+		}
 	}
+
+	private static IOException CreateClosedException() => new("The language server is not running");
 
 	private async Task<int> ReadHeaderAsync(byte[] buffer)
 	{
@@ -161,11 +189,11 @@ public abstract class LspClientBase : IDisposable
 				{
 					if (root.TryGetProperty("result", out JsonElement result))
 					{
-						tcs.SetResult(result.Clone());
+						tcs.TrySetResult(result.Clone());
 					}
 					else if (root.TryGetProperty("error", out JsonElement error))
 					{
-						tcs.SetException(new Exception($"LSP Error: {error}"));
+						tcs.TrySetException(new Exception($"LSP Error: {error}"));
 					}
 				}
 			}
@@ -190,10 +218,10 @@ public abstract class LspClientBase : IDisposable
 
 	public virtual void Dispose()
 	{
+		_isClosed = true;
 		_cts.Cancel();
 		_readerTask?.Wait(TimeSpan.FromSeconds(1));
 		_cts.Dispose();
-		_writeLock.Dispose();
 		GC.SuppressFinalize(this);
 	}
 }

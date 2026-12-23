@@ -102,12 +102,13 @@ public partial class LogDispatcher : NetworkedObject
 			InvokeNewLog(data);
 			if (Root.Network.IsServer)
 			{
+				byte[]? rawdata = null;
 				foreach (Player plr in Root.Players.GetPlayers())
 				{
-					// If is creator or in beta program (beta gets the logs), or is solo test
-					if (plr.IsCreator || plr.IsAdmin || Globals.IsBetaBuild || (Root.Entry != null && Root.Entry.IsSoloTest))
+					if (CanSeeServerLogs(plr))
 					{
-						RpcId(plr.PeerID, nameof(NetRecvLog), SerializeUtils.Serialize(data));
+						rawdata ??= SerializeUtils.Serialize(data);
+						RpcId(plr.PeerID, nameof(NetRecvLog), rawdata);
 					}
 				}
 			}
@@ -120,6 +121,12 @@ public partial class LogDispatcher : NetworkedObject
 		{
 			await Root.Entry.DebugAgent.SendLogDispatch(data);
 		}
+	}
+
+	private bool CanSeeServerLogs(Player plr)
+	{
+		// If is creator or in beta program (beta gets the logs), or is solo test
+		return plr.IsCreator || plr.IsAdmin || Globals.IsBetaBuild || (Root.Entry != null && Root.Entry.IsSoloTest);
 	}
 
 	[NetRpc(AuthorityMode.Authority, TransferMode = TransferMode.Reliable)]
@@ -135,7 +142,12 @@ public partial class LogDispatcher : NetworkedObject
 	[NetRpc(AuthorityMode.Any, TransferMode = TransferMode.Reliable)]
 	private void NetReqServerLogs()
 	{
-		RpcId(RemoteSenderId, nameof(NetRecvServerLogs), SerializeUtils.Serialize(Logs.ToArray()));
+		Player? plr = Root.Players.GetPlayerFromPeerID(RemoteSenderId);
+
+		// Nobody is marked as creator on a local server, the history is open to everyone there
+		bool allowed = plr != null && (!Root.Network.IsProd || CanSeeServerLogs(plr));
+		LogData[] logs = allowed ? [.. Logs] : [];
+		RpcId(RemoteSenderId, nameof(NetRecvServerLogs), SerializeUtils.Serialize(logs));
 	}
 
 	[NetRpc(AuthorityMode.Server, TransferMode = TransferMode.Reliable)]

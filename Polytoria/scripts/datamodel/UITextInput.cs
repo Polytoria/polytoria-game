@@ -15,8 +15,11 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class UITextInput : UIView
 {
-	private readonly TextEdit _textEdit = new();
+	private TextEdit? _textEdit;
 	private readonly LineEdit _lineEdit = new();
+	private readonly TextSizeFitter _textSizeFitter = new();
+	private string _assignedText = "";
+	private int _appliedTextSize = -1;
 
 	private Color _textColor;
 	private float _fontSize;
@@ -40,7 +43,7 @@ public partial class UITextInput : UIView
 			{
 				return _lineEdit.Text;
 			}
-			else if (_textEdit.Visible)
+			else if (_textEdit?.Visible == true)
 			{
 				return _textEdit.Text;
 			}
@@ -48,8 +51,9 @@ public partial class UITextInput : UIView
 		}
 		set
 		{
+			_assignedText = value;
 			_lineEdit.Text = value;
-			_textEdit.Text = value;
+			_textEdit?.Text = value;
 			UpdateTextSize();
 			OnPropertyChanged();
 		}
@@ -62,7 +66,7 @@ public partial class UITextInput : UIView
 		set
 		{
 			_textColor = value;
-			_textEdit.AddThemeColorOverride("font_color", _textColor);
+			_textEdit?.AddThemeColorOverride("font_color", _textColor);
 			_lineEdit.AddThemeColorOverride("font_color", _textColor);
 			OnPropertyChanged();
 		}
@@ -140,7 +144,8 @@ public partial class UITextInput : UIView
 		set
 		{
 			_multiLine = value;
-			_textEdit.Visible = _multiLine;
+			if (_multiLine) _textEdit ??= CreateTextEdit();
+			_textEdit?.Visible = _multiLine;
 			_lineEdit.Visible = !_multiLine;
 			UpdateTextSize();
 			OnPropertyChanged();
@@ -154,7 +159,7 @@ public partial class UITextInput : UIView
 		set
 		{
 			_placeholder = value;
-			_textEdit.PlaceholderText = _placeholder;
+			_textEdit?.PlaceholderText = _placeholder;
 			_lineEdit.PlaceholderText = _placeholder;
 			UpdateTextSize();
 			OnPropertyChanged();
@@ -168,7 +173,7 @@ public partial class UITextInput : UIView
 		set
 		{
 			_placeholderColor = value;
-			_textEdit.AddThemeColorOverride("font_placeholder_color", _placeholderColor);
+			_textEdit?.AddThemeColorOverride("font_placeholder_color", _placeholderColor);
 			_lineEdit.AddThemeColorOverride("font_placeholder_color", _placeholderColor);
 			OnPropertyChanged();
 		}
@@ -181,7 +186,7 @@ public partial class UITextInput : UIView
 		set
 		{
 			_readOnlyColor = value;
-			_textEdit.AddThemeColorOverride("font_readonly_color", _readOnlyColor);
+			_textEdit?.AddThemeColorOverride("font_readonly_color", _readOnlyColor);
 			_lineEdit.AddThemeColorOverride("font_uneditable_color", _readOnlyColor);
 			OnPropertyChanged();
 		}
@@ -194,7 +199,7 @@ public partial class UITextInput : UIView
 		set
 		{
 			_readOnly = value;
-			_textEdit.Editable = !_readOnly;
+			_textEdit?.Editable = !_readOnly;
 			_lineEdit.Editable = !_readOnly;
 			OnPropertyChanged();
 		}
@@ -206,17 +211,9 @@ public partial class UITextInput : UIView
 		get => _fontAsset;
 		set
 		{
-			if (_fontAsset != null && _fontAsset != value)
-			{
-				_fontAsset.ResourceLoaded -= OnFontLoaded;
-				_fontAsset.UnlinkFrom(this);
-			}
-			_fontAsset = value;
+			ResourceAsset.Assign(ref _fontAsset, value, this, OnFontLoaded);
 			if (_fontAsset != null)
 			{
-				_fontAsset.LinkTo(this);
-				_fontAsset.ResourceLoaded += OnFontLoaded;
-
 				if (_fontAsset.IsResourceLoaded && _fontAsset.Resource != null)
 				{
 					OnFontLoaded(_fontAsset.Resource);
@@ -251,8 +248,9 @@ public partial class UITextInput : UIView
 
 	private void OnFontLoaded(Resource resource)
 	{
-		_textEdit.AddThemeFontOverride("font", (Font)resource);
+		_textEdit?.AddThemeFontOverride("font", (Font)resource);
 		_lineEdit.AddThemeFontOverride("font", (Font)resource);
+		_textSizeFitter.Reset();
 		UpdateTextSize();
 	}
 
@@ -261,7 +259,7 @@ public partial class UITextInput : UIView
 		if (_autoSize)
 		{
 			string textDisplayed = !string.IsNullOrEmpty(Text) ? Text : _placeholder;
-			float autoSize = TextUtils.BoundsToTextSize(_textEdit.GetThemeFont("font"), textDisplayed, NodeControl.Size, _multiLine) / UILabel.FontScaleConversion;
+			float autoSize = _textSizeFitter.Fit(_lineEdit.GetThemeFont("font"), textDisplayed, NodeControl.Size, _multiLine) / UILabel.FontScaleConversion;
 			if (_maxAutoSize > 0 && autoSize > _maxAutoSize) SetTextSize(_maxAutoSize);
 			else SetTextSize(autoSize);
 		}
@@ -271,43 +269,34 @@ public partial class UITextInput : UIView
 	private void SetTextSize(float size)
 	{
 		int setto = Convert.ToInt32(size * UILabel.FontScaleConversion);
-		_textEdit.AddThemeFontSizeOverride("font_size", setto);
+		if (setto == _appliedTextSize) return;
+		_appliedTextSize = setto;
+		_textEdit?.AddThemeFontSizeOverride("font_size", setto);
 		_lineEdit.AddThemeFontSizeOverride("font_size", setto);
 	}
 
 	public override void Init()
 	{
-		GDNode.AddChild(_textEdit, false, Node.InternalMode.Front);
 		GDNode.AddChild(_lineEdit, false, Node.InternalMode.Front);
-		_textEdit.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 		_lineEdit.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 
-		_textEdit.ContextMenuEnabled = false;
 		_lineEdit.ContextMenuEnabled = false;
 
 		StyleBoxEmpty empty = new();
 
-		_textEdit.AddThemeStyleboxOverride("normal", empty);
-		_textEdit.AddThemeStyleboxOverride("read_only", empty);
-		_textEdit.AddThemeStyleboxOverride("focus", empty);
 		_lineEdit.AddThemeStyleboxOverride("normal", empty);
 		_lineEdit.AddThemeStyleboxOverride("read_only", empty);
 		_lineEdit.AddThemeStyleboxOverride("focus", empty);
-		_textEdit.MouseDefaultCursorShape = _lineEdit.MouseDefaultCursorShape = Control.CursorShape.Ibeam;
-		_textEdit.AddThemeConstantOverride("line_spacing", 0);
+		_lineEdit.MouseDefaultCursorShape = Control.CursorShape.Ibeam;
 
 		// Set pass
-		_textEdit.MouseFilter = Control.MouseFilterEnum.Pass;
 		_lineEdit.MouseFilter = Control.MouseFilterEnum.Pass;
 
 		// Register focus enter/exit
-		_textEdit.FocusEntered += OnTextEditFocusEntered;
-		_textEdit.FocusExited += OnTextEditFocusExited;
 		_lineEdit.FocusEntered += OnLineEditFocusEntered;
 		_lineEdit.FocusExited += OnLineEditFocusExited;
 
 		// Register text changed
-		_textEdit.TextChanged += OnTextEditTextChanged;
 		_lineEdit.TextChanged += OnLineEditTextChanged;
 		_lineEdit.TextSubmitted += OnLineEditTextSubmitted;
 
@@ -324,6 +313,39 @@ public partial class UITextInput : UIView
 		base.Init();
 	}
 
+	private TextEdit CreateTextEdit()
+	{
+		TextEdit textEdit = new()
+		{
+			Text = _assignedText,
+			PlaceholderText = _placeholder,
+			Editable = !_readOnly,
+			ContextMenuEnabled = false,
+			MouseDefaultCursorShape = Control.CursorShape.Ibeam,
+			MouseFilter = Control.MouseFilterEnum.Pass,
+		};
+
+		StyleBoxEmpty empty = new();
+
+		textEdit.AddThemeStyleboxOverride("normal", empty);
+		textEdit.AddThemeStyleboxOverride("read_only", empty);
+		textEdit.AddThemeStyleboxOverride("focus", empty);
+		textEdit.AddThemeConstantOverride("line_spacing", 0);
+		textEdit.AddThemeColorOverride("font_color", _textColor);
+		textEdit.AddThemeColorOverride("font_placeholder_color", _placeholderColor);
+		textEdit.AddThemeColorOverride("font_readonly_color", _readOnlyColor);
+		textEdit.AddThemeFontSizeOverride("font_size", _appliedTextSize);
+		if (_lineEdit.HasThemeFontOverride("font")) textEdit.AddThemeFontOverride("font", _lineEdit.GetThemeFont("font"));
+
+		GDNode.AddChild(textEdit, false, Node.InternalMode.Front);
+		textEdit.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+
+		textEdit.FocusEntered += OnTextEditFocusEntered;
+		textEdit.FocusExited += OnTextEditFocusExited;
+		textEdit.TextChanged += OnTextEditTextChanged;
+		return textEdit;
+	}
+
 	public override void PreDelete()
 	{
 		if (_autoSize)
@@ -332,12 +354,16 @@ public partial class UITextInput : UIView
 			_autoSize = false;
 		}
 
-		_textEdit.FocusEntered -= OnTextEditFocusEntered;
-		_textEdit.FocusExited -= OnTextEditFocusExited;
+		if (_textEdit != null)
+		{
+			_textEdit.FocusEntered -= OnTextEditFocusEntered;
+			_textEdit.FocusExited -= OnTextEditFocusExited;
+			_textEdit.TextChanged -= OnTextEditTextChanged;
+		}
+
 		_lineEdit.FocusEntered -= OnLineEditFocusEntered;
 		_lineEdit.FocusExited -= OnLineEditFocusExited;
 
-		_textEdit.TextChanged -= OnTextEditTextChanged;
 		_lineEdit.TextChanged -= OnLineEditTextChanged;
 		_lineEdit.TextSubmitted -= OnLineEditTextSubmitted;
 
@@ -347,14 +373,14 @@ public partial class UITextInput : UIView
 	[ScriptMethod]
 	public void Focus()
 	{
-		if (_textEdit.Visible) { _textEdit.GrabFocus(); }
+		if (_textEdit?.Visible == true) { _textEdit.GrabFocus(); }
 		if (_lineEdit.Visible) { _lineEdit.GrabFocus(); }
 	}
 
 	[ScriptMethod]
 	public void Unfocus()
 	{
-		_textEdit.ReleaseFocus();
+		_textEdit?.ReleaseFocus();
 		_lineEdit.ReleaseFocus();
 	}
 
@@ -381,7 +407,7 @@ public partial class UITextInput : UIView
 
 	private void OnTextEditTextChanged()
 	{
-		Changed.Invoke(_textEdit.Text);
+		Changed.Invoke(_textEdit!.Text);
 		UpdateTextSize();
 	}
 

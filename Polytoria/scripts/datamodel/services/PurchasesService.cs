@@ -14,8 +14,8 @@ using Polytoria.Shared;
 using Polytoria.Utils;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Threading.Tasks;
 
 namespace Polytoria.Datamodel.Services;
@@ -48,9 +48,30 @@ public sealed partial class PurchasesService : Instance
 	private async void OnGameReady()
 	{
 		if (Root == null || Root.CoreUI == null) return;
-		CoreUIRoot root = await Root.CoreUI.WaitRoot();
+		CoreUIRoot? root = await Root.CoreUI.WaitRoot();
+		if (root == null) return;
 		_purchasePrompt = root.PurchasePrompt;
 		_purchasePrompt?.Requested += OnPurchasePromptRequested;
+	}
+
+	public override void Ready()
+	{
+		Root.Players.PlayerRemoved.Connect(OnPlayerRemoved);
+		base.Ready();
+	}
+
+	private void OnPlayerRemoved(Player player)
+	{
+		_pendingPlayers.Remove(player);
+
+		string[] refIDs = [.. _pendingPurchases.Where(pair => pair.Value.Player == player).Select(pair => pair.Key)];
+		foreach (string refID in refIDs)
+		{
+			if (_pendingPurchases.Remove(refID, out PurchaseRequest request))
+			{
+				request.TaskSource.SetResult(false);
+			}
+		}
 	}
 
 	public override void PreDelete()
@@ -84,10 +105,11 @@ public sealed partial class PurchasesService : Instance
 
 		_pendingPurchases[refID] = new()
 		{
+			RefID = refID,
 			Player = player,
 			AssetID = assetID,
 			TaskSource = tcs,
-			Timestamp = DateTime.Now
+			Timestamp = DateTime.UtcNow
 		};
 
 		_pendingPlayers.Add(player);
@@ -121,13 +143,22 @@ public sealed partial class PurchasesService : Instance
 		using HttpResponseMessage res = await _client.GetAsync(Globals.ApiEndpoint.PathJoin($"/v1/store/{assetID}/owner?userID={player.UserID}"));
 		res.EnsureSuccessStatusCode();
 
-		APIOwnsItem item = await res.Content.ReadFromJsonAsync(APIGenerationContext.Default.APIOwnsItem);
+		APIOwnsItem item = await PTHttpClient.ReadJsonAsync(res.Content, APIGenerationContext.Default.APIOwnsItem);
 		return item.Owned;
 	}
 
 	private void SendPurchaseRes(bool status)
 	{
 		RpcId(1, nameof(NetRecvPurchaseRes), _currentPurchaseRef, status, _currentExpectedPrice);
+	}
+
+	private void DeclinePurchase(string refID)
+	{
+		RpcId(1, nameof(NetRecvPurchaseRes), refID, false, 0);
+		if (_currentPurchaseRef == refID)
+		{
+			_currentPurchaseRef = "";
+		}
 	}
 
 	[NetRpc(AuthorityMode.Authority, TransferMode = TransferMode.Reliable)]
@@ -138,8 +169,7 @@ public sealed partial class PurchasesService : Instance
 		if (Globals.IsMobileBuild)
 		{
 			_purchasePrompt?.ShowDisabledNotice();
-			SendPurchaseRes(false);
-			_currentPurchaseRef = "";
+			DeclinePurchase(refID);
 			return;
 		}
 
@@ -149,12 +179,15 @@ public sealed partial class PurchasesService : Instance
 		{
 			APIStoreItem storeItem = await PolyAPI.GetStoreItem(assetID);
 			if (!storeItem.Price.HasValue) throw new Exception("This item does not have a price");
+			if (_purchasePrompt == null) throw new Exception("The purchase prompt is not available");
 			_currentExpectedPrice = storeItem.Price.Value;
-			_purchasePrompt?.Prompt(storeItem);
+			_ = _purchasePrompt.Prompt(storeItem);
 		}
 		catch (Exception ex)
 		{
 			PT.PrintErr("Purchase processing failure: ", ex.Message);
+			if (IsDeleted) return;
+			DeclinePurchase(refID);
 		}
 	}
 
@@ -216,7 +249,7 @@ public sealed partial class PurchasesService : Instance
 			);
 
 			pa.EnsureSuccessStatusCode();
-			APIPurchaseResponse purchaseRes = await pa.Content.ReadFromJsonAsync(ServerAPIGenerationContext.Default.APIPurchaseResponse);
+			APIPurchaseResponse purchaseRes = await PTHttpClient.ReadJsonAsync(pa.Content, ServerAPIGenerationContext.Default.APIPurchaseResponse);
 			SendProcessSuccessful(req, purchaseRes.Success);
 		}
 		catch (Exception ex)
@@ -230,7 +263,7 @@ public sealed partial class PurchasesService : Instance
 	{
 		req.TaskSource.SetResult(status);
 		_pendingPlayers.Remove(req.Player);
-		RpcId(req.Player.PeerID, nameof(NetRecvPurchaseProcessRes), _currentPurchaseRef, status);
+		RpcId(req.Player.PeerID, nameof(NetRecvPurchaseProcessRes), req.RefID, status);
 	}
 
 	[NetRpc(AuthorityMode.Authority, TransferMode = TransferMode.Reliable)]
@@ -257,7 +290,7 @@ public sealed partial class PurchasesService : Instance
 		if (_pendingPurchases.Count == 0) return;
 
 		List<string> keysToRemove = [];
-		DateTime expireTime = DateTime.Now.AddMinutes(-5);
+		DateTime expireTime = DateTime.UtcNow.AddMinutes(-5);
 
 		foreach (var kvp in _pendingPurchases)
 		{
@@ -269,8 +302,8 @@ public sealed partial class PurchasesService : Instance
 
 		foreach (var key in keysToRemove)
 		{
-			var request = _pendingPurchases[key];
-			_pendingPurchases.Remove(key);
+			// Failing an earlier request resumes its script, which can have settled this one
+			if (!_pendingPurchases.Remove(key, out PurchaseRequest request)) continue;
 			_pendingPlayers.Remove(request.Player);
 
 			request.TaskSource.SetException(new TimeoutException("Purchase request timed out."));
@@ -279,6 +312,7 @@ public sealed partial class PurchasesService : Instance
 
 	public struct PurchaseRequest
 	{
+		public string RefID;
 		public Player Player;
 		public int AssetID;
 		public int ExpectedPrice;

@@ -124,7 +124,7 @@ public static class XmlFormat
 		{
 			return float.TryParse(
 				value,
-				NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+				NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent,
 				CultureInfo.InvariantCulture,
 				out float result
 			) ? result : 0;
@@ -291,11 +291,11 @@ public static class XmlFormat
 							{
 								if (_propName == "Shape")
 								{
-									value = _partShapes[idx];
+									value = GetLegacyEnum(_partShapes, idx);
 								}
 								else if (_propName == "Material")
 								{
-									value = _partMaterials[idx];
+									value = GetLegacyEnum(_partMaterials, idx);
 								}
 							}
 
@@ -385,7 +385,10 @@ public static class XmlFormat
 							value = ParseInt(value2);
 						}
 
-						SetProperty(item, property, value!);
+						if (value != null)
+						{
+							SetProperty(item, property, value);
+						}
 					}
 
 					_propName = null;
@@ -394,6 +397,14 @@ public static class XmlFormat
 				_text = null;
 			}
 		}
+	}
+
+	private static object? GetLegacyEnum<T>(T[] values, int index) where T : struct, Enum
+	{
+		if (index >= 0 && index < values.Length) return values[index];
+
+		PT.PrintWarn($"Unknown legacy {typeof(T).Name} value: {index}");
+		return null;
 	}
 
 	private static void SetProperty(GameItem item, DatamodelMetaProp property, object value)
@@ -472,11 +483,6 @@ public static class XmlFormat
 
 		// Mark this world as legacy
 		world.IsLegacyWorld = true;
-	}
-
-	public static async Task<Instance?> LoadModelString(World game, string content, Instance parent)
-	{
-		return await LoadModelItem(game, ParseContent(content), parent);
 	}
 
 	public static async Task<Instance?> LoadModelItem(World game, GameItem item, Instance parent)

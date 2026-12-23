@@ -9,6 +9,8 @@ using Polytoria.Datamodel.Creator;
 #endif
 using Polytoria.Scripting;
 using Polytoria.Shared;
+using System;
+using System.Collections.Generic;
 
 namespace Polytoria.Datamodel;
 
@@ -21,7 +23,12 @@ public partial class UIField : Instance
 		AntiAliasing = true,
 		AntiAliasingSize = 1,
 		CornerDetail = 20,
+		BorderColor = Colors.Black,
 	};
+	// What the style box holds, it notifies its controls on every write even if the value stays the same
+	private CornerRadii _styleBoxCorners;
+	private int _styleBoxBorderWidth;
+	private Color _styleBoxBorderColor = Colors.Black;
 	private Panel? _bgPanel;
 	private Vector2 _positionOffset = new(0, 0);
 	private Vector2 _positionRelative = new(0.5f, 0.5f);
@@ -32,6 +39,7 @@ public partial class UIField : Instance
 	private float _rotation = 0;
 	private bool _clipDescendants = false;
 	private bool _queuedRecomputeTransform = false;
+	private bool _inLayoutQueue = false;
 	private MaskModeEnum _maskModeEnum = MaskModeEnum.Disabled;
 	private bool _ignoreMouse = false;
 	private int _zIndex = 0;
@@ -210,6 +218,10 @@ public partial class UIField : Instance
 	private Rect2 _oldRect;
 	private bool _oldVisible;
 
+	private static List<UIField> _layoutQueue = [];
+	private static List<UIField> _spareLayoutQueue = [];
+	private static readonly Stack<List<UIField>> _layoutLists = new();
+
 	public override Node CreateGDNode()
 	{
 		return Globals.LoadNetworkedObjectScene(ClassName)!;
@@ -241,6 +253,8 @@ public partial class UIField : Instance
 		}
 #endif
 		QueueRecomputeTransform();
+		// The container arranges its new child later, lay out again after that
+		if (Parent is UIContainer) Callable.From(QueueRecomputeTransform).CallDeferred();
 		RecomputeVisible();
 		base.EnterTree();
 	}
@@ -254,10 +268,7 @@ public partial class UIField : Instance
 		_controllerState ??= new();
 		if (_controllerState.CornerCount++ == 0)
 		{
-			_controllerState.SavedCorners[0] = _styleBox.CornerRadiusTopLeft;
-			_controllerState.SavedCorners[1] = _styleBox.CornerRadiusTopRight;
-			_controllerState.SavedCorners[2] = _styleBox.CornerRadiusBottomLeft;
-			_controllerState.SavedCorners[3] = _styleBox.CornerRadiusBottomRight;
+			_controllerState.SavedCorners = _styleBoxCorners;
 		}
 	}
 
@@ -265,10 +276,7 @@ public partial class UIField : Instance
 	{
 		if (_controllerState == null) return;
 		if (--_controllerState.CornerCount > 0) return;
-		_styleBox.CornerRadiusTopLeft = _controllerState.SavedCorners[0];
-		_styleBox.CornerRadiusTopRight = _controllerState.SavedCorners[1];
-		_styleBox.CornerRadiusBottomLeft = _controllerState.SavedCorners[2];
-		_styleBox.CornerRadiusBottomRight = _controllerState.SavedCorners[3];
+		SetStyleBoxCorners(_controllerState.SavedCorners);
 		SyncCornerPanel();
 		OnPropertyChanged(CornerRadiusPropName, syncToNet: false);
 	}
@@ -281,11 +289,8 @@ public partial class UIField : Instance
 		_controllerState ??= new();
 		if (_controllerState.StrokeCount++ == 0)
 		{
-			_controllerState.SavedBorderWidths[0] = _styleBox.BorderWidthTop;
-			_controllerState.SavedBorderWidths[1] = _styleBox.BorderWidthBottom;
-			_controllerState.SavedBorderWidths[2] = _styleBox.BorderWidthLeft;
-			_controllerState.SavedBorderWidths[3] = _styleBox.BorderWidthRight;
-			_controllerState.SavedBorderColor = _styleBox.BorderColor;
+			_controllerState.SavedBorderWidth = _styleBoxBorderWidth;
+			_controllerState.SavedBorderColor = _styleBoxBorderColor;
 		}
 	}
 
@@ -293,11 +298,8 @@ public partial class UIField : Instance
 	{
 		if (_controllerState == null) return;
 		if (--_controllerState.StrokeCount > 0) return;
-		_styleBox.BorderWidthTop = _controllerState.SavedBorderWidths[0];
-		_styleBox.BorderWidthBottom = _controllerState.SavedBorderWidths[1];
-		_styleBox.BorderWidthLeft = _controllerState.SavedBorderWidths[2];
-		_styleBox.BorderWidthRight = _controllerState.SavedBorderWidths[3];
-		_styleBox.BorderColor = _controllerState.SavedBorderColor;
+		SetStyleBoxBorderWidth(_controllerState.SavedBorderWidth);
+		SetStyleBoxBorderColor(_controllerState.SavedBorderColor);
 		OnPropertyChanged(BorderWidthPropName, syncToNet: false);
 		OnPropertyChanged(BorderColorPropName, syncToNet: false);
 	}
@@ -305,20 +307,51 @@ public partial class UIField : Instance
 	internal int CornerControllerCount => _controllerState?.CornerCount ?? 0;
 	internal int StrokeControllerCount => _controllerState?.StrokeCount ?? 0;
 
-	internal int[] SavedCorners
+	internal CornerRadii Corners => _styleBoxCorners;
+
+	protected void SetCornerRadius(int radius)
 	{
-		get { _controllerState ??= new(); return _controllerState.SavedCorners; }
+		if (CornerControllerCount == 0)
+			SetStyleBoxCorners(new(radius));
+		else
+			_controllerState!.SavedCorners = new(radius);
 	}
 
-	internal int[] SavedBorderWidths
+	protected void SetBorderWidth(int width)
 	{
-		get { _controllerState ??= new(); return _controllerState.SavedBorderWidths; }
+		if (StrokeControllerCount == 0)
+			SetStyleBoxBorderWidth(width);
+		else
+			_controllerState!.SavedBorderWidth = width;
 	}
 
-	internal Color SavedBorderColor
+	protected void SetBorderColor(Color color)
 	{
-		get => _controllerState?.SavedBorderColor ?? default;
-		set { _controllerState ??= new(); _controllerState.SavedBorderColor = value; }
+		if (StrokeControllerCount == 0)
+			SetStyleBoxBorderColor(color);
+		else
+			_controllerState!.SavedBorderColor = color;
+	}
+
+	private void SetStyleBoxCorners(CornerRadii corners)
+	{
+		if (_styleBoxCorners == corners) return;
+		_styleBoxCorners = corners;
+		corners.ApplyTo(_styleBox);
+	}
+
+	private void SetStyleBoxBorderWidth(int width)
+	{
+		if (_styleBoxBorderWidth == width) return;
+		_styleBoxBorderWidth = width;
+		_styleBox.SetBorderWidthAll(width);
+	}
+
+	private void SetStyleBoxBorderColor(Color color)
+	{
+		if (_styleBoxBorderColor == color) return;
+		_styleBoxBorderColor = color;
+		_styleBox.BorderColor = color;
 	}
 
 	internal void InternalSetRotation(float degrees)
@@ -327,27 +360,21 @@ public partial class UIField : Instance
 		NodeControl.Rotation = Mathf.DegToRad(degrees);
 	}
 
-	internal (float TopLeft, float TopRight, float BottomLeft, float BottomRight) InternalGetCorners()
-		=> (_styleBox.CornerRadiusTopLeft, _styleBox.CornerRadiusTopRight,
-			_styleBox.CornerRadiusBottomLeft, _styleBox.CornerRadiusBottomRight);
-
 	internal void InternalSetAllCorners(float tl, float tr, float bl, float br)
 	{
-		_styleBox.CornerRadiusTopLeft = Mathf.RoundToInt(tl);
-		_styleBox.CornerRadiusTopRight = Mathf.RoundToInt(tr);
-		_styleBox.CornerRadiusBottomLeft = Mathf.RoundToInt(bl);
-		_styleBox.CornerRadiusBottomRight = Mathf.RoundToInt(br);
+		SetStyleBoxCorners(new(Mathf.RoundToInt(tl), Mathf.RoundToInt(tr), Mathf.RoundToInt(bl), Mathf.RoundToInt(br)));
 		SyncCornerPanel();
 		OnPropertyChanged(CornerRadiusPropName, syncToNet: false);
 	}
 
 	internal void InternalSetStroke(int width, Color color)
 	{
-		_styleBox.BorderWidthTop = width;
-		_styleBox.BorderWidthBottom = width;
-		_styleBox.BorderWidthLeft = width;
-		_styleBox.BorderWidthRight = width;
-		_styleBox.BorderColor = color;
+		// On other nodes the stroke draws the border itself
+		if (NodeControl is Panel)
+		{
+			SetStyleBoxBorderWidth(width);
+			SetStyleBoxBorderColor(color);
+		}
 		OnPropertyChanged(BorderWidthPropName, syncToNet: false);
 		OnPropertyChanged(BorderColorPropName, syncToNet: false);
 	}
@@ -370,10 +397,10 @@ public partial class UIField : Instance
 		if (NodeControl == null) return;
 		if (NodeControl is Panel or TextureRect) return;
 
-		bool hasCorners = _styleBox.CornerRadiusTopLeft > 0
-			|| _styleBox.CornerRadiusTopRight > 0
-			|| _styleBox.CornerRadiusBottomLeft > 0
-			|| _styleBox.CornerRadiusBottomRight > 0;
+		bool hasCorners = _styleBoxCorners.TopLeft > 0
+			|| _styleBoxCorners.TopRight > 0
+			|| _styleBoxCorners.BottomLeft > 0
+			|| _styleBoxCorners.BottomRight > 0;
 
 		if (hasCorners && _bgPanel == null)
 		{
@@ -404,7 +431,6 @@ public partial class UIField : Instance
 		IgnoreMouse = false;
 
 		base.Init();
-		SetProcess(true);
 	}
 
 	public override void PreDelete()
@@ -419,24 +445,16 @@ public partial class UIField : Instance
 
 	public override void Ready()
 	{
+		QueueRecomputeTransform();
 		Callable.From(() =>
 		{
 			if (IsDeleted) return;
-			RecomputeTransform();
+			RunQueuedRecomputeTransform();
 			RecomputeVisible();
+			// Containers arrange their children later this frame, lay out again to report where everything ended up
+			if (this is UIContainer || Parent is UIContainer) Callable.From(QueueRecomputeTransform).CallDeferred();
 		}).CallDeferred();
 		base.Ready();
-	}
-
-	public override void Process(double delta)
-	{
-		if (_queuedRecomputeTransform)
-		{
-			_queuedRecomputeTransform = false;
-			RecomputeTransform();
-			SetProcess(false);
-		}
-		base.Process(delta);
 	}
 
 	private void GuiInput(InputEvent @event)
@@ -500,7 +518,46 @@ public partial class UIField : Instance
 	internal void QueueRecomputeTransform()
 	{
 		_queuedRecomputeTransform = true;
-		SetProcess(true);
+		if (_inLayoutQueue) return;
+		_inLayoutQueue = true;
+		_layoutQueue.Add(this);
+	}
+
+	internal static void FlushLayoutUpdates()
+	{
+		if (_layoutQueue.Count == 0) return;
+
+		// Fields queued by handlers during the flush wait for the next one
+		List<UIField> pending = _layoutQueue;
+		_layoutQueue = _spareLayoutQueue;
+		_spareLayoutQueue = pending;
+
+		foreach (UIField field in pending)
+		{
+			field._inLayoutQueue = false;
+			try
+			{
+				field.RunQueuedRecomputeTransform();
+			}
+			catch (Exception ex)
+			{
+				PT.PrintErr(ex);
+			}
+		}
+		pending.Clear();
+	}
+
+	private void RunQueuedRecomputeTransform()
+	{
+		if (IsDeleted || !_queuedRecomputeTransform) return;
+
+		// A layout covers all descendants, so start at the topmost field waiting for one
+		UIField topmost = this;
+		for (UIField? field = this; field != null; field = field.Parent as UIField)
+		{
+			if (field._queuedRecomputeTransform) topmost = field;
+		}
+		topmost.RecomputeTransform();
 	}
 
 	private void OnMouseEntered()
@@ -516,92 +573,81 @@ public partial class UIField : Instance
 		MouseExit.Invoke();
 	}
 
+	/// <summary>
+	/// Lays out this field and all fields below it
+	/// </summary>
 	internal void RecomputeTransform()
 	{
-		Vector2 parentSize = new(0, 0);
+		// TransformChanged handlers can start another layout, so each one has its own list
+		List<UIField> fields = _layoutLists.TryPop(out List<UIField>? unused) ? unused : [];
+		try
+		{
+			Measure(fields);
 
-		if (Parent is UIField field)
-		{
-			parentSize = field.AbsoluteSize;
+			// Place everything first, a handler can read the rect of any field
+			foreach (UIField field in fields)
+			{
+				if (!field.IsDeleted) field.Place();
+			}
+			foreach (UIField field in fields)
+			{
+				if (!field.IsDeleted) field.NotifyTransformChanged();
+			}
 		}
-		else if (Parent is GUI gui)
+		finally
 		{
-			parentSize = gui.AbsoluteSize;
+			fields.Clear();
+			_layoutLists.Push(fields);
 		}
-		else if (Parent is GUI3D g3D)
-		{
-			parentSize = g3D.AbsoluteSize;
-		}
+	}
 
+	private void Measure(List<UIField> fields)
+	{
+		fields.Add(this);
+		_queuedRecomputeTransform = false;
+
+		Vector2 parentSize = GetParentSize();
 		Vector2 size = _sizeOffset + (parentSize * _sizeRelative);
 
-
-		UIAspectRatioRestraint? aspectRatioConstraint = (UIAspectRatioRestraint?)FindChildByClass("UIAspectRatioRestraint");
-		if (aspectRatioConstraint != null)
+		foreach (Instance child in Children)
 		{
-			Vector2? maxSize;
-			switch (aspectRatioConstraint.ScaleType)
+			if (child is UIAspectRatioRestraint restraint)
 			{
-				case AspectRatioScaleTypeEnum.FitContainer:
-					maxSize = parentSize;
-					break;
-				case AspectRatioScaleTypeEnum.FitMaxSize:
-					maxSize = size;
-					break;
-				default:
-					maxSize = null;
-					break;
-			}
-
-			if (aspectRatioConstraint.DominantAxis == DominantAxisEnum.Width)
-			{
-				size.Y = size.X / aspectRatioConstraint.AspectRatio;
-			}
-			else
-			{
-				size.X = size.Y / aspectRatioConstraint.AspectRatio;
-			}
-
-			if (maxSize != null && (maxSize.Value.X < size.X || maxSize.Value.Y < size.Y))
-			{
-				Vector2 ratio;
-				float subordinateAxis = 1 / aspectRatioConstraint.AspectRatio;
-				float dominantAxis = 1;
-				float higherAxis = Mathf.Max(dominantAxis, subordinateAxis);
-				dominantAxis /= higherAxis;
-				subordinateAxis /= higherAxis;
-
-				if (aspectRatioConstraint.DominantAxis == DominantAxisEnum.Width)
-				{
-					ratio = new Vector2(dominantAxis, subordinateAxis);
-				}
-				else
-				{
-					ratio = new Vector2(subordinateAxis, dominantAxis);
-				}
-				size = ratio * Mathf.Min(maxSize.Value.X, maxSize.Value.Y);
+				size = restraint.Constrain(size, parentSize);
+				break;
 			}
 		}
 
-		NodeControl.CustomMinimumSize = size;
+		if (!OverrideAbsSize || OverrideAbsSizeTo != size)
+		{
+			NodeControl.CustomMinimumSize = size;
+			OverrideAbsSizeTo = size;
+			OverrideAbsSize = true;
+		}
 
-		OverrideAbsSizeTo = size;
-		OverrideAbsSize = true;
+		foreach (Instance child in Children)
+		{
+			if (child is UIField { IsDeleted: false } field) field.Measure(fields);
+		}
+	}
 
-		PreRecomputeChildTransforms();
+	private void Place()
+	{
+		Vector2 size = AbsoluteSize;
 
+		// Always written, a container keeps a size it had to grow to
 		NodeControl.Size = size;
-		NodeControl.PivotOffsetRatio = new(_pivotPoint.X, _pivotPoint.Y);
+		NodeControl.PivotOffsetRatio = _pivotPoint;
 
 		if (Parent is not UIContainer)
 		{
-			Vector2 selfSize = AbsoluteSize;
-			Vector2 computedPos = new Vector2(_positionOffset.X, _positionOffset.Y) + (parentSize * new Vector2(_positionRelative.X, _positionRelative.Y)) - (new Vector2(_pivotPoint.X, _pivotPoint.Y) * selfSize);
-
-			NodeControl.Position = computedPos;
+			NodeControl.Position = _positionOffset + (GetParentSize() * _positionRelative) - (_pivotPoint * size);
 			NodeControl.Rotation = Mathf.DegToRad(_rotation);
 		}
+	}
 
+	private void NotifyTransformChanged()
+	{
 		Rect2 curTransform = NodeControl.GetGlobalRect();
 
 		if (_oldRect != curTransform)
@@ -609,32 +655,17 @@ public partial class UIField : Instance
 			_oldRect = curTransform;
 			TransformChanged.Invoke();
 		}
-
-		RecomputeChildTransforms();
 	}
 
-	protected void RecomputeChildTransforms()
+	private Vector2 GetParentSize()
 	{
-		foreach (Instance item in GetChildren())
+		return Parent switch
 		{
-			if (item is UIField uifield)
-			{
-				uifield.RecomputeTransform();
-			}
-		}
-	}
-
-	internal void PreRecomputeChildTransforms()
-	{
-		foreach (Instance item in GetChildren())
-		{
-			if (item is UIField uifield)
-			{
-				// process children by deepest first
-				uifield.PreRecomputeChildTransforms();
-				uifield.RecomputeTransform();
-			}
-		}
+			UIField field => field.AbsoluteSize,
+			GUI gui => gui.AbsoluteSize,
+			GUI3D g3D => g3D.AbsoluteSize,
+			_ => Vector2.Zero
+		};
 	}
 
 	internal void RecomputeVisible()
@@ -677,8 +708,26 @@ public partial class UIField : Instance
 	{
 		public int CornerCount;
 		public int StrokeCount;
-		public int[] SavedCorners = new int[4];
-		public int[] SavedBorderWidths = new int[4];
+		public CornerRadii SavedCorners;
+		public int SavedBorderWidth;
 		public Color SavedBorderColor;
+	}
+
+	internal readonly record struct CornerRadii(int TopLeft, int TopRight, int BottomLeft, int BottomRight)
+	{
+		public CornerRadii(int radius) : this(radius, radius, radius, radius) { }
+
+		public void ApplyTo(StyleBoxFlat styleBox)
+		{
+			if (TopLeft == TopRight && TopLeft == BottomLeft && TopLeft == BottomRight)
+			{
+				styleBox.SetCornerRadiusAll(TopLeft);
+				return;
+			}
+			styleBox.CornerRadiusTopLeft = TopLeft;
+			styleBox.CornerRadiusTopRight = TopRight;
+			styleBox.CornerRadiusBottomLeft = BottomLeft;
+			styleBox.CornerRadiusBottomRight = BottomRight;
+		}
 	}
 }

@@ -123,6 +123,15 @@ public readonly struct ColorSeries : IScriptObject, IData
 		SortPoints();
 	}
 
+	/// <summary>
+	/// Change the offset of an existing point, unlike <see cref="SetOffset"/> which inserts a new point at index 0
+	/// </summary>
+	public readonly void MovePoint(int point, float offset)
+	{
+		points[point] = points[point] with { Offset = offset };
+		SortPoints();
+	}
+
 	[ScriptMethod]
 	public readonly Color GetColor(int point)
 	{
@@ -173,7 +182,10 @@ public readonly struct ColorSeries : IScriptObject, IData
 		{
 			if (t >= points[i].Offset && t <= points[i + 1].Offset)
 			{
-				float localT = (t - points[i].Offset) / (points[i + 1].Offset - points[i].Offset);
+				float span = points[i + 1].Offset - points[i].Offset;
+				if (span <= 0) return points[i].Color;
+
+				float localT = (t - points[i].Offset) / span;
 				return LerpColor(points[i].Color, points[i + 1].Color, localT);
 			}
 		}
@@ -240,14 +252,6 @@ public readonly struct ColorSeries : IScriptObject, IData
 		if (points == null || points.Count == 0)
 		{
 			// if no points exist, return default
-			return curve;
-		}
-
-		// Handle single point case
-		if (points.Count == 1)
-		{
-			curve.SetPointValue(0, points[0].Color.A);
-			curve.SetPointOffset(0, points[0].Offset);
 			return curve;
 		}
 

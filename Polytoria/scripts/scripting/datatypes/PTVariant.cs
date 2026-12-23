@@ -173,6 +173,7 @@ public class PTVariant : IScriptGDObject
 			bool v => v,
 			int v => v,
 			float v => v,
+			double v => v,
 			string v => v,
 			Vector2 v => v,
 			Vector3 v => v,

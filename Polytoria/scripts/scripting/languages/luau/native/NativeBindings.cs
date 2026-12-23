@@ -12,9 +12,6 @@ namespace Polytoria.Scripting.Luau;
 public delegate int LuaContinuation(IntPtr L, int status);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-public delegate void LuaUserdataDestructor(IntPtr userData);
-
-[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 public delegate void LuaInterrupt(IntPtr L, int gc);
 
 [StructLayout(LayoutKind.Sequential)]
@@ -126,6 +123,10 @@ internal partial class NativeBindings
 	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
 	internal static partial IntPtr lua_pushlstring(IntPtr luaState, byte[] s, UIntPtr len);
 
+	[LibraryImport(LuaLibraryName)]
+	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+	internal static unsafe partial IntPtr lua_pushlstring(IntPtr luaState, byte* s, UIntPtr len);
+
 	[SuppressGCTransition]
 	[LibraryImport(LuaLibraryName)]
 	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -182,10 +183,6 @@ internal partial class NativeBindings
 	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
 	internal static partial void lua_pushnumber(IntPtr L, double n);
 
-	[LibraryImport(LuaLibraryName, StringMarshalling = StringMarshalling.Utf8)]
-	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-	internal static partial void lua_pushstring(IntPtr L, string s);
-
 	[SuppressGCTransition]
 	[LibraryImport(LuaLibraryName)]
 	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -202,13 +199,17 @@ internal partial class NativeBindings
 
 	[LibraryImport(LuaLibraryName)]
 	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-	internal static partial IntPtr lua_newuserdatatagged(IntPtr L, UIntPtr size, int tag);
+	internal static partial IntPtr lua_newuserdatataggedwithmetatable(IntPtr L, UIntPtr size, int tag);
 
 	[LibraryImport(LuaLibraryName)]
 	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-	internal static partial IntPtr lua_newuserdatadtor(IntPtr L, UIntPtr sz, LuaUserdataDestructor? dtor);
+	internal static partial void lua_setuserdatametatable(IntPtr L, int tag);
 
-	internal static IntPtr lua_newuserdata(IntPtr L, UIntPtr size)
+	[LibraryImport(LuaLibraryName)]
+	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+	internal static unsafe partial IntPtr lua_newuserdatadtor(IntPtr L, UIntPtr sz, delegate* unmanaged[Cdecl]<IntPtr, void> dtor);
+
+	internal static unsafe IntPtr lua_newuserdata(IntPtr L, UIntPtr size)
 	{
 		return lua_newuserdatadtor(L, size, null);
 	}
@@ -224,6 +225,10 @@ internal partial class NativeBindings
 	[LibraryImport(LuaLibraryName)]
 	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
 	internal static partial void lua_createtable(IntPtr L, int narr, int nrec);
+
+	[LibraryImport(LuaLibraryName)]
+	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+	internal static partial void lua_clonetable(IntPtr L, int index);
 
 	[LibraryImport(LuaLibraryName)]
 	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -260,6 +265,10 @@ internal partial class NativeBindings
 	internal static partial int lua_resume(IntPtr L, IntPtr from, int narg);
 
 	[LibraryImport(LuaLibraryName)]
+	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+	internal static partial int lua_resumeerror(IntPtr L, IntPtr from);
+
+	[LibraryImport(LuaLibraryName)]
 	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
 	internal static partial int lua_yield(IntPtr L, int nresults);
 
@@ -292,7 +301,7 @@ internal partial class NativeBindings
 	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
 	internal static partial int lua_error(IntPtr luaState);
 
-	internal static IntPtr lua_newuserdatauv(IntPtr luaState, UIntPtr size, int nuvalue)
+	internal static unsafe IntPtr lua_newuserdatauv(IntPtr luaState, UIntPtr size, int nuvalue)
 	{
 		if (nuvalue != 0)
 			throw new NotSupportedException("Luau userdata does not support Lua 5.4 user values.");

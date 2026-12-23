@@ -3,9 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Godot;
-using Polytoria.Datamodel.Resources;
 using Polytoria.Schemas.API;
 using Polytoria.Shared;
+using Polytoria.Shared.AssetLoaders;
 
 namespace Polytoria.Mobile.UI;
 
@@ -23,7 +23,6 @@ public partial class PlaceCard : Button
 
 	public APIWorldsData PlaceData;
 
-	private readonly PTImageAsset _iconAsset = new();
 	private Tween? _scaleTween;
 
 	public static PlaceCard Create(APIWorldsData data)
@@ -48,14 +47,11 @@ public partial class PlaceCard : Button
 	public override void _Ready()
 	{
 		_iconRect.Resized += () => ((ShaderMaterial)_iconRect.Material).SetShaderParameter("size", _iconRect.Size);
-		_iconAsset.ResourceLoaded += OnIconLoaded;
 
 		_gameTitleLabel.Text = PlaceData.Name;
 		_playingLabel.Text = $"{PlaceData.Playing} active now";
 
-		_iconAsset.ImageType = ImageTypeEnum.PlaceIcon;
-		_iconAsset.ImageID = (uint)PlaceData.Id;
-		_iconAsset.LoadResource();
+		_iconRect.LoadImageAsset(ResourceType.PlaceIcon, (uint)PlaceData.Id);
 
 		ButtonDown += () => _scaleTween = CardAnimator.Press(this, _scaleTween, true);
 		ButtonUp += () => _scaleTween = CardAnimator.Press(this, _scaleTween, false);
@@ -70,10 +66,5 @@ public partial class PlaceCard : Button
 	private void OnPressed()
 	{
 		MobileUI.Singleton.SwitchTo(MobileViewEnum.PlaceInfo, PlaceData.Id);
-	}
-
-	private void OnIconLoaded(Resource tex)
-	{
-		_iconRect.Texture = (Texture2D)tex;
 	}
 }

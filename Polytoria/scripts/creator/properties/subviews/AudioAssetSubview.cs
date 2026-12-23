@@ -23,9 +23,14 @@ public sealed partial class AudioAssetSubview : Control, IPropertySubview
 
 	private Sound? _ownerSound;
 
-	public override void _Ready()
+	public override void _EnterTree()
 	{
 		_baseAsset = (AudioAsset)TargetObject;
+		_baseAsset.ResourceLoaded += OnResourceLoaded;
+	}
+
+	public override void _Ready()
+	{
 		_previewButton = GetNode<Button>("PreviewButton");
 		_timeSlider = GetNode<HSlider>("TimeSlider");
 
@@ -37,8 +42,6 @@ public sealed partial class AudioAssetSubview : Control, IPropertySubview
 
 		_previewButton.Pressed += OnPreviewPressed;
 		_timeSlider.ValueChanged += OnTimeChanged;
-
-		_baseAsset.ResourceLoaded += OnResourceLoaded;
 
 		_ownerSound = GetOwnerSound();
 
@@ -135,8 +138,7 @@ public sealed partial class AudioAssetSubview : Control, IPropertySubview
 
 		if (_ownerSound != null && _ownerSound.Loop)
 		{
-			_player.Play();
-			_timeSlider.Value = 0;
+			_player.Play(_ownerSound.LoopStart);
 		}
 		else
 		{

@@ -34,8 +34,9 @@ public sealed partial class ShadowLayerArrayProperty : VBoxContainer, IProperty<
 
 	public void SetValue(object? value)
 	{
+		// The layers are edited in place, which must not change the value the target has
 		if (value is ShadowLayer[] layers)
-			Value = layers;
+			Value = [.. layers];
 	}
 
 	public void Refresh()

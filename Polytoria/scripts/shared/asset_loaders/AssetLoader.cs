@@ -7,6 +7,7 @@ using Polytoria.Providers.AssetLoaders;
 using Polytoria.Shared.Settings;
 using System;
 using System.Collections.Concurrent;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -27,12 +28,11 @@ public partial class AssetLoader : Node
 	public static AssetLoader Singleton { get; private set; } = null!;
 	public bool UseAssetLoader { get; set; } = true;
 
-	private long _assetSizeBytes = 0;
-	internal long AssetSizeBytes => _assetSizeBytes;
+	internal long AssetSizeBytes => _cache.Items.Sum(item => item.SizeBytes);
 	internal int PendingAssetsCount => _pendingRequests.Count;
 	internal int AssetCacheCount => _cache.Count;
 
-	private readonly ConcurrentDictionary<AssetCacheKey, CacheItem> _cache = [];
+	private readonly ResourceCache<AssetCacheKey, CacheItem> _cache = new();
 	private readonly ConcurrentDictionary<AssetCacheKey, Lazy<Task<CacheItem>>> _pendingRequests = [];
 	public int MaxConcurrentRequests { get; set; } = DefaultMaxConcurrentRequests;
 	private const int MaxLoadAttempts = 5;
@@ -81,8 +81,7 @@ public partial class AssetLoader : Node
 				try
 				{
 					CacheItem result = await LoadResource(item);
-					_cache[key] = result;
-					Interlocked.Add(ref _assetSizeBytes, result.SizeBytes);
+					_cache.Add(key, result);
 					return result;
 				}
 				catch (Exception exception) when (exception is not OperationCanceledException)
@@ -112,7 +111,7 @@ public partial class AssetLoader : Node
 		AssetCacheKey key = KeyFor(item);
 
 		// Return cached asset
-		if (_cache.TryGetValue(key, out CacheItem cached))
+		if (_cache.TryGet(key, out CacheItem cached))
 		{
 			Callable.From(() => callback(cached)).CallDeferred();
 			return;
@@ -121,6 +120,14 @@ public partial class AssetLoader : Node
 		Lazy<Task<CacheItem>> task = _pendingRequests.GetOrAdd(key, _ => new Lazy<Task<CacheItem>>(() => LoadItem(item, key), LazyThreadSafetyMode.ExecutionAndPublication));
 
 		_ = WaitForResource(task.Value, callback);
+	}
+
+	/// <summary>
+	/// Allow cached resources that nothing uses anymore to be freed
+	/// </summary>
+	public void ReleaseCache()
+	{
+		_cache.Release();
 	}
 
 	private static async Task WaitForResource(Task<CacheItem> task, Action<CacheItem> callback)
@@ -153,7 +160,7 @@ public enum ResourceType
 }
 
 
-public struct CacheItem
+public struct CacheItem : ICachedResource
 {
 	public ResourceType Type { get; set; }
 	public uint ID { get; set; }

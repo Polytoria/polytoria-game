@@ -45,39 +45,64 @@ public sealed partial class Highlight : Instance
 		Callable.From(BatchedRefresh).CallDeferred();
 	}
 
+	/// <summary>
+	/// Refresh the highlights after a child of <paramref name="parent"/> was added or removed, if a highlight covers it
+	/// </summary>
+	internal static void OnHierarchyChanged(Instance parent)
+	{
+		if (_hierarchyRefreshScheduled || Globals.IsHeadless || !Globals.UseNodes) return;
+
+		foreach (Highlight highlight in _allHighlights)
+		{
+			if (highlight.Enabled && highlight.Parent is Instance target && (target == parent || parent.IsDescendantOf(target)))
+			{
+				ScheduleHierarchyRefresh();
+				return;
+			}
+		}
+	}
+
 	private static void BatchedRefresh()
 	{
 		_hierarchyRefreshScheduled = false;
 		NotifyHierarchyChanged();
 	}
 
-	public static Highlight? GetHighlightFor(Instance? instance)
+	private static Highlight? FindActiveHighlight(Instance parent)
 	{
-		if (instance == null || instance.IsDeleted) return null;
-
-		Instance? current = instance;
-		while (current != null && !current.IsDeleted)
+		foreach (Instance child in parent.Children)
 		{
-			foreach (Instance child in current.GetChildren())
+			if (child is Highlight h && h.Enabled && !h.IsDeleted && !h.IsHidden)
 			{
-				if (child is Highlight h && h.Enabled && !h.IsDeleted && !h.IsHidden)
-				{
-					return h;
-				}
+				return h;
 			}
+		}
 
-			foreach (Highlight h in _allHighlights)
+		foreach (Highlight h in _allHighlights)
+		{
+			if (h.Parent == parent && h.Enabled && !h.IsDeleted && !h.IsHidden)
 			{
-				if (h.Parent == current && h.Enabled && !h.IsDeleted && !h.IsHidden)
-				{
-					return h;
-				}
+				return h;
 			}
-
-			current = current.Parent;
 		}
 
 		return null;
+	}
+
+	/// <summary>
+	/// Get the highlight that applies to each parent. It covers the parent and its descendants, up to the next one with its own
+	/// </summary>
+	internal static Dictionary<Instance, Highlight> GetActiveHighlights(IEnumerable<Highlight> highlights)
+	{
+		Dictionary<Instance, Highlight> activeHighlights = [];
+		foreach (Highlight highlight in highlights)
+		{
+			if (highlight.Parent is Instance parent && !activeHighlights.ContainsKey(parent) && FindActiveHighlight(parent) is Highlight active)
+			{
+				activeHighlights[parent] = active;
+			}
+		}
+		return activeHighlights;
 	}
 
 	internal static void NotifyHierarchyChanged()
@@ -98,11 +123,13 @@ public sealed partial class Highlight : Instance
 			return cmp != 0 ? cmp : string.CompareOrdinal(a.ObjectID, b.ObjectID);
 		});
 
+		Dictionary<Instance, Highlight> activeHighlights = GetActiveHighlights(highlights);
+
 		foreach (Highlight highlight in highlights)
 		{
 			if (!highlight.IsDeleted)
 			{
-				highlight.RefreshTargets();
+				highlight.RefreshTargets(activeHighlights);
 			}
 		}
 	}
@@ -132,6 +159,9 @@ public sealed partial class Highlight : Instance
 
 	private const float TransparentAlphaThreshold = 0.001f;
 
+	// In the space of the mesh, so it needs to be large enough for meshes that are scaled down
+	private const float OverlayCullMargin = 100.0f;
+
 	private ShaderMaterial? _fillMaterialPart;
 	private ShaderMaterial? _maskMaterialPart;
 	private ShaderMaterial? _outlineMaterialPart;
@@ -145,12 +175,20 @@ public sealed partial class Highlight : Instance
 	private readonly HashSet<MeshInstance3D> _trackedMeshes = [];
 	private readonly Dictionary<Instance, List<MeshInstance3D>> _trackedEntityMeshes = [];
 	private readonly Dictionary<Part, PartProxy> _partProxies = [];
-	private readonly HashSet<Mesh> _trackedMeshInstances = [];
+	private readonly Dictionary<Mesh, Action> _meshLoadedHandlers = [];
 
-	private sealed class PartProxy(MeshInstance3D fillProxy, MeshInstance3D outlineProxy)
+	private sealed class PartProxy(Highlight highlight, Part part, MeshInstance3D fillProxy, MeshInstance3D outlineProxy)
 	{
 		public MeshInstance3D FillProxy { get; } = fillProxy;
 		public MeshInstance3D OutlineProxy { get; } = outlineProxy;
+
+		public void UpdateMeshes()
+		{
+			if (!part.IsDeleted && Node.IsInstanceValid(FillProxy) && Node.IsInstanceValid(OutlineProxy))
+			{
+				highlight.UpdatePartProxyMeshes(part, this);
+			}
+		}
 	}
 
 	[Editable, ScriptProperty]
@@ -311,9 +349,9 @@ public sealed partial class Highlight : Instance
 
 	private void UpdateCameraInsideCheck()
 	{
-		if (_currentTarget == null || _currentTarget.IsDeleted) return;
+		if (_currentTarget == null || _currentTarget.IsDeleted || !IsOutlineVisible) return;
 
-		Camera3D? camera = GDNode?.GetViewport()?.GetCamera3D();
+		Camera3D? camera = _partProxies.Count > 0 ? GDNode?.GetViewport()?.GetCamera3D() : null;
 		bool inside = camera != null && IsCameraInsideTarget(camera.GlobalPosition);
 
 		if (inside != _cameraInside)
@@ -330,14 +368,11 @@ public sealed partial class Highlight : Instance
 			if (_partProxies.ContainsKey(part))
 				return IsPointInsidePart(part, camPos);
 		}
-		else if (_currentTarget != null)
+		else
 		{
-			foreach (Instance desc in _currentTarget.GetDescendants())
+			foreach (Part p in _partProxies.Keys)
 			{
-				if (desc is Part p && !p.IsDeleted && Node.IsInstanceValid(p.GDNode3D))
-				{
-					if (_partProxies.ContainsKey(p) && IsPointInsidePart(p, camPos)) return true;
-				}
+				if (!p.IsDeleted && Node.IsInstanceValid(p.GDNode3D) && IsPointInsidePart(p, camPos)) return true;
 			}
 		}
 		return false;
@@ -359,13 +394,7 @@ public sealed partial class Highlight : Instance
 		ScheduleHierarchyRefresh();
 	}
 
-	private void RefreshTarget()
-	{
-		_currentTarget = Parent;
-		RefreshTargets();
-	}
-
-	private void RefreshTargets()
+	private void RefreshTargets(Dictionary<Instance, Highlight> activeHighlights)
 	{
 		_currentTarget = Parent;
 
@@ -383,8 +412,7 @@ public sealed partial class Highlight : Instance
 
 		ClearTransparencyWatches();
 
-		HashSet<Instance> validTargets = [];
-		CollectValidTargets(_currentTarget, validTargets);
+		HashSet<Instance> validTargets = GetValidTargets(activeHighlights);
 
 		List<Part> partsToRemove = [];
 		foreach (Part part in _partProxies.Keys)
@@ -420,11 +448,21 @@ public sealed partial class Highlight : Instance
 		UpdateMaterials();
 	}
 
-	private void CollectValidTargets(Instance root, HashSet<Instance> result)
+	internal HashSet<Instance> GetValidTargets(Dictionary<Instance, Highlight> activeHighlights)
+	{
+		HashSet<Instance> targets = [];
+		if (Parent is Instance parent && activeHighlights.GetValueOrDefault(parent) == this)
+		{
+			CollectValidTargets(parent, activeHighlights, targets);
+		}
+		return targets;
+	}
+
+	private void CollectValidTargets(Instance root, Dictionary<Instance, Highlight> activeHighlights, HashSet<Instance> result)
 	{
 		if (root.IsDeleted) return;
 
-		if (root is not Highlight && !IsExcludedFromHighlight(root) && GetHighlightFor(root) == this)
+		if (root is not Highlight && !IsExcludedFromHighlight(root))
 		{
 			bool skip = false;
 			if (_ignoreTransparent && (root is Entity || root is PolytorianModel))
@@ -440,9 +478,12 @@ public sealed partial class Highlight : Instance
 			}
 		}
 
-		foreach (Instance child in root.GetChildren())
+		foreach (Instance child in root.Children)
 		{
-			CollectValidTargets(child, result);
+			// Another highlight takes over from here
+			if (activeHighlights.ContainsKey(child)) continue;
+
+			CollectValidTargets(child, activeHighlights, result);
 		}
 	}
 
@@ -450,11 +491,6 @@ public sealed partial class Highlight : Instance
 		instance is Image3D
 			or GUI3D
 			or Marker3D;
-
-	private void BindTarget(Instance target)
-	{
-		RefreshTargets();
-	}
 
 	private static int GetTransparencyState(Instance instance)
 	{
@@ -532,11 +568,11 @@ public sealed partial class Highlight : Instance
 	{
 		ClearTransparencyWatches();
 
-		foreach (Instance entity in _trackedEntityMeshes.Keys)
+		foreach ((Mesh mesh, Action handler) in _meshLoadedHandlers)
 		{
-			if (entity is Mesh mesh && !mesh.IsDeleted)
+			if (!mesh.IsDeleted)
 			{
-				mesh.Loaded.Disconnect(OnMeshAssetLoaded);
+				mesh.Loaded.Disconnect(handler);
 			}
 		}
 
@@ -546,25 +582,19 @@ public sealed partial class Highlight : Instance
 			{
 				if (Node.IsInstanceValid(m3d))
 				{
-					if (m3d.MaterialOverlay == _activeMaterialMesh ||
-						m3d.MaterialOverlay == _fillMaterialMesh ||
-						m3d.MaterialOverlay == _maskMaterialMesh ||
-						m3d.MaterialOverlay == _outlineMaterialMesh)
-					{
-						m3d.MaterialOverlay = null;
-					}
+					ClearOverlay(m3d);
 				}
 			}
 		}
 		_trackedEntityMeshes.Clear();
 		_trackedMeshes.Clear();
-		_trackedMeshInstances.Clear();
+		_meshLoadedHandlers.Clear();
 
 		foreach ((Part part, PartProxy proxies) in _partProxies)
 		{
 			if (!part.IsDeleted)
 			{
-				part.ShapeChanged -= OnPartShapeChanged;
+				part.ShapeChanged -= proxies.UpdateMeshes;
 			}
 			if (Node.IsInstanceValid(proxies.FillProxy))
 			{
@@ -630,7 +660,6 @@ public sealed partial class Highlight : Instance
 		{
 			Name = "HighlightFillProxy",
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			ExtraCullMargin = 100.0f,
 			Visible = false
 		};
 		fillProxy.SetMeta("HighlightProxy", true);
@@ -639,18 +668,17 @@ public sealed partial class Highlight : Instance
 		{
 			Name = "HighlightOutlineProxy",
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			ExtraCullMargin = 100.0f,
 			Visible = false
 		};
 		outlineProxy.SetMeta("HighlightProxy", true);
 
-		PartProxy proxies = new(fillProxy, outlineProxy);
+		PartProxy proxies = new(this, part, fillProxy, outlineProxy);
 		UpdatePartProxyMeshes(part, proxies);
 
 		part.GDNode3D.AddChild(fillProxy, @internal: Node.InternalMode.Back);
 		part.GDNode3D.AddChild(outlineProxy, @internal: Node.InternalMode.Back);
 
-		part.ShapeChanged += OnPartShapeChanged;
+		part.ShapeChanged += proxies.UpdateMeshes;
 		_partProxies[part] = proxies;
 
 		ApplyPartProxyMaterials(proxies);
@@ -660,7 +688,7 @@ public sealed partial class Highlight : Instance
 	{
 		if (!_partProxies.Remove(part, out PartProxy? proxies)) return;
 
-		part.ShapeChanged -= OnPartShapeChanged;
+		part.ShapeChanged -= proxies.UpdateMeshes;
 		if (Node.IsInstanceValid(proxies.FillProxy))
 		{
 			proxies.FillProxy.MaterialOverride = null;
@@ -677,19 +705,11 @@ public sealed partial class Highlight : Instance
 		}
 	}
 
-	private void OnPartShapeChanged()
-	{
-		UpdateAllPartProxies();
-	}
-
 	private void UpdateAllPartProxies()
 	{
-		foreach ((Part part, PartProxy proxies) in _partProxies)
+		foreach (PartProxy proxies in _partProxies.Values)
 		{
-			if (!part.IsDeleted && Node.IsInstanceValid(proxies.FillProxy) && Node.IsInstanceValid(proxies.OutlineProxy))
-			{
-				UpdatePartProxyMeshes(part, proxies);
-			}
+			proxies.UpdateMeshes();
 		}
 	}
 
@@ -708,9 +728,11 @@ public sealed partial class Highlight : Instance
 
 	private void AddMeshTarget(Mesh mesh)
 	{
-		if (_trackedMeshInstances.Add(mesh))
+		if (!_meshLoadedHandlers.ContainsKey(mesh))
 		{
-			mesh.Loaded.Connect(OnMeshAssetLoaded);
+			Action handler = () => OnMeshAssetLoaded(mesh);
+			_meshLoadedHandlers[mesh] = handler;
+			mesh.Loaded.Connect(handler);
 		}
 
 		AddEntityMeshTarget(mesh);
@@ -718,9 +740,9 @@ public sealed partial class Highlight : Instance
 
 	private void RemoveMeshTarget(Mesh mesh)
 	{
-		if (_trackedMeshInstances.Remove(mesh))
+		if (_meshLoadedHandlers.Remove(mesh, out Action? handler))
 		{
-			mesh.Loaded.Disconnect(OnMeshAssetLoaded);
+			mesh.Loaded.Disconnect(handler);
 		}
 
 		RemoveEntityMeshTarget(mesh);
@@ -738,8 +760,7 @@ public sealed partial class Highlight : Instance
 		foreach (MeshInstance3D m3d in scanned)
 		{
 			_trackedMeshes.Add(m3d);
-			m3d.ExtraCullMargin = 100.0f;
-			m3d.MaterialOverlay = _activeMaterialMesh;
+			ApplyOverlay(m3d);
 		}
 	}
 
@@ -752,36 +773,40 @@ public sealed partial class Highlight : Instance
 			_trackedMeshes.Remove(m3d);
 			if (Node.IsInstanceValid(m3d))
 			{
-				if (m3d.MaterialOverlay == _activeMaterialMesh ||
-					m3d.MaterialOverlay == _fillMaterialMesh ||
-					m3d.MaterialOverlay == _maskMaterialMesh ||
-					m3d.MaterialOverlay == _outlineMaterialMesh)
-				{
-					m3d.MaterialOverlay = null;
-				}
+				ClearOverlay(m3d);
 			}
 		}
 	}
 
-	private void OnMeshAssetLoaded()
+	private void ApplyOverlay(MeshInstance3D m3d)
 	{
-		if (_currentTarget != null)
-		{
-			RefreshMeshInstancesForTarget();
-		}
+		m3d.MaterialOverlay = _activeMaterialMesh;
+		m3d.ExtraCullMargin = _activeMaterialMesh != null ? OverlayCullMargin : 0;
 	}
 
-	private void RefreshMeshInstancesForTarget()
+	private void ClearOverlay(MeshInstance3D m3d)
 	{
-		if (_currentTarget == null || _currentTarget.IsDeleted) return;
+		Material? overlay = m3d.MaterialOverlay;
 
-		foreach (Mesh mesh in _trackedMeshInstances)
+		// Another highlight may already use this mesh
+		if (overlay != null &&
+			overlay != _activeMaterialMesh &&
+			overlay != _fillMaterialMesh &&
+			overlay != _maskMaterialMesh &&
+			overlay != _outlineMaterialMesh)
 		{
-			if (!mesh.IsDeleted && mesh.GDNode != null && Node.IsInstanceValid(mesh.GDNode))
-			{
-				AddEntityMeshTarget(mesh);
-			}
+			return;
 		}
+
+		m3d.MaterialOverlay = null;
+		m3d.ExtraCullMargin = 0;
+	}
+
+	private void OnMeshAssetLoaded(Mesh mesh)
+	{
+		if (_currentTarget == null || _currentTarget.IsDeleted || mesh.IsDeleted) return;
+
+		AddEntityMeshTarget(mesh);
 	}
 
 	private List<MeshInstance3D> ScanMeshInstances(Instance owner, Node rootNode)
@@ -873,12 +898,14 @@ public sealed partial class Highlight : Instance
 		}
 	}
 
+	private bool IsOutlineVisible => _outlineColor.A > 0.001f && _outlineSize > 0.0001f;
+
 	private void UpdateMaterials()
 	{
 		if (Globals.IsHeadless || !Globals.UseNodes) return;
 
 		bool hasFill = _enabled && !IsHidden && _currentTarget != null && _fillColor.A > 0.001f;
-		bool hasOutline = _enabled && !IsHidden && !_cameraInside && _currentTarget != null && _outlineColor.A > 0.001f && _outlineSize > 0.0001f;
+		bool hasOutline = _enabled && !IsHidden && !_cameraInside && _currentTarget != null && IsOutlineVisible;
 
 		if (!hasFill && !hasOutline)
 		{
@@ -967,7 +994,7 @@ public sealed partial class Highlight : Instance
 		{
 			if (Node.IsInstanceValid(mesh))
 			{
-				mesh.MaterialOverlay = _activeMaterialMesh;
+				ApplyOverlay(mesh);
 			}
 		}
 
@@ -980,7 +1007,7 @@ public sealed partial class Highlight : Instance
 	private void ApplyPartProxyMaterials(PartProxy proxies)
 	{
 		bool hasFill = _enabled && !IsHidden && _currentTarget != null && _fillColor.A > 0.001f;
-		bool hasOutline = _enabled && !IsHidden && _currentTarget != null && _outlineColor.A > 0.001f && _outlineSize > 0.0001f;
+		bool hasOutline = _enabled && !IsHidden && _currentTarget != null && IsOutlineVisible;
 
 		if (Node.IsInstanceValid(proxies.FillProxy))
 		{

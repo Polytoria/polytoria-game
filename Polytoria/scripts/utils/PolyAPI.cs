@@ -3,10 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Godot;
+using Polytoria.Datamodel;
 using Polytoria.Schemas.API;
 using Polytoria.Shared;
+using System;
+using System.Net;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Threading.Tasks;
 
 namespace Polytoria.Utils;
@@ -14,6 +16,7 @@ namespace Polytoria.Utils;
 public static class PolyAPI
 {
 	private static readonly PTHttpClient _client = new();
+	private static readonly float[] _retryDelays = [2, 5, 15];
 
 	public static void SetAuthToken(string userToken)
 	{
@@ -25,6 +28,32 @@ public static class PolyAPI
 	public static void ClearAuthToken()
 	{
 		_client.DefaultRequestHeaders.Remove("Authorization");
+	}
+
+	/// <summary>
+	/// Repeats a request that failed because of the connection or the server, until it succeeds, the owner is deleted or the attempts run out
+	/// </summary>
+	internal static async Task<T> WithRetry<T>(NetworkedObject owner, Func<Task<T>> request)
+	{
+		for (int attempt = 0; ; attempt++)
+		{
+			try
+			{
+				return await request();
+			}
+			catch (Exception ex) when (attempt < _retryDelays.Length && IsTemporary(ex))
+			{
+				await Globals.Singleton.WaitAsync(_retryDelays[attempt]);
+				if (owner.IsDeleted) throw;
+			}
+		}
+	}
+
+	private static bool IsTemporary(Exception ex)
+	{
+		// Without a response there is no status, or 0 from Godot's client
+		return ex is TaskCanceledException
+			or HttpRequestException { StatusCode: null or 0 or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError };
 	}
 
 	public static Task<APIUserInfo> GetUserFromID(int userID)
@@ -53,7 +82,8 @@ public static class PolyAPI
 
 		response.EnsureSuccessStatusCode();
 
-		APIJoinPlaceResponse result = await response.Content.ReadFromJsonAsync(
+		APIJoinPlaceResponse result = await PTHttpClient.ReadJsonAsync(
+			response.Content,
 			APIGenerationContext.Default.APIJoinPlaceResponse
 		);
 
@@ -136,7 +166,7 @@ public static class PolyAPI
 			_ => ""
 		};
 		return _client.GetFromJsonAsync(
-			Globals.MainEndpoint.PathJoin($"/api/library?page={page}&search={searchQuery}&type={queryType}"),
+			Globals.MainEndpoint.PathJoin($"/api/library?page={page}&search={searchQuery.URIEncode()}&type={queryType}"),
 			APIGenerationContext.Default.APILibraryResponse
 		);
 	}

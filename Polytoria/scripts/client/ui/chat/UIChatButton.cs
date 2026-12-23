@@ -5,6 +5,7 @@
 using Godot;
 using Polytoria.Client.Settings;
 using Polytoria.Datamodel;
+using Polytoria.Shared.Misc;
 using Polytoria.Shared.Settings;
 
 namespace Polytoria.Client.UI.Chat;
@@ -67,7 +68,8 @@ public partial class UIChatButton : Button
 
 	public override void _UnhandledInput(InputEvent @event)
 	{
-		if (@event.IsActionPressed("chat"))
+		if (@event is InputEventMouseMotion) return;
+		if (@event.IsActionPressed(InputActions.Chat))
 		{
 			ButtonPressed = true;
 		}

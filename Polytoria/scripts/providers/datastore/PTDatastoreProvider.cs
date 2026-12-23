@@ -5,8 +5,10 @@
 using Godot;
 using Polytoria.Client.WebAPI;
 using Polytoria.Shared;
+using Polytoria.Utils;
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -20,11 +22,14 @@ public class PTDatastoreProvider : IDatastoreProvider
 	private const int ReadRequestsPerPlayerModifier = 10;
 	private const int MaxWriteRequestsPerMinute = 30;
 	private const int WriteRequestsPerPlayerModifier = 10;
+	private const double RequestTimeoutSec = 60;
+
+	private static readonly MinuteQuota _readQuota = new();
+	private static readonly MinuteQuota _writeQuota = new();
 
 	private string _dsKey = "";
-	private readonly PTHttpClient _client = new();
-	private readonly Dictionary<string, DatastoreEntry> _data = [];
-	private static int _readRequestsThisMinute = 0, _writeRequestThisMinute = 0, _currentMinute = 0;
+	private readonly PTHttpClient _client = new() { TimeoutSec = RequestTimeoutSec };
+	private Task<Dictionary<string, object?>>? _load;
 	private Datamodel.Data.Datastore _ds = null!;
 
 	public void Connect(string key, Datamodel.Data.Datastore ds)
@@ -36,85 +41,34 @@ public class PTDatastoreProvider : IDatastoreProvider
 
 	public bool UseReadRequest()
 	{
-		if (_currentMinute != DateTime.Now.Minute)
-		{
-			_currentMinute = DateTime.Now.Minute;
-			_readRequestsThisMinute = 0;
-		}
-
-		if (_readRequestsThisMinute >= MaxReadRequestsPerMinute + (ReadRequestsPerPlayerModifier * _ds.DatastoreService.Root.Players.PlayersCount))
-		{
-			return false;
-		}
-		else
-		{
-			_readRequestsThisMinute++;
-			return true;
-		}
+		return _readQuota.TryUse(MaxReadRequestsPerMinute + (ReadRequestsPerPlayerModifier * _ds.DatastoreService.Root.Players.PlayersCount));
 	}
 
 	public bool UseWriteRequest()
 	{
-		if (_currentMinute != DateTime.Now.Minute)
-		{
-			_currentMinute = DateTime.Now.Minute;
-			_writeRequestThisMinute = 0;
-		}
-
-		if (_writeRequestThisMinute >= MaxWriteRequestsPerMinute + (WriteRequestsPerPlayerModifier * _ds.DatastoreService.Root.Players.PlayersCount))
-		{
-			return false;
-		}
-		else
-		{
-			_writeRequestThisMinute++;
-			return true;
-		}
+		return _writeQuota.TryUse(MaxWriteRequestsPerMinute + (WriteRequestsPerPlayerModifier * _ds.DatastoreService.Root.Players.PlayersCount));
 	}
-
 
 	public async Task<object?> ReadData(string key)
 	{
 		if (!UseReadRequest()) throw new PTDatastoreQuotaException("Read quota exceeded");
-		await LoadDatastore();
-		if (_data.TryGetValue(key, out DatastoreEntry entry))
+
+		// Each download holds the whole datastore, so reads share the one that is already running
+		if (_load == null || _load.IsCompleted)
 		{
-			return entry.Value;
+			_load = LoadDatastore();
 		}
-		else
-		{
-			return null;
-		}
+
+		Dictionary<string, object?> data = await _load;
+		return data.GetValueOrDefault(key);
 	}
 
 	public async Task WriteData(string key, object? value)
 	{
-		if (value != null && !CheckSupportedType(value))
-		{
-			throw new InvalidOperationException("Invalid value type");
-		}
+		JsonNode? valueNode = ToJsonNode(value);
 		if (!UseWriteRequest()) throw new PTDatastoreQuotaException("Write quota exceeded");
 
 		JsonObject json = [];
-		JsonNode? valueNode = null;
-
-		if (value == null)
-		{
-			valueNode = null;
-		}
-		else if (value is string stringValue)
-		{
-			valueNode = JsonValue.Create(stringValue);
-		}
-		else if (value is bool boolValue)
-		{
-			valueNode = JsonValue.Create(boolValue);
-		}
-		else if (value is double doubleValue)
-		{
-			valueNode = JsonValue.Create(doubleValue);
-		}
-
 		json.Add(key, valueNode);
 
 		List<KeyValuePair<string, string>> formVariables =
@@ -122,67 +76,82 @@ public class PTDatastoreProvider : IDatastoreProvider
 			new("key", _dsKey),
 			new("data", json.ToJsonString()),
 		];
-		FormUrlEncodedContent formContent = new(formVariables);
 
-		using var req = await _client.PostAsync(Globals.ApiEndpoint.PathJoin("/v1/game/server/datastore/set-data"), formContent);
-	}
-
-	private async Task LoadDatastore()
-	{
-		using var req = await _client.GetAsync(Globals.ApiEndpoint.PathJoin("/v1/game/server/datastore/get-data?key=" + Uri.EscapeDataString(_dsKey)));
-		LoadDatastoreJSON(await req.Content.ReadAsStringAsync());
-	}
-
-	private void LoadDatastoreJSON(string jsonData)
-	{
-		using JsonDocument document = JsonDocument.Parse(jsonData);
-		JsonElement root = document.RootElement;
-
-		foreach (JsonProperty property in root.EnumerateObject())
+		// Reads that start during or after this write must not share a download that may have missed it
+		_load = null;
+		try
 		{
-			DatastoreEntry dsEntry = new() { Timestamp = new DateTimeOffset(DateTime.UtcNow).ToUnixTimeSeconds() };
-			JsonElement val = property.Value;
-
-			switch (val.ValueKind)
-			{
-				case JsonValueKind.True:
-				case JsonValueKind.False:
-					dsEntry.Value = val.GetBoolean();
-					break;
-				case JsonValueKind.String:
-					dsEntry.Value = val.GetString() ?? "";
-					break;
-				case JsonValueKind.Number:
-					dsEntry.Value = val.GetDouble();
-					break;
-			}
-
-			_data[property.Name] = dsEntry;
+			using HttpResponseMessage response = await PostDatastore(new FormUrlEncodedContent(formVariables));
+			response.EnsureSuccessStatusCode();
+		}
+		finally
+		{
+			_load = null;
 		}
 	}
 
-	private static bool CheckSupportedType(object obj)
+	private async Task<Dictionary<string, object?>> LoadDatastore()
 	{
-		if (obj == null) return false;
-		if (obj is int) return true;
-		if (obj is double) return true;
-		if (obj is float) return true;
-		if (obj is string) return true;
-		if (obj is bool) return true;
-		return false;
+		using HttpResponseMessage response = await FetchDatastore();
+
+		// The API may answer 404 for a datastore that was never written to
+		bool isMissing = response.StatusCode == HttpStatusCode.NotFound;
+		if (!isMissing) response.EnsureSuccessStatusCode();
+
+		// Parsed in both cases, so that an error page does not pass for an empty datastore
+		Dictionary<string, object?> data = ParseDatastore(PTHttpClient.DecodeText(await response.Content.ReadAsByteArrayAsync()));
+		return isMissing ? [] : data;
 	}
 
+	protected virtual Task<HttpResponseMessage> FetchDatastore()
+	{
+		return _client.GetAsync(Globals.ApiEndpoint.PathJoin("/v1/game/server/datastore/get-data?key=" + Uri.EscapeDataString(_dsKey)));
+	}
+
+	protected virtual Task<HttpResponseMessage> PostDatastore(HttpContent content)
+	{
+		return _client.PostAsync(Globals.ApiEndpoint.PathJoin("/v1/game/server/datastore/set-data"), content);
+	}
+
+	internal static Dictionary<string, object?> ParseDatastore(string jsonData)
+	{
+		using JsonDocument document = JsonDocument.Parse(jsonData);
+		Dictionary<string, object?> data = [];
+
+		foreach (JsonProperty property in document.RootElement.EnumerateObject())
+		{
+			JsonElement val = property.Value;
+
+			data[property.Name] = val.ValueKind switch
+			{
+				JsonValueKind.True or JsonValueKind.False => val.GetBoolean(),
+				JsonValueKind.String => val.GetString(),
+				JsonValueKind.Number => val.GetDouble(),
+				_ => null
+			};
+		}
+
+		return data;
+	}
+
+	internal static JsonNode? ToJsonNode(object? value)
+	{
+		return value switch
+		{
+			null => null,
+			string stringValue => JsonValue.Create(stringValue),
+			bool boolValue => JsonValue.Create(boolValue),
+			double doubleValue => JsonValue.Create(doubleValue),
+			float floatValue => JsonValue.Create((double)floatValue),
+			int intValue => JsonValue.Create(intValue),
+			_ => throw new InvalidOperationException("Invalid value type")
+		};
+	}
 
 	public void Dispose()
 	{
-		_data.Clear();
+		_load = null;
 		GC.SuppressFinalize(this);
-	}
-
-	private struct DatastoreEntry
-	{
-		public object Value;
-		public float Timestamp;
 	}
 
 	public class PTDatastoreQuotaException(string msg) : Exception(msg);

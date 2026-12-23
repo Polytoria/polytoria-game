@@ -49,7 +49,7 @@ public sealed partial class Tabs : Control
 			{
 				World.Current = gameContainer.World;
 			}
-			if (value is TextEditorContainer tec && World.Current != null && World.Current.LinkedSession != tec.TargetSession)
+			if (value is TextEditorContainer tec && World.Current != null && World.Current.LinkedSession != tec.TargetSession && tec.TargetSession.OpenedWorlds.Count > 0)
 			{
 				World.Current = tec.TargetSession.OpenedWorlds[0];
 			}
@@ -202,12 +202,9 @@ public sealed partial class Tabs : Control
 		_orderedControls.RemoveAt(idx);
 		_tabBar.RemoveTab(idx);
 
-		if (!isBulkOp)
-		{
-			RebuildLookup();
-			if (_tabBar.TabCount > 0 && control == CurrentControl)
-				CurrentControl = _orderedControls[Mathf.Clamp(idx, 0, _tabBar.TabCount - 1)];
-		}
+		RebuildLookup();
+		if (!isBulkOp && _tabBar.TabCount > 0 && control == CurrentControl)
+			CurrentControl = _orderedControls[Mathf.Clamp(idx, 0, _tabBar.TabCount - 1)];
 
 		control.QueueFree();
 		if (_tabBar.TabCount == 0)
@@ -337,6 +334,12 @@ public sealed partial class Tabs : Control
 
 	public string WorldContainerToTabTitle(WorldContainer wc)
 	{
-		return _tabBar.GetTabTitle(wc.GetIndex());
+		return _tabBar.GetTabTitle(_controlToIdx[wc]);
+	}
+
+	public void ShowWorld(World world)
+	{
+		WorldContainer? container = GetAllOpenWorlds().Find(container => container.World == world);
+		if (container != null) CurrentControl = container;
 	}
 }

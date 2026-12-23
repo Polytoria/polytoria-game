@@ -18,6 +18,7 @@ using Polytoria.Utils;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -29,6 +30,7 @@ public sealed partial class CreatorService : Node, IScriptObject
 	public const string PolytoriaFolderName = "Polytoria/";
 
 	private long _localTestIDCounter = 0;
+	private bool _isStartingLocalTest = false;
 
 	[ScriptProperty] public static CreatorInterface Interface { get; private set; } = null!;
 	public static CreatorClipboard Clipboard { get; private set; } = null!;
@@ -92,6 +94,7 @@ public sealed partial class CreatorService : Node, IScriptObject
 		try
 		{
 			StopLocalTest();
+			CleanupLocalTest();
 		}
 		catch (Exception ex)
 		{
@@ -152,7 +155,7 @@ public sealed partial class CreatorService : Node, IScriptObject
 		string? targetPlace = null;
 		projectFilePath = ProjectSettings.GlobalizePath(projectFilePath);
 
-		if (File.GetAttributes(projectFilePath) == FileAttributes.Directory || projectFilePath.GetExtension() == "poly")
+		if (PathUtils.IsDirectory(projectFilePath) || projectFilePath.GetExtension() == "poly")
 		{
 			string originFilePath = projectFilePath;
 			if (projectFilePath.GetExtension() == "poly")
@@ -201,6 +204,8 @@ public sealed partial class CreatorService : Node, IScriptObject
 		{
 			PT.PrintErr(ex);
 			Interface.PopupAlert(ex.Message, "Error opening project");
+			Interface.LoadOverlay?.Hide();
+			session.Dispose();
 			throw;
 		}
 
@@ -530,6 +535,9 @@ public sealed partial class CreatorService : Node, IScriptObject
 		World game = World.Current;
 		CreatorSession session = game.LinkedSession;
 
+		// The project is still being packed for the last start
+		if (_isStartingLocalTest) return;
+
 		// Check if current session is already open
 		if (SessionToLocalTestID.ContainsKey(session))
 		{
@@ -544,35 +552,69 @@ public sealed partial class CreatorService : Node, IScriptObject
 
 		string debugID = _localTestIDCounter++.ToString();
 
+		_isStartingLocalTest = true;
+		try
+		{
+			await StartLocalTestOnEntry(
+				session.ProjectFolderPath,
+				game.WorldFilePath!,
+				debugID,
+				GD.RandRange(20000, 30000),
+				false,
+				atCamera ? game.CreatorContext.Freelook.Position : null,
+				atCamera ?
+					Mathf.RadToDeg(Mathf.Atan2(game.CreatorContext.Freelook.Forward.X, game.CreatorContext.Freelook.Forward.Z))
+					: null
+				);
+		}
+		catch (Exception ex)
+		{
+			PT.PrintErr(ex);
+			Interface.PopupAlert(ex.Message, "Error starting local test");
+			return;
+		}
+		finally
+		{
+			_isStartingLocalTest = false;
+		}
+
+		// The end of another test clears these, so this one is only added once it runs
 		LocalTestIDToSession.Add(debugID, session);
 		SessionToLocalTestID.Add(session, debugID);
-		await StartLocalTestOnEntry(
-			session.ProjectFolderPath,
-			game.WorldFilePath!,
-			debugID,
-			GD.RandRange(20000, 30000),
-			false,
-			atCamera ? game.CreatorContext.Freelook.Position : null,
-			atCamera ?
-				Mathf.RadToDeg(Mathf.Atan2(game.CreatorContext.Freelook.Forward.X, game.CreatorContext.Freelook.Forward.Z))
-				: null
-			);
 
 		DebugConsole.Singleton.Clear();
 		LocalTestStarted.Invoke();
 	}
 
-	public async Task StartLocalTestOnEntry(string projectPath, string entryPath, string debugID, int port, bool isSubplace, Vector3? spawnPos = null, float? spawnRot = null)
+	/// <summary>
+	/// Pack the project and start a test server with it
+	/// </summary>
+	/// <returns>Process ID of the server</returns>
+	public async Task<int> StartLocalTestOnEntry(string projectPath, string entryPath, string debugID, int port, bool isSubplace, Vector3? spawnPos = null, float? spawnRot = null)
 	{
 		string tempPath = Path.GetTempPath();
-		string placeFilePath = tempPath.PathJoin("pt_test_" + new DateTimeOffset(DateTime.Now).Millisecond + ".zip");
+		string placeFilePath = tempPath.PathJoin("pt_test_" + Guid.NewGuid().ToString("N") + ".zip");
 
-		await PackedFormat.PackProjectToFile(projectPath, placeFilePath, Interface.LoadOverlay.CreateProgressReporter("Starting local test..."));
-		Interface.LoadOverlay?.Hide();
-		StartLocalTestServer(placeFilePath, entryPath, debugID, port, isSubplace, spawnPos, spawnRot);
+		try
+		{
+			await PackedFormat.PackProjectToFile(projectPath, placeFilePath, Interface.LoadOverlay.CreateProgressReporter("Starting local test..."), CompressionLevel.Fastest);
+
+			// The test can be stopped while another world of it is packed
+			if (isSubplace && !LocalTestIDToSession.ContainsKey(debugID)) throw new OperationCanceledException("The local test was stopped");
+		}
+		catch
+		{
+			File.Delete(placeFilePath);
+			throw;
+		}
+		finally
+		{
+			Interface.LoadOverlay?.Hide();
+		}
+		return StartLocalTestServer(placeFilePath, entryPath, debugID, port, isSubplace, spawnPos, spawnRot);
 	}
 
-	private void StartLocalTestServer(string placeFilePath, string entryPath, string debugID, int port, bool isSubplace = false, Vector3? spawnPos = null, float? spawnRot = null)
+	private int StartLocalTestServer(string placeFilePath, string entryPath, string debugID, int port, bool isSubplace = false, Vector3? spawnPos = null, float? spawnRot = null)
 	{
 		string exePath = OS.GetExecutablePath();
 
@@ -623,15 +665,17 @@ public sealed partial class CreatorService : Node, IScriptObject
 		PT.Print("Starting server with args: ", string.Join(" ", args));
 
 		LocalTestProcesses.Add(procID);
+		return procID;
 	}
 
-	public async void StopLocalTest()
+	public void StopLocalTest()
 	{
 		if (!LocalTestActive) return;
 		foreach (int item in LocalTestProcesses)
 		{
 			OS.Kill(item);
 		}
+		LocalTestIDToSession.Clear();
 		DebugServer.SendTerminateProgram();
 	}
 
@@ -662,9 +706,17 @@ public sealed partial class CreatorService : Node, IScriptObject
 
 	private static void CleanupSessions()
 	{
-		foreach (var session in Sessions)
+		// A session removes itself from the list
+		foreach (var session in Sessions.ToArray())
 		{
-			session.Dispose();
+			try
+			{
+				session.Dispose();
+			}
+			catch (Exception ex)
+			{
+				PT.PrintErr("Error while closing ", session.ProjectFolderPath, ": ", ex);
+			}
 		}
 	}
 }

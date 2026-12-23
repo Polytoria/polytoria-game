@@ -31,6 +31,7 @@ public partial class UIEmojiPicker : Control
 	private readonly List<UIEmojiPickerItem> _visibleRowCache = [];
 	private int _selectedIndex = -1;
 	private string _currentFilter = "";
+	private bool _gridPopulated;
 	private bool _rowPopulated;
 
 	private static readonly List<string> _recentEmojis = [];
@@ -43,12 +44,12 @@ public partial class UIEmojiPicker : Control
 	public void Initialize()
 	{
 		_itemPacked = GD.Load<PackedScene>(EmojiPickerItemPath);
-		PopulateItems();
 	}
 
 	public void ShowFullPicker(float width)
 	{
 		CustomMinimumSize = Vector2.Zero;
+		PopulateGridItems();
 		_gridScroll.Visible = true;
 		_rowScroll.Visible = false;
 		RecalculateGridColumns(width);
@@ -162,8 +163,12 @@ public partial class UIEmojiPicker : Control
 		}
 	}
 
-	private void PopulateItems()
+	private void PopulateGridItems()
 	{
+		if (_gridPopulated)
+			return;
+		_gridPopulated = true;
+
 		foreach ((string name, string path) in ChatService.BuiltInEmojis)
 		{
 			var item = CreateEmojiItem(name, path);

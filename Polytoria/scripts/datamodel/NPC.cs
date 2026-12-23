@@ -19,8 +19,13 @@ public partial class NPC : Physical
 {
 	private const float CoyoteTime = 0.15f;
 	private const float NavigationDistance = 2.25f;
+	private const float NavOffsetMaxDistance = 1f;
+	private const int NavOffsetMaxTicks = 8;
 	public const float BodyRotateLerp = 10f;
 	private const float StepHeight = 1.5f;
+	private const int RestDelayTicks = 10;
+	private const float RestTravelLimit = 0.005f;
+	private const float FloorAngleTolerance = 0.01f;
 	private Tool? _holdingTool;
 	private Seat? _sittingIn;
 	private CharacterModel? _sitPoseModel;
@@ -41,13 +46,20 @@ public partial class NPC : Physical
 	private float _walkSpeed = 16;
 	private PlayerMovementModeEnum _movementMode = PlayerMovementModeEnum.Default;
 	private string _displayName = "";
-	protected RayCast3D FootFwdRaycast = null!;
 	private Sound? _jumpSound;
 	private bool _lastOnFloorState = false;
 	private float _timeSinceGrounded = 0f;
 	private bool _coyoteUsed = false;
 	private Node3D? _navAgentContainer;
 	private NavigationAgent3D? _navAgent;
+	private Vector3 _navOffset;
+	private Vector3 _navOffsetOrigin;
+	private int _navOffsetTicks;
+	private uint _navOffsetMapIteration;
+
+	private int _restTicks;
+	private Transform3D _restTransform;
+	private KinematicCollision3D? _restContact;
 
 	private Vector3 _nametagOffset = Vector3.Zero;
 	private Vector3 _fixedNametagOffset = new(0, 3, 0);
@@ -452,7 +464,11 @@ public partial class NPC : Physical
 			}
 			return _moveTarget;
 		}
-		set => _moveTarget = value;
+		set
+		{
+			_moveTarget = value;
+			OnPropertyChanged();
+		}
 	}
 
 	[ScriptProperty, ScriptLegacyProperty("Grounded")]
@@ -520,11 +536,6 @@ public partial class NPC : Physical
 			excludedBoundNodes.Add(Nametag);
 		}
 
-		FootFwdRaycast = new();
-		GDNode3D.AddChild(FootFwdRaycast, false, Node.InternalMode.Front);
-		FootFwdRaycast.Position = new Vector3(0, -3, 0);
-		FootFwdRaycast.TargetPosition = new Vector3(0, 0, ForwardRaycastRange);
-
 		ChildAdded.Connect(OnChildAdded);
 		ChildRemoved.Connect(OnChildRemoved);
 
@@ -570,9 +581,9 @@ public partial class NPC : Physical
 
 	public override void Ready()
 	{
-		if (Root.IsLegacyWorld && Character == null && !PendingProps.Contains(nameof(Character)))
+		if (Root.IsLegacyWorld && Root.Network.IsServer && Character == null && !PendingProps.Contains(nameof(Character)))
 		{
-			// Create default character on legacy world. If character is not set
+			// Create default character on legacy world. If character is not set (clients receive it from the server)
 			Root.Insert.InitializeDefaultNPC(this);
 
 			if (Character is PolytorianModel polytorian)
@@ -740,8 +751,7 @@ public partial class NPC : Physical
 
 			if (_navAgent != null)
 			{
-				// Adjust Nav agent position in-case of unstable vertical changes
-				_navAgentContainer?.Position = isOnFloor ? NavigationServer3D.MapGetClosestPoint(Root.World3D.NavigationMap, GetGlobalPosition()) : GetGlobalPosition();
+				UpdateNavAgentPosition(isOnFloor);
 				walkTarget = _navAgent.GetNextPathPosition();
 			}
 
@@ -775,7 +785,7 @@ public partial class NPC : Physical
 				finalState = CharacterModel.CharacterModelStateEnum.Jumping;
 			}
 
-			if (this is not Player || playerNPCOverride)
+			if (this is not Player)
 			{
 				Character?.SetState(finalState);
 				Character?.SetAnimSpeed(animSpeed);
@@ -801,8 +811,12 @@ public partial class NPC : Physical
 			UpdateVelocityInternal(CharacterVelocity);
 			if (this is not Player)
 			{
-				CharBody3D.Velocity = Velocity;
-				CharBody3D.MoveAndSlide();
+				bool isStanding = isOnFloor && !walkTarget.HasValue && CharacterVelocity == Vector3.Zero;
+				if (!UpdateRest(isStanding))
+				{
+					CharBody3D.Velocity = Velocity;
+					CharBody3D.MoveAndSlide();
+				}
 			}
 
 			if (isOnFloor != _lastOnFloorState)
@@ -821,6 +835,83 @@ public partial class NPC : Physical
 				}
 			}
 		}
+	}
+
+	/// <summary>
+	/// Keeps the nav agent on the navigation mesh in case of unstable vertical changes.
+	/// Finding the closest point searches the whole mesh, so the offset to it is reused over a short distance.
+	/// </summary>
+	private void UpdateNavAgentPosition(bool isOnFloor)
+	{
+		Vector3 position = GetGlobalPosition();
+
+		if (!isOnFloor)
+		{
+			_navOffsetTicks = 0;
+			_navAgentContainer?.Position = position;
+			return;
+		}
+
+		Rid map = Root.World3D.NavigationMap;
+		uint mapIteration = NavigationServer3D.MapGetIterationId(map);
+		if (_navOffsetTicks <= 0 || mapIteration != _navOffsetMapIteration || position.DistanceTo(_navOffsetOrigin) > NavOffsetMaxDistance)
+		{
+			_navOffset = NavigationServer3D.MapGetClosestPoint(map, position) - position;
+			_navOffsetMapIteration = mapIteration;
+			_navOffsetOrigin = position;
+			_navOffsetTicks = NavOffsetMaxTicks;
+		}
+
+		_navOffsetTicks--;
+		_navAgentContainer?.Position = position + _navOffset;
+	}
+
+	/// <summary>
+	/// Tracks how long the NPC has been standing still.
+	/// Returns true while it rests undisturbed on its floor, when MoveAndSlide would leave everything as it is.
+	/// </summary>
+	private bool UpdateRest(bool isStanding)
+	{
+		if (!isStanding)
+		{
+			_restTicks = 0;
+			return false;
+		}
+
+		Transform3D current = GDNode3D.GlobalTransform;
+		if (current != _restTransform)
+		{
+			_restTransform = current;
+			_restTicks = 0;
+			return false;
+		}
+
+		_restTicks++;
+		if (_restTicks <= RestDelayTicks)
+		{
+			return false;
+		}
+
+		if (!IsFloorContactAtRest(current))
+		{
+			_restTicks = 0;
+			return false;
+		}
+
+		return true;
+	}
+
+	/// <summary>
+	/// Checks that a still floor supports the NPC and nothing pushes into it.
+	/// This motion test costs a fraction of a slide, which also marks the whole node tree of the character as moved.
+	/// </summary>
+	private bool IsFloorContactAtRest(Transform3D current)
+	{
+		_restContact ??= new();
+		return CharBody3D.TestMove(current, Vector3.Zero, _restContact, CharBody3D.SafeMargin, true)
+			&& _restContact.GetTravel().Length() < RestTravelLimit
+			&& _restContact.GetAngle(0, Vertical) <= CharBody3D.FloorMaxAngle + FloorAngleTolerance
+			&& _restContact.GetColliderVelocity() == Vector3.Zero;
 	}
 
 	[ScriptMethod]
@@ -871,6 +962,29 @@ public partial class NPC : Physical
 		Died.Invoke();
 	}
 
+	private bool IsWallNormal(Vector3 normal)
+	{
+		return Mathf.Abs(normal.Dot(Vertical)) < 0.01f;
+	}
+
+	private bool HasWallContact(int slideCount)
+	{
+		for (int slideIdx = 0; slideIdx < slideCount; slideIdx++)
+		{
+			using KinematicCollision3D contact = CharBody3D.GetSlideCollision(slideIdx);
+			int collisionCount = contact.GetCollisionCount();
+			for (int collisionIdx = 0; collisionIdx < collisionCount; collisionIdx++)
+			{
+				if (IsWallNormal(contact.GetNormal(collisionIdx)))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
 	[ScriptMethod]
 	public bool TryStepUp()
 	{
@@ -898,9 +1012,14 @@ public partial class NPC : Physical
 			return false;
 		}
 
+		if (!HasWallContact(slideCount))
+		{
+			return false;
+		}
+
 		float groundAltitude;
 		{
-			KinematicCollision3D downHit = new();
+			using KinematicCollision3D downHit = new();
 			bool hasGround = CharBody3D.TestMove(CharBody3D.GlobalTransform, Vertical * -(StepHeight + 0.05f), downHit, 0.001f, true);
 			if (!hasGround)
 			{
@@ -912,8 +1031,8 @@ public partial class NPC : Physical
 
 		const float stepSearchOvershoot = 0.05f;
 
-		PhysicsDirectSpaceState3D spaceState = World.Current!.World3D.DirectSpaceState;
-		PhysicsRayQueryParameters3D parameters = new()
+		PhysicsDirectSpaceState3D spaceState = Root.World3D.DirectSpaceState;
+		using PhysicsRayQueryParameters3D parameters = new()
 		{
 			Exclude = [CharBody3D.GetRid()],
 			CollideWithAreas = false,
@@ -922,12 +1041,12 @@ public partial class NPC : Physical
 
 		for (int slideIdx = 0; slideIdx < slideCount; slideIdx++)
 		{
-			KinematicCollision3D stepTest = CharBody3D.GetSlideCollision(slideIdx);
+			using KinematicCollision3D stepTest = CharBody3D.GetSlideCollision(slideIdx);
 			int collisionCount = stepTest.GetCollisionCount();
 			for (int collisionIdx = 0; collisionIdx < collisionCount; collisionIdx++)
 			{
 				Vector3 n = stepTest.GetNormal(collisionIdx);
-				if (Mathf.Abs(n.Dot(Vertical)) >= 0.01f)
+				if (!IsWallNormal(n))
 				{
 					continue;
 				}
@@ -946,7 +1065,7 @@ public partial class NPC : Physical
 				parameters.From = origin;
 				parameters.To = origin + direction;
 
-				Dictionary result = spaceState.IntersectRay(parameters);
+				using Dictionary result = spaceState.IntersectRay(parameters);
 
 				if (result.Count == 0)
 				{
@@ -1173,7 +1292,7 @@ public partial class NPC : Physical
 
 		if (Character != null)
 		{
-			Dynamic attachment = Character.GetAttachment(CharacterModel.CharacterAttachmentEnum.HandRight);
+			Dynamic attachment = Character.GetOrCreateAttachment(CharacterModel.CharacterAttachmentEnum.HandRight);
 			attachment.GDNode.AddChild(rt, @internal: Node.InternalMode.Back);
 		}
 

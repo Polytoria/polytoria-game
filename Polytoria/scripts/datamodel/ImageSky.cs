@@ -38,17 +38,10 @@ public sealed partial class ImageSky : Sky
 		get => _topImage;
 		set
 		{
-			if (_topImage != null && _topImage != value)
-			{
-				_topImage.ResourceLoaded -= OnTopImageLoaded;
-				_topImage.UnlinkFrom(this);
-			}
-			_topImage = value;
+			ResourceAsset.Assign(ref _topImage, value, this, OnTopImageLoaded);
 			OnTopImageLoaded(null);
 			if (_topImage != null)
 			{
-				_topImage.LinkTo(this);
-				_topImage.ResourceLoaded += OnTopImageLoaded;
 				if (_topImage.IsResourceLoaded && _topImage.Resource != null)
 				{
 					OnTopImageLoaded(_topImage.Resource);
@@ -68,17 +61,10 @@ public sealed partial class ImageSky : Sky
 		get => _bottomImage;
 		set
 		{
-			if (_bottomImage != null && _bottomImage != value)
-			{
-				_bottomImage.ResourceLoaded -= OnBottomImageLoaded;
-				_bottomImage.UnlinkFrom(this);
-			}
-			_bottomImage = value;
+			ResourceAsset.Assign(ref _bottomImage, value, this, OnBottomImageLoaded);
 			OnBottomImageLoaded(null);
 			if (_bottomImage != null)
 			{
-				_bottomImage.LinkTo(this);
-				_bottomImage.ResourceLoaded += OnBottomImageLoaded;
 				if (_bottomImage.IsResourceLoaded && _bottomImage.Resource != null)
 				{
 					OnBottomImageLoaded(_bottomImage.Resource);
@@ -98,17 +84,10 @@ public sealed partial class ImageSky : Sky
 		get => _leftImage;
 		set
 		{
-			if (_leftImage != null && _leftImage != value)
-			{
-				_leftImage.ResourceLoaded -= OnLeftImageLoaded;
-				_leftImage.UnlinkFrom(this);
-			}
-			_leftImage = value;
+			ResourceAsset.Assign(ref _leftImage, value, this, OnLeftImageLoaded);
 			OnLeftImageLoaded(null);
 			if (_leftImage != null)
 			{
-				_leftImage.LinkTo(this);
-				_leftImage.ResourceLoaded += OnLeftImageLoaded;
 				if (_leftImage.IsResourceLoaded && _leftImage.Resource != null)
 				{
 					OnLeftImageLoaded(_leftImage.Resource);
@@ -128,17 +107,10 @@ public sealed partial class ImageSky : Sky
 		get => _rightImage;
 		set
 		{
-			if (_rightImage != null && _rightImage != value)
-			{
-				_rightImage.ResourceLoaded -= OnRightImageLoaded;
-				_rightImage.UnlinkFrom(this);
-			}
-			_rightImage = value;
+			ResourceAsset.Assign(ref _rightImage, value, this, OnRightImageLoaded);
 			OnRightImageLoaded(null);
 			if (_rightImage != null)
 			{
-				_rightImage.LinkTo(this);
-				_rightImage.ResourceLoaded += OnRightImageLoaded;
 				if (_rightImage.IsResourceLoaded && _rightImage.Resource != null)
 				{
 					OnRightImageLoaded(_rightImage.Resource);
@@ -158,17 +130,10 @@ public sealed partial class ImageSky : Sky
 		get => _frontImage;
 		set
 		{
-			if (_frontImage != null && _frontImage != value)
-			{
-				_frontImage.ResourceLoaded -= OnFrontImageLoaded;
-				_frontImage.UnlinkFrom(this);
-			}
-			_frontImage = value;
+			ResourceAsset.Assign(ref _frontImage, value, this, OnFrontImageLoaded);
 			OnFrontImageLoaded(null);
 			if (_frontImage != null)
 			{
-				_frontImage.LinkTo(this);
-				_frontImage.ResourceLoaded += OnFrontImageLoaded;
 				if (_frontImage.IsResourceLoaded && _frontImage.Resource != null)
 				{
 					OnFrontImageLoaded(_frontImage.Resource);
@@ -188,17 +153,10 @@ public sealed partial class ImageSky : Sky
 		get => _backImage;
 		set
 		{
-			if (_backImage != null && _backImage != value)
-			{
-				_backImage.ResourceLoaded -= OnBackImageLoaded;
-				_backImage.UnlinkFrom(this);
-			}
-			_backImage = value;
+			ResourceAsset.Assign(ref _backImage, value, this, OnBackImageLoaded);
 			OnBackImageLoaded(null);
 			if (_backImage != null)
 			{
-				_backImage.LinkTo(this);
-				_backImage.ResourceLoaded += OnBackImageLoaded;
 				if (_backImage.IsResourceLoaded && _backImage.Resource != null)
 				{
 					OnBackImageLoaded(_backImage.Resource);

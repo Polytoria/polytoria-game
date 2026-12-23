@@ -23,27 +23,48 @@ public partial class BaseAsset : NetworkedObject
 	public int LinkCount = 0;
 
 	private Timer? _timer;
+	private readonly Dictionary<NetworkedObject, Link> _links = new(ReferenceEqualityComparer.Instance);
 
 	protected static void RegisterType<T>() where T : BaseAsset
 	{
 		_allDerivedTypes.Add(typeof(T));
 	}
 
+	/// <summary>
+	/// Assign an asset to the backing field of a property and move the link of its owner along
+	/// </summary>
+	internal static void Assign<T>(ref T? field, T? value, NetworkedObject owner) where T : BaseAsset
+	{
+		if (field == value) return;
+		field?.UnlinkFrom(owner);
+		field = value;
+		value?.LinkTo(owner);
+	}
+
+	/// <summary>
+	/// Register a use of this asset. An object that uses it for several properties has to link once for each of them
+	/// </summary>
 	public void LinkTo(NetworkedObject obj)
 	{
-		if (LinkedTo.Contains(obj)) return;
+		if (_links.TryGetValue(obj, out Link? link))
+		{
+			link.Uses++;
+			return;
+		}
 
-		InvalidateTimer();
+		void onDeleted() => RemoveLink(obj);
+		_links.Add(obj, new(onDeleted));
+		obj.Deleted += onDeleted;
+
+		if (Node.IsInstanceValid(_timer))
+		{
+			_timer.Stop();
+		}
 		PendingDeletion = false;
 
 		Root = obj.Root;
 		LinkedTo.Add(obj);
 		LinkCount++;
-
-		obj.Deleted += () =>
-		{
-			UnlinkFrom(obj);
-		};
 
 		if (Root != null && Root.Network != null)
 		{
@@ -56,44 +77,69 @@ public partial class BaseAsset : NetworkedObject
 
 	}
 
-	public async void UnlinkFrom(NetworkedObject obj)
+	/// <summary>
+	/// Release a single use registered with <see cref="LinkTo"/>
+	/// </summary>
+	public void UnlinkFrom(NetworkedObject obj)
 	{
-		if (!LinkedTo.Remove(obj)) return;
+		if (_links.TryGetValue(obj, out Link? link) && --link.Uses == 0)
+		{
+			RemoveLink(obj);
+		}
+	}
+
+	private void RemoveLink(NetworkedObject obj)
+	{
+		if (!_links.Remove(obj, out Link? link)) return;
+		obj.Deleted -= link.OnDeleted;
+		LinkedTo.RemoveAt(LinkedTo.FindIndex(linked => ReferenceEquals(linked, obj)));
+
 		Root = obj.Root;
 		LinkCount--;
 		if (LinkedTo.Count == 0)
 		{
 			PendingDeletion = true;
-
-			InvalidateTimer();
-
-			if ((_timer == null || !Node.IsInstanceValid(_timer)) && Node.IsInstanceValid(GDNode))
-			{
-				_timer = new();
-				GDNode.AddChild(_timer, @internal: Node.InternalMode.Back);
-				_timer.OneShot = true;
-				_timer.Timeout += DeleteTimerTimeout;
-				_timer.Start(DeleteTimeoutSec);
-			}
+			StartDeleteTimer();
 		}
 	}
 
-	private void InvalidateTimer()
+	private void StartDeleteTimer()
 	{
-		if (_timer != null && Node.IsInstanceValid(_timer) && !_timer.IsQueuedForDeletion())
+		if (!Node.IsInstanceValid(GDNode)) return;
+
+		if (!Node.IsInstanceValid(_timer))
 		{
-			_timer.Stop();
-			_timer.Timeout -= DeleteTimerTimeout;
-			_timer.QueueFree();
-			_timer = null;
+			_timer = new() { OneShot = true };
+			_timer.Timeout += DeleteTimerTimeout;
+			GDNode.AddChild(_timer, @internal: Node.InternalMode.Back);
 		}
+		_timer.Start(DeleteTimeoutSec);
 	}
 
 	private void DeleteTimerTimeout()
 	{
+		// The server deletes the assets it created, objects that are hidden from the clients can still use them
+		if (ExistInNetwork && Root?.Network is { IsServer: false }) return;
+
 		if (PendingDeletion)
-			Delete();
+		{
+			if (IsHeldByScript())
+				StartDeleteTimer();
+			else
+				Delete();
+		}
 	}
+
+	/// <summary>
+	/// Check if a script can still assign this asset again. Handlers connected to the asset usually refer to it themselves,
+	/// so it doesn't count as held if it has any, otherwise they would keep it forever
+	/// </summary>
+	private bool IsHeldByScript()
+	{
+		return !HasConnectedHandlers && Root?.ScriptService?.IsReferenced(this) == true;
+	}
+
+	private protected virtual bool HasConnectedHandlers => HasBaseSignalConnections;
 
 	public static IReadOnlyList<Type> GetAllDerivedTypesOf(Type baseType)
 	{
@@ -101,5 +147,11 @@ public partial class BaseAsset : NetworkedObject
 			throw new ArgumentException("Type must inherit from BaseAsset", nameof(baseType));
 
 		return [.. _allDerivedTypes.Where(t => baseType.IsAssignableFrom(t))];
+	}
+
+	private sealed class Link(Action onDeleted)
+	{
+		public readonly Action OnDeleted = onDeleted;
+		public int Uses = 1;
 	}
 }

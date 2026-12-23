@@ -62,6 +62,7 @@ horizontal_alignment = 1
 [node name="ScrollContainer" type="ScrollContainer" parent="VBoxContainer" unique_id=1594996242]
 layout_mode = 2
 size_flags_vertical = 3
+follow_focus = true
 
 [node name="VBoxContainer" type="VBoxContainer" parent="VBoxContainer/ScrollContainer" unique_id=263831607]
 layout_mode = 2

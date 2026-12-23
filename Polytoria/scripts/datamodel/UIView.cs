@@ -25,10 +25,7 @@ public partial class UIView : UIField
 		set
 		{
 			_borderColor = value;
-			if (StrokeControllerCount == 0)
-				_styleBox.BorderColor = _borderColor;
-			else
-				SavedBorderColor = _borderColor;
+			SetBorderColor(_borderColor);
 			OnPropertyChanged();
 		}
 	}
@@ -92,19 +89,7 @@ public partial class UIView : UIField
 			_borderWidth = value;
 			if (_borderWidth > 0 && BorderColor.A == 0)
 				_borderWidth = 0;
-			int rounded = Mathf.RoundToInt(_borderWidth);
-			if (StrokeControllerCount == 0)
-			{
-				_styleBox.BorderWidthTop = rounded;
-				_styleBox.BorderWidthBottom = rounded;
-				_styleBox.BorderWidthLeft = rounded;
-				_styleBox.BorderWidthRight = rounded;
-			}
-			else
-			{
-				var bw = SavedBorderWidths;
-				bw[0] = bw[1] = bw[2] = bw[3] = rounded;
-			}
+			SetBorderWidth(Mathf.RoundToInt(_borderWidth));
 			UpdateBorderOffset();
 			OnPropertyChanged();
 		}
@@ -117,19 +102,7 @@ public partial class UIView : UIField
 		set
 		{
 			_cornerRadius = value;
-			int rounded = Mathf.RoundToInt(value);
-			if (CornerControllerCount == 0)
-			{
-				_styleBox.CornerRadiusTopLeft = rounded;
-				_styleBox.CornerRadiusTopRight = rounded;
-				_styleBox.CornerRadiusBottomLeft = rounded;
-				_styleBox.CornerRadiusBottomRight = rounded;
-			}
-			else
-			{
-				var c = SavedCorners;
-				c[0] = c[1] = c[2] = c[3] = rounded;
-			}
+			SetCornerRadius(Mathf.RoundToInt(value));
 			OnPropertyChanged();
 		}
 	}

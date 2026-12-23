@@ -4,6 +4,7 @@
 
 using Godot;
 using Polytoria.Datamodel;
+using System.Collections.Generic;
 
 namespace Polytoria.Creator.UI;
 
@@ -44,54 +45,33 @@ public partial class ExplorerTab : Control
 	private void Search()
 	{
 		string query = _searchEdit.Text;
-		bool isFirst = true;
-
-		foreach (TreeItem item in Tree.InstanceToItem.Values)
+		if (query == "")
 		{
-			if ((bool)item.GetMeta("_force_invisible", false)) continue;
-			item.Deselect(0);
+			Explorer.Filter(Tree, null);
+			return;
 		}
+
+		HashSet<Instance> shown = [];
+		TreeItem? firstMatch = null;
 
 		foreach ((Instance i, TreeItem item) in Tree.InstanceToItem)
 		{
-			if ((bool)item.GetMeta("_force_invisible", false)) continue;
+			if (!i.Name.Contains(query, System.StringComparison.CurrentCultureIgnoreCase) || !Explorer.IsInWorld(i)) continue;
 
-			if (i.Name.Contains(query, System.StringComparison.CurrentCultureIgnoreCase))
+			firstMatch ??= item;
+			Instance? current = i;
+			while (current != null && shown.Add(current))
 			{
-				item.Visible = true;
-				RevealParents(item); // Always reveal parents
-
-				if (isFirst)
-				{
-					isFirst = false;
-					ExpandParents(item); // Only expand first match
-					item.Select(0);
-					Tree.ScrollToItem(item);
-				}
-			}
-			else
-			{
-				item.Visible = false;
+				current = current.Parent;
 			}
 		}
 
-		if (string.IsNullOrEmpty(query))
-		{
-			foreach ((_, TreeItem item) in Tree.InstanceToItem)
-			{
-				Explorer.RefreshTreeItemVisibility(item);
-			}
-		}
-	}
+		Explorer.Filter(Tree, shown);
 
-	private static void RevealParents(TreeItem item)
-	{
-		TreeItem parent = item.GetParent();
-		while (parent != null)
+		if (firstMatch != null)
 		{
-			if ((bool)parent.GetMeta("_force_invisible", false)) break;
-			parent.Visible = true;
-			parent = parent.GetParent();
+			ExpandParents(firstMatch);
+			Tree.ScrollToItem(firstMatch);
 		}
 	}
 

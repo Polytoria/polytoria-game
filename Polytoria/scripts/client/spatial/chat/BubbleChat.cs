@@ -5,19 +5,14 @@
 using Godot;
 using Polytoria.Client.Settings;
 using Polytoria.Datamodel;
-using Polytoria.Shared;
-using System.Collections.Generic;
 
 namespace Polytoria.Client.UI.Chat;
 
 public partial class BubbleChat : Node3D
 {
-	public string BubbleItemPath = "res://scenes/client/spatial/chat/bubble_item.tscn";
-	private const int BubbleCountLimit = 5;
 	public const float BubbleHeightPlus = 4f;
-	private readonly List<BubbleItem> _activeBubbles = [];
+	private BubbleStack? _bubbles;
 
-	[Export] private Control _itemContainer = null!;
 	public Player TargetPlayer = null!;
 
 	public override void _EnterTree()
@@ -39,7 +34,7 @@ public partial class BubbleChat : Node3D
 
 		if (TargetPlayer.Character != null)
 		{
-			Aabb? bounds = TargetPlayer.Character.GetAttachment(CharacterModel.CharacterAttachmentEnum.Head).CalculateBounds();
+			Aabb? bounds = TargetPlayer.Character.GetOrCreateAttachment(CharacterModel.CharacterAttachmentEnum.Head).CalculateBounds();
 			if (bounds.HasValue)
 			{
 				int decrease = 0;
@@ -50,20 +45,8 @@ public partial class BubbleChat : Node3D
 				Position = new Vector3(0, bounds.Value.Size.Y + BubbleHeightPlus - decrease, 0);
 			}
 		}
-		BubbleItem item = Globals.CreateInstanceFromScene<BubbleItem>(BubbleItemPath);
-		item.Content = msg;
-		_itemContainer.AddChild(item);
 
-		_activeBubbles.Add(item);
-
-		if (_activeBubbles.Count > BubbleCountLimit)
-		{
-			BubbleItem oldest = _activeBubbles[0];
-			_activeBubbles.RemoveAt(0);
-			if (IsInstanceValid(oldest))
-			{
-				oldest.Disappear();
-			}
-		}
+		_bubbles ??= BubbleStack.Create(this);
+		_bubbles.AddBubble(msg);
 	}
 }

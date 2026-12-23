@@ -9,9 +9,11 @@ using Polytoria.Creator.UI.Misc;
 using Polytoria.Datamodel;
 using Polytoria.Datamodel.Creator;
 using Polytoria.Shared;
+using Polytoria.Utils;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Reflection;
 
 namespace Polytoria.Creator.UI;
@@ -30,15 +32,20 @@ public sealed partial class Properties : TabContainer
 	private static readonly Texture2D _arrowDown = GD.Load<Texture2D>("res://assets/textures/ui-icons/chevron-down.svg");
 	private static readonly Texture2D _arrowRight = GD.Load<Texture2D>("res://assets/textures/ui-icons/chevron-right.svg");
 	private static readonly Dictionary<string, bool> _foldedSections = [];
-	private static readonly Dictionary<World, List<PropertyConnection>> _gameToConnections = [];
-
-	private class PropertyConnection
+	private static readonly Dictionary<Type, PropertyInfo[]> _editableProperties = [];
+	private static readonly StyleBoxFlat _headerStyle = new()
 	{
-		public NetworkedObject Target { get; set; } = null!;
-		public IProperty Input { get; set; } = null!;
-		public PropertyInfo Property { get; set; } = null!;
-		public Action<string> Handler { get; set; } = null!;
-	}
+		BgColor = new(0x161616ff),
+		CornerRadiusTopLeft = 6,
+		CornerRadiusTopRight = 6,
+		CornerRadiusBottomRight = 6,
+		CornerRadiusBottomLeft = 6,
+		ExpandMarginLeft = 4,
+		ContentMarginLeft = 2,
+		ContentMarginTop = 4,
+		ContentMarginRight = 6,
+		ContentMarginBottom = 4
+	};
 
 	private static readonly Dictionary<World, PropertiesView> _gameToView = [];
 
@@ -56,82 +63,78 @@ public sealed partial class Properties : TabContainer
 	public void Insert(World game)
 	{
 		AddChild(_gameToView[game] = _propertiesPacked.Instantiate<PropertiesView>());
-		_gameToConnections[game] = [];
 	}
 
 	public static void Remove(World game)
 	{
-		DisconnectAllConnections(game);
 		if (_gameToView.Remove(game, out PropertiesView? container))
 		{
 			container.QueueFree();
 			container.Dispose();
 		}
-		_gameToConnections.Remove(game);
 	}
-
-	private static void DisconnectAllConnections(World root)
-	{
-		if (!_gameToConnections.TryGetValue(root, out List<PropertyConnection>? connections))
-			return;
-
-		foreach (PropertyConnection connection in connections)
-		{
-			connection.Target.PropertyChanged.Disconnect(connection.Handler);
-		}
-
-		connections.Clear();
-	}
-
 
 	public static void Show(Instance instance)
 	{
-		WalkProperties(Clear(instance), instance, instance.GetType());
-		GetView(instance.Root).TagsView.Show([instance]);
+		if (RefreshShown([instance])) return;
+		WalkProperties(Clear(instance), [instance], instance.GetType(), true);
+		SetShown([instance]);
 	}
 
 	public static void ShowMultiple(List<Instance> instances)
 	{
-		if (instances.Count == 0) return;
+		if (instances.Count == 0 || RefreshShown(instances)) return;
 		VBoxContainer list = Clear(instances[0]);
-		GetView(instances[0].Root).TagsView.Show(instances);
+		List<NetworkedObject> targets = [.. instances];
 
 		foreach (Type commonType in GetCommonTypes(instances))
 		{
 #pragma warning disable IL2072 // Datamodel types has the reflections needed
-			WalkProperties(list, instances[0], commonType, instances);
+			WalkProperties(list, targets, commonType, false);
 #pragma warning restore IL2072
 		}
+		SetShown(instances);
+	}
+
+	/// <summary>
+	/// Read the values again if the rows are already the ones of these instances
+	/// </summary>
+	private static bool RefreshShown(List<Instance> instances)
+	{
+		PropertiesView view = GetView(instances[0].Root);
+		if (!view.ShownInstances.SequenceEqual(instances)) return false;
+
+		view.TagsView.Show(instances);
+		view.RefreshRows();
+		return true;
+	}
+
+	private static void SetShown(List<Instance> instances)
+	{
+		PropertiesView view = GetView(instances[0].Root);
+		view.ShownInstances = [.. instances];
+		view.TagsView.Show(instances);
 	}
 
 	private static HashSet<Type> GetCommonTypes(List<Instance> instances)
 	{
-		if (instances.Count == 0) return [];
-
-		HashSet<Type> commonTypes = [];
-		Type? type = instances[0].GetType();
-		while (type != null && type.Namespace == "Polytoria.Datamodel")
+		HashSet<Type> commonTypes = [.. GetDatamodelTypes(instances[0].GetType())];
+		foreach (Type type in instances.Select(instance => instance.GetType()).Distinct())
 		{
-			commonTypes.Add(type);
-			type = type.BaseType;
-		}
-
-		for (int i = 1; i < instances.Count; i++)
-		{
-			HashSet<Type> instanceTypes = [];
-			Type? t = instances[i].GetType();
-			while (t != null && t.Namespace == "Polytoria.Datamodel")
-			{
-				instanceTypes.Add(t);
-				t = t.BaseType;
-			}
-
-			commonTypes.IntersectWith(instanceTypes);
+			commonTypes.IntersectWith(GetDatamodelTypes(type));
 		}
 
 		return commonTypes;
 	}
 
+	private static IEnumerable<Type> GetDatamodelTypes(Type? type)
+	{
+		while (type != null && type.Namespace == "Polytoria.Datamodel")
+		{
+			yield return type;
+			type = type.BaseType;
+		}
+	}
 
 	public static VBoxContainer Clear(Instance instance)
 	{
@@ -141,6 +144,7 @@ public sealed partial class Properties : TabContainer
 	public static VBoxContainer ClearRoot(World root)
 	{
 		VBoxContainer list = _gameToView[root].PropertiesContainer;
+		_gameToView[root].ShownInstances = [];
 		_gameToView[root].TagsView.Show([]);
 
 		foreach (Node child in list.GetChildren())
@@ -156,26 +160,37 @@ public sealed partial class Properties : TabContainer
 		return _gameToView[root];
 	}
 
-	private static void WalkProperties(VBoxContainer list, Instance instance, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type, List<Instance>? multiple = null)
+	private static PropertyInfo[] GetEditableProperties([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type)
 	{
-		VBoxContainer layout = new() { MouseFilter = MouseFilterEnum.Ignore };
-
-		bool hasProperties = false;
-
-		foreach (PropertyInfo property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
+		if (!_editableProperties.TryGetValue(type, out PropertyInfo[]? properties))
 		{
-			if (!property.IsDefined(_editable, false)) continue;
-			if (property.IsDefined(_obsolete, false)) continue;
+			properties = [.. type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly).Where(IsEditable)];
+			_editableProperties[type] = properties;
+		}
 
-			// Skip if is hidden
-			EditableAttribute? editableAttr = property.GetCustomAttribute<EditableAttribute>();
-			if (editableAttr != null && editableAttr.IsHidden) continue;
+		return properties;
+	}
 
-			MethodInfo? getter = property.GetGetMethod(false);
-			if (getter == null || getter != getter.GetBaseDefinition()) continue;
+	private static bool IsEditable(PropertyInfo property)
+	{
+		if (!property.IsDefined(_editable, false)) return false;
+		if (property.IsDefined(_obsolete, false)) return false;
 
-			// Use multiple instances if available, otherwise just the single one.
-			List<NetworkedObject> targets = multiple != null ? new(multiple) : [instance];
+		// Skip if is hidden
+		if (property.GetCustomAttributeCached<EditableAttribute>() is { IsHidden: true }) return false;
+
+		MethodInfo? getter = property.GetGetMethod(false);
+		return getter != null && getter == getter.GetBaseDefinition();
+	}
+
+	private static void WalkProperties(VBoxContainer list, List<NetworkedObject> targets, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type, bool withBaseTypes)
+	{
+		PropertyInfo[] properties = GetEditableProperties(type);
+		bool folded = _foldedSections.GetValueOrDefault(type.Name);
+		VBoxContainer layout = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = !folded };
+
+		foreach (PropertyInfo property in properties)
+		{
 			try
 			{
 				layout.AddChild(CreatePropertyControl(targets, property));
@@ -184,11 +199,9 @@ public sealed partial class Properties : TabContainer
 			{
 				PT.PrintErr(ex);
 			}
-
-			hasProperties = true;
 		}
 
-		if (hasProperties)
+		if (properties.Length > 0)
 		{
 			TextureRect icon = new()
 			{
@@ -210,7 +223,7 @@ public sealed partial class Properties : TabContainer
 
 			TextureRect arrow = new()
 			{
-				Texture = _arrowDown,
+				Texture = folded ? _arrowRight : _arrowDown,
 				ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
 				StretchMode = TextureRect.StretchModeEnum.KeepAspect,
 				CustomMinimumSize = new(14, 14),
@@ -229,19 +242,7 @@ public sealed partial class Properties : TabContainer
 			{
 				MouseDefaultCursorShape = CursorShape.PointingHand
 			};
-			header.AddThemeStyleboxOverride("panel", new StyleBoxFlat()
-			{
-				BgColor = new(0x161616ff),
-				CornerRadiusTopLeft = 6,
-				CornerRadiusTopRight = 6,
-				CornerRadiusBottomRight = 6,
-				CornerRadiusBottomLeft = 6,
-				ExpandMarginLeft = 4,
-				ContentMarginLeft = 2,
-				ContentMarginTop = 4,
-				ContentMarginRight = 6,
-				ContentMarginBottom = 4
-			});
+			header.AddThemeStyleboxOverride("panel", _headerStyle);
 			header.AddChild(hbox);
 			list.AddChild(header);
 			list.AddChild(layout);
@@ -255,9 +256,9 @@ public sealed partial class Properties : TabContainer
 			};
 		}
 
-		if (multiple == null && type.BaseType?.Namespace == "Polytoria.Datamodel")
+		if (withBaseTypes && type.BaseType?.Namespace == "Polytoria.Datamodel")
 		{
-			WalkProperties(list, instance, type.BaseType);
+			WalkProperties(list, targets, type.BaseType, true);
 		}
 	}
 
@@ -286,7 +287,7 @@ public sealed partial class Properties : TabContainer
 			Property = property
 		};
 
-		var editableAttr = property.GetCustomAttribute<EditableAttribute>();
+		var editableAttr = property.GetCustomAttributeCached<EditableAttribute>();
 
 		IProperty input = Globals.LoadProperty(property.PropertyType, editableAttr?.CustomPropertyControl);
 		Control c = (Control)input;
@@ -313,22 +314,48 @@ public sealed partial class Properties : TabContainer
 		// Wait one frame for property to be ready
 		Callable.From(() =>
 		{
-			Dictionary<NetworkedObject, object?> previewOldValues = [];
-
 			NetworkedObject first = networkedObjects[0];
-			if (first.IsDeleted) return;
-			input.SetValue(property.GetValue(first));
-			World root = first.Root;
+			if (first.IsDeleted || !_gameToView.TryGetValue(first.Root, out PropertiesView? view)) return;
 
 			CreatorHistory history = first.Root.CreatorContext.History;
 
+			void refresh()
+			{
+				if (IsInstanceValid(c) && !first.IsDeleted) input.SetValue(property.GetValue(first));
+			}
+
+			void onPropertyChanged(string propName)
+			{
+				if (propName == property.Name) refresh();
+			}
+
+			void connect()
+			{
+				first.PropertyChanged.Connect<string>(onPropertyChanged);
+				view.RefreshRequested += refresh;
+			}
+
+			void disconnect()
+			{
+				first.PropertyChanged.Disconnect<string>(onPropertyChanged);
+				view.RefreshRequested -= refresh;
+			}
+
+			// Moving the dock takes the row out of the tree and puts it back
+			c.TreeEntered += connect;
+			c.TreeExiting += disconnect;
+			if (c.IsInsideTree()) connect();
+			refresh();
+
+			object?[] readValues() => [.. networkedObjects.Select(property.GetValue)];
+
+			object?[]? previewOldValues = null;
+
 			if (input is ColorProperty clr)
 			{
-				foreach (NetworkedObject item in networkedObjects)
-					previewOldValues[item] = property.GetValue(item);
-
 				clr.PreviewChanged += val =>
 				{
+					previewOldValues ??= readValues();
 					foreach (NetworkedObject item in networkedObjects)
 					{
 						property.SetValue(item, val);
@@ -336,63 +363,21 @@ public sealed partial class Properties : TabContainer
 				};
 			}
 
-			NetworkedObject target = networkedObjects[0];
-
-			Action<string> handler = (propName) =>
-			{
-				if (propName == property.Name && IsInstanceValid((Node)input))
-				{
-					object? value = property.GetValue(target);
-					input.SetValue(value);
-				}
-			};
-
-			PropertyConnection connection = new()
-			{
-				Target = target,
-				Input = input,
-				Property = property,
-				Handler = handler
-			};
-
-			target.PropertyChanged.Connect(handler);
-
-			if (_gameToConnections.TryGetValue(root, out List<PropertyConnection>? connections))
-			{
-				connections.Add(connection);
-			}
-
 			void valueChanged(object? val)
 			{
-				Dictionary<NetworkedObject, object?> oldValues;
+				object?[] oldValues = previewOldValues ?? readValues();
+				previewOldValues = null;
 
-				if (input is ColorProperty && previewOldValues.Count > 0)
-				{
-					oldValues = new(previewOldValues);
-					previewOldValues.Clear();
-				}
-				else
-				{
-					oldValues = [];
-					foreach (NetworkedObject item in networkedObjects)
-						oldValues[item] = property.GetValue(item);
-				}
+				// Pressing enter in a text field submits it even if the text is the same
+				if (val is string && Array.TrueForAll(oldValues, val.Equals)) return;
 
 				history.ChangeValue(
 					$"Change property {property.Name}",
 					networkedObjects.ToArray(),
-					networkedObjects.ConvertAll(item => oldValues[item]).ToArray(),
+					oldValues,
 					val,
 					(item, value) => property.SetValue(item, value),
-					value => input.SetValue(value));
-
-				if (input is ColorProperty)
-				{
-					foreach (NetworkedObject item in networkedObjects)
-					{
-						previewOldValues[item] = property.GetValue(item);
-					}
-				}
+					_ => refresh());
 			}
 
 			input.ValueChanged += valueChanged;

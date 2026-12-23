@@ -3,7 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Godot;
-using Polytoria.Datamodel.Resources;
 using Polytoria.Schemas.API;
 using Polytoria.Shared.AssetLoaders;
 
@@ -20,16 +19,11 @@ public partial class FeedPostCard : Node
 	[Export] private Label _likeLabel = null!;
 	[Export] private Label _commentLabel = null!;
 
-	private readonly PTImageAsset _pfpAsset = new();
-
 	public APIFeedPostData Data;
 
 	public override void _Ready()
 	{
-		_pfpAsset.ResourceLoaded += OnPFPLoaded;
-		_pfpAsset.ImageType = ImageTypeEnum.UserAvatarHeadshot;
-		_pfpAsset.ImageID = (uint)Data.Author.Id;
-		_pfpAsset.LoadResource();
+		_pfpRect.LoadImageAsset(ResourceType.UserHeadshot, (uint)Data.Author.Id);
 		_usernameLabel.Text = Data.Author.Username;
 		_postDateLabel.Text = Data.PostedAt.ToShortDateString();
 		_contentLabel.Text = Data.Content;
@@ -51,17 +45,15 @@ public partial class FeedPostCard : Node
 			_mediaRect.Visible = true;
 			WebAssetLoader.Singleton.GetResource(new() { Type = WebResourceType.Image, URL = Data.MediaUrl }, (resource) =>
 			{
-				_mediaRect.Texture = (Texture2D)resource;
+				if (IsInstanceValid(_mediaRect))
+				{
+					_mediaRect.Texture = (Texture2D)resource;
+				}
 			});
 		}
 		else
 		{
 			_mediaRect.Visible = false;
 		}
-	}
-
-	private void OnPFPLoaded(Resource resource)
-	{
-		_pfpRect.Texture = (Texture2D)resource;
 	}
 }

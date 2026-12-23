@@ -91,10 +91,7 @@ public partial class UIToolItem : Button
 
 		bool isTouchscreen = LinkedTool.Root.Input.IsTouchscreen;
 		_touchscreenBlock.Visible = isTouchscreen;
-		if (isTouchscreen && _touchscreenButton != null)
-		{
-			_touchscreenButton.Pressed += OnPressed;
-		}
+		_touchscreenButton?.Pressed += OnPressed;
 
 		if (LinkedTool.ToolImgTexture != null)
 		{

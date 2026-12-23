@@ -199,10 +199,11 @@ offset_bottom = 16.0
 grow_horizontal = 0
 size_flags_horizontal = 3
 
-[node name="Leaderboard" parent="Pivot/Pivot/Pivot/PlayerlistPivot/Container" unique_id=461652606 node_paths=PackedStringArray("_container", "_userCard", "UserOptions") instance=ExtResource("4_d1mg5")]
+[node name="Leaderboard" parent="Pivot/Pivot/Pivot/PlayerlistPivot/Container" unique_id=461652606 node_paths=PackedStringArray("_container", "_userCard", "_playerList", "UserOptions") instance=ExtResource("4_d1mg5")]
 layout_mode = 2
 _container = NodePath("..")
 _userCard = NodePath("../../../../UserCard")
+_playerList = NodePath("../../../../../..")
 UserOptions = NodePath("../../../../UserOptions")
 
 [node name="UserOptions" parent="Pivot/Pivot" unique_id=1089935845 instance=ExtResource("5_h66kp")]

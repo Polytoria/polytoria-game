@@ -147,4 +147,131 @@ function Entry()
 		assert(ok)
 		assert(result == 10)
 	end
+
+	do
+		-- Functions that finish right away must not end the resume early
+		local co = coroutine.create(function()
+			pcall(function() end)
+			coroutine.yield(5)
+			Part.New(Environment):Destroy()
+			return 6, 7
+		end)
+
+		local results = table.pack(coroutine.resume(co))
+		assert(results.n == 2 and results[1] == true and results[2] == 5)
+
+		results = table.pack(coroutine.resume(co))
+		assert(results.n == 3 and results[2] == 6 and results[3] == 7)
+
+		local generator = coroutine.wrap(function()
+			for i = 1, 3 do
+				pcall(function() end)
+				coroutine.yield(i)
+			end
+		end)
+		assert(generator() == 1 and generator() == 2 and generator() == 3)
+		generator()
+		assert(pcall(generator) == false)
+	end
+
+	do
+		local failure = { code = 1 }
+		local co = coroutine.create(function()
+			pcall(function() end)
+			error(failure)
+		end)
+
+		local ok, err = coroutine.resume(co)
+		assert(ok == false and err == failure)
+		assert(coroutine.status(co) == "dead")
+
+		ok, err = coroutine.resume(co)
+		assert(ok == false and type(err) == "string")
+	end
+
+	do
+		-- pcall keeps the results and errors of its function
+		local failure = { code = 1 }
+		local ok, err = pcall(error, failure)
+		assert(ok == false and err == failure)
+
+		ok, err = pcall(function()
+			wait()
+			error(failure)
+		end)
+		assert(ok == false and err == failure)
+
+		local results = table.pack(pcall(error))
+		assert(results.n == 2 and results[1] == false and results[2] == nil)
+
+		results = table.pack(pcall(function()
+			return wait() >= 0, nil, "last", nil
+		end))
+		assert(results.n == 5 and results[2] == true and results[4] == "last")
+
+		-- A yield ends the call
+		results = table.pack(pcall(function()
+			coroutine.yield(1, 2)
+		end))
+		assert(results.n == 3 and results[2] == 1 and results[3] == 2)
+	end
+
+	do
+		-- Nothing has to yield here, so this works in functions that can't
+		local folder = Folder.New(Environment)
+		Part.New(folder).Name = "Child"
+
+		local list = { 3, 1, 2 }
+		table.sort(list, function(a, b)
+			local ok, result = pcall(function()
+				Part.New(folder):Destroy()
+				return folder:WaitChild("Child") ~= nil and a < b
+			end)
+			return ok and result
+		end)
+		assert(list[1] == 1 and list[2] == 2 and list[3] == 3)
+		assert(select("#", folder:Destroy()) == 0)
+	end
+
+	do
+		local resumed = {}
+		for i = 1, 3 do
+			spawn(function()
+				wait()
+				table.insert(resumed, i)
+				wait()
+				table.insert(resumed, i)
+			end)
+		end
+
+		local forever = true
+		spawn(function()
+			wait(math.huge)
+			forever = false
+		end)
+
+		repeat
+			wait()
+		until #resumed == 6
+		assert(table.concat(resumed, " ") == "1 2 3 1 2 3")
+		assert(forever, "wait(math.huge) ended")
+	end
+
+	do
+		-- Very short waits must not keep the engine from continuing
+		local waiting = true
+		local count = 0
+		for _ = 1, 5 do
+			spawn(function()
+				while waiting do
+					wait(0.00001)
+					count += 1
+				end
+			end)
+		end
+
+		wait(0.1)
+		waiting = false
+		assert(count > 0)
+	end
 end

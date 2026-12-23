@@ -153,9 +153,9 @@ public partial class Explosion : Dynamic
 
 				if (AffectPredicate != null)
 				{
-					object?[] res = await AffectPredicate.Call(item);
+					object?[]? res = await AffectPredicate.TryCall(item);
 					if (IsDeleted) return;
-					if (item.IsDeleted || !(res.Length == 1 && res[0] is bool b && b))
+					if (item.IsDeleted || !(res?.Length == 1 && res[0] is bool b && b))
 					{
 						continue;
 					}
@@ -182,10 +182,13 @@ public partial class Explosion : Dynamic
 						e.Anchored = false;
 					}
 
-					float forceMagnitude = Force * (1 - (distance / Radius));
-					Vector3 force = direction * forceMagnitude / 100;
-
-					e.AddForce(force, Physical.ForceModeEnum.Impulse);
+					// Large parts can overlap the blast while their center is out of reach
+					float falloff = 1 - (distance / Radius);
+					if (falloff > 0)
+					{
+						Vector3 force = direction * (Force * falloff) / 100;
+						e.AddForce(force, Physical.ForceModeEnum.Impulse);
+					}
 
 					if (_affectWelds)
 					{

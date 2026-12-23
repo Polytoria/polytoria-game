@@ -6,7 +6,6 @@ using Godot;
 using Polytoria.Datamodel.Creator;
 using Polytoria.Formats;
 using Polytoria.Shared;
-using System.IO;
 using System.Linq;
 
 namespace Polytoria.Creator.UI;
@@ -50,7 +49,7 @@ public partial class FileItemContextMenu : ContextMenu
 				AddSeparator();
 			}
 
-			if (Session.GetFileAttributes(Target) == FileAttributes.Directory)
+			if (Session.IsDirectory(Target))
 			{
 				_newMenu = new();
 				SetIconItem(_newMenu, "folder", "Folder", 1);

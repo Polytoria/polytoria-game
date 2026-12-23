@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Godot;
+using Polytoria.Shared.Misc;
 using Polytoria.Shared;
 using System;
 using System.Collections.Generic;
@@ -40,7 +41,8 @@ public partial class UIGameMenu : Control
 
 	public override void _UnhandledInput(InputEvent @event)
 	{
-		if (@event.IsActionPressed("toggle_menu"))
+		if (@event is InputEventMouseMotion) return;
+		if (@event.IsActionPressed(InputActions.ToggleMenu))
 		{
 			ToggleMenu();
 		}

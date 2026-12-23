@@ -57,7 +57,17 @@ public sealed partial class WorldsService : Instance
 			if (Root.Entry == null) throw new Exception("No client entry");
 			if (Root.Entry.DebugAgent == null) throw new Exception("Debugger not attached, could not start new server");
 
-			MessageNewServerResponse newServer = await Root.Entry.DebugAgent.CreateServerInstance(to);
+			MessageNewServerResponse newServer;
+			try
+			{
+				newServer = await Root.Entry.DebugAgent.CreateServerInstance(to);
+			}
+			catch
+			{
+				// The player stays here and can be sent to another world
+				plr.teleporting = false;
+				throw;
+			}
 			_ = TeleportPlayerToTest(plr, newServer);
 		}
 	}

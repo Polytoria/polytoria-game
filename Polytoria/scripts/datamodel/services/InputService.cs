@@ -9,6 +9,7 @@ using Polytoria.Datamodel.Data;
 using Polytoria.Enums;
 using Polytoria.Scripting;
 using Polytoria.Shared;
+using Polytoria.Shared.Misc;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -608,7 +609,7 @@ public sealed partial class InputService : Instance
 
 	private static InputTypeEnum? GetInputType(InputEvent @event)
 	{
-		if (@event.HasMeta("emulated") || @event.Device == InputEvent.DeviceIdEmulation) return null;
+		if (@event.HasMeta(InputActions.EmulatedMeta) || @event.Device == InputEvent.DeviceIdEmulation) return null;
 
 		return @event switch
 		{
@@ -1009,15 +1010,13 @@ public sealed partial class InputService : Instance
 	public float LegacyGetAxisRaw(string axisName)
 	{
 		float value = 0f;
-		Viewport viewport = GDNode.GetViewport();
-		Vector2 size = viewport.GetVisibleRect().Size;
 
 		switch (axisName)
 		{
 			case "Horizontal":
 				{
-					bool right = Input.IsActionPressed("rightward");
-					bool left = Input.IsActionPressed("leftward");
+					bool right = Input.IsActionPressed(InputActions.Rightward);
+					bool left = Input.IsActionPressed(InputActions.Leftward);
 					if (right) value += 1f;
 					if (left) value -= 1f;
 					break;
@@ -1025,8 +1024,8 @@ public sealed partial class InputService : Instance
 
 			case "Vertical":
 				{
-					bool forward = Input.IsActionPressed("forward");
-					bool backward = Input.IsActionPressed("backward");
+					bool forward = Input.IsActionPressed(InputActions.Forward);
+					bool backward = Input.IsActionPressed(InputActions.Backward);
 					if (forward) value += 1f;
 					if (backward) value -= 1f;
 					break;
@@ -1034,13 +1033,13 @@ public sealed partial class InputService : Instance
 
 			case "Mouse X":
 				{
-					value = Input.GetLastMouseVelocity().X / size.X;
+					value = Input.GetLastMouseVelocity().X / GDNode.GetViewport().GetVisibleRect().Size.X;
 					break;
 				}
 
 			case "Mouse Y":
 				{
-					value = -Input.GetLastMouseVelocity().Y / size.Y;
+					value = -Input.GetLastMouseVelocity().Y / GDNode.GetViewport().GetVisibleRect().Size.Y;
 					break;
 				}
 

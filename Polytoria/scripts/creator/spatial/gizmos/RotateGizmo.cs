@@ -19,7 +19,16 @@ public partial class RotateGizmo : Node, IGizmo
 	private Shader _rotateBorderShader = GD.Load<Shader>("res://resources/shaders/gizmos/rotate_border.gdshader");
 
 	public List<Dynamic> Targets { get; set; } = [];
-	public bool Visible { get; set; }
+	public bool Visible
+	{
+		get;
+		set
+		{
+			if (field == value) return;
+			field = value;
+			SetVisiblity();
+		}
+	}
 	public Gizmos? RootGizmos { get; set; }
 
 	private ArrayMesh[] _rotateGizmo = new ArrayMesh[4];
@@ -183,7 +192,6 @@ public partial class RotateGizmo : Node, IGizmo
 			_isMouseDragging = false;
 		}
 
-		SetVisiblity();
 		RedrawGizmo();
 	}
 
@@ -240,7 +248,7 @@ public partial class RotateGizmo : Node, IGizmo
 		if (Targets.Count == 0) return;
 		if (!Visible) return;
 
-		Transform3D pform = Gizmos.GetCenterPivot([.. Targets]);
+		Transform3D pform = RootGizmos!.GetShownPivot();
 		float gizmoScale = pform.Origin.DistanceTo(GDCamera.GlobalPosition) * 0.12f;
 		Vector3 pScale = new(gizmoScale, gizmoScale, gizmoScale);
 
@@ -278,7 +286,7 @@ public partial class RotateGizmo : Node, IGizmo
 
 	private void UpdateAxis(Vector3 rayOrigin, Vector3 rayNormal, Vector3 cameraNormal)
 	{
-		Transform3D pivot = Gizmos.GetCenterPivot([.. Targets]);
+		Transform3D pivot = RootGizmos!.GetShownPivot();
 		_gizmoScale = pivot.Origin.DistanceTo(GDCamera.GlobalPosition) * 0.12f;
 
 		float colD = 1e20f;

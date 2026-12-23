@@ -9,6 +9,7 @@ using Polytoria.Networking;
 using Polytoria.Schemas.API;
 using Polytoria.Scripting;
 using Polytoria.Shared;
+using Polytoria.Utils;
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
@@ -21,14 +22,14 @@ public sealed partial class AchievementsService : Instance
 {
 	private const int MaxRequestsPerMinute = 30;
 	private const int RequestsPerPlayerModifier = 10;
+	private const double RequestTimeoutSec = 30;
 
-	private readonly PTHttpClient _client = new();
+	private readonly PTHttpClient _client = new() { TimeoutSec = RequestTimeoutSec };
 
 	private bool _useAchievementSound = true;
 	private bool _notifyAchievements = true;
 	private readonly HashSet<int> _gotAchievements = [];
-	private int _requestsThisMinute = 0;
-	private int _currentMinute = 0;
+	private readonly MinuteQuota _requestQuota = new();
 
 	[ScriptProperty] public PTSignal<int> GotAchievement { get; private set; } = new();
 
@@ -56,21 +57,7 @@ public sealed partial class AchievementsService : Instance
 
 	private bool UseRequest()
 	{
-		if (_currentMinute != DateTime.Now.Minute)
-		{
-			_currentMinute = DateTime.Now.Minute;
-			_requestsThisMinute = 0;
-		}
-
-		if (_requestsThisMinute >= MaxRequestsPerMinute + (RequestsPerPlayerModifier * Root.Players.PlayersCount))
-		{
-			return false;
-		}
-		else
-		{
-			_requestsThisMinute++;
-			return true;
-		}
+		return _requestQuota.TryUse(MaxRequestsPerMinute + (RequestsPerPlayerModifier * Root.Players.PlayersCount));
 	}
 
 	[ScriptMethod, ScriptLegacyMethod("Award")]
@@ -107,7 +94,13 @@ public sealed partial class AchievementsService : Instance
 		if (Root.Network.IsProd)
 		{
 			hasPrev = await RequestHasAchievement(userID, achievementID);
-			await RequestGiveAchievement(userID, achievementID);
+			bool given = await RequestGiveAchievement(userID, achievementID);
+
+			// Giving an achievement twice may be refused, which is fine
+			if (!given && !hasPrev)
+			{
+				PT.PrintErr($"Failed to give achievement {achievementID} to user {userID}");
+			}
 		}
 
 		if (targetPlr != null && (!hasPrev || Root.IsLocalTest))
@@ -159,7 +152,7 @@ public sealed partial class AchievementsService : Instance
 		return false;
 	}
 
-	internal async Task RequestGiveAchievement(int userID, int achievementID)
+	internal async Task<bool> RequestGiveAchievement(int userID, int achievementID)
 	{
 		SetHttpClientAuthToken();
 
@@ -174,6 +167,7 @@ public sealed partial class AchievementsService : Instance
 			Globals.ApiEndpoint.PathJoin("/v1/game/server/achievements/award"),
 			formContent
 		);
+		return pa.IsSuccessStatusCode;
 	}
 
 	internal async Task<bool> RequestHasAchievement(int userID, int achievementID)

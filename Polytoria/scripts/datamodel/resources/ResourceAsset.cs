@@ -26,6 +26,19 @@ public partial class ResourceAsset : BaseAsset
 
 	[ScriptProperty] public PTSignal Loaded { get; private set; } = new();
 
+	private protected override bool HasConnectedHandlers => Loaded.HasConnections || base.HasConnectedHandlers;
+
+	/// <summary>
+	/// Assign an asset to the backing field of a property and move the link and the load handler of its owner along
+	/// </summary>
+	internal static void Assign<T>(ref T? field, T? value, NetworkedObject owner, Action<Resource> onLoaded) where T : ResourceAsset
+	{
+		if (field == value) return;
+		field?.ResourceLoaded -= onLoaded;
+		Assign(ref field, value, owner);
+		value?.ResourceLoaded += onLoaded;
+	}
+
 	public override void Init()
 	{
 		SetProcess(false);

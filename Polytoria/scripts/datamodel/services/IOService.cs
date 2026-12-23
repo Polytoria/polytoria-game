@@ -184,11 +184,7 @@ public sealed partial class IOService : Instance
 		}
 
 		// New file index
-		if (Root.LinkedSession != null)
-		{
-			Root.LinkedSession.IndexToFile[newId] = path;
-			Root.LinkedSession.SaveFileIndex();
-		}
+		Root.LinkedSession?.AddToFileIndex(newId, path);
 #endif
 
 		// Fallsafe for non opened games

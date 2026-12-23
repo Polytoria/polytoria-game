@@ -14,7 +14,7 @@ public sealed partial class PTImageAssetSubview : Control, IPropertySubview
 	private PTImageAsset _baseAsset = null!;
 	private TextureRect _rect = null!;
 
-	public override void _Ready()
+	public override void _EnterTree()
 	{
 		_baseAsset = (PTImageAsset)TargetObject;
 		_rect = GetNode<TextureRect>("Alpha/Texture");
@@ -24,6 +24,11 @@ public sealed partial class PTImageAssetSubview : Control, IPropertySubview
 			OnResourceLoaded(_baseAsset.Resource);
 		}
 		_baseAsset.ResourceLoaded += OnResourceLoaded;
+	}
+
+	public override void _ExitTree()
+	{
+		_baseAsset.ResourceLoaded -= OnResourceLoaded;
 	}
 
 	private void OnResourceLoaded(Resource resource)

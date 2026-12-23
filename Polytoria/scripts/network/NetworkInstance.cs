@@ -8,6 +8,7 @@ using Polytoria.Shared;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -34,6 +35,7 @@ public class NetworkInstance
 	private const int DefaultPort = 21441;
 	private const int ChannelCount = 5;
 	private const int PollIntervalMs = 5;
+	private const int DisconnectTimeoutMs = 500;
 	private const int MaxActionsPerPoll = 256;
 	private const int MaxInboundEventsBeforeActions = 256;
 	private const int MaxInboundPacketsBeforeActions = 256;
@@ -47,6 +49,7 @@ public class NetworkInstance
 	internal readonly ConcurrentDictionary<int, int> PeerPings = [];
 	private const int RoundTripIntervalMs = 100;
 	private long _lastRoundTripUpdate;
+	private bool _hasServiceError;
 
 	private readonly ConcurrentQueue<DeferredNetworkEvent> _mainThreadEventQueue = new();
 	private int _mainThreadDrainScheduled = 0;
@@ -77,12 +80,9 @@ public class NetworkInstance
 	public void CreateServer(int port = DefaultPort)
 	{
 		Error e = _peer.CreateHostBound("*", port, DefaultCapacity, ChannelCount);
-		_peer.Compress(CompressionMode);
+		if (e != Error.Ok) throw new NetworkException($"Couldn't create host on port {port}: {e}");
 
-		if (e != Error.Ok)
-		{
-			PT.PrintErr("Couldn't create host: ", e);
-		}
+		_peer.Compress(CompressionMode);
 
 		IsServer = true;
 
@@ -92,16 +92,23 @@ public class NetworkInstance
 	public async Task CreateClient(string address, int port)
 	{
 		Error e = _peer.CreateHost(DefaultCapacity, ChannelCount);
-		_peer.BandwidthLimit(BandwidthInLimit, BandwidthOutLimit);
-		_peer.Compress(CompressionMode);
 
 		if (e != Error.Ok)
 		{
 			PT.PrintErr("Couldn't create host: ", e);
+			EnqueueEvent(DeferredNetworkEvent.ClientError(NetInstanceErrorEnum.NetworkError));
 			return;
 		}
 
-		_peer.ConnectToHost(address, port);
+		_peer.BandwidthLimit(BandwidthInLimit, BandwidthOutLimit);
+		_peer.Compress(CompressionMode);
+
+		if (_peer.ConnectToHost(address, port) == null)
+		{
+			PT.PrintErr("Couldn't start connecting to the server");
+			EnqueueEvent(DeferredNetworkEvent.ClientError(NetInstanceErrorEnum.NetworkError));
+			return;
+		}
 
 		PostPeerCreate();
 	}
@@ -172,9 +179,14 @@ public class NetworkInstance
 
 		try
 		{
+			if (IsServer && GodotObject.IsInstanceValid(_peer) && _networkTask is not { IsCompleted: false })
+			{
+				DisconnectAllPeers();
+			}
+
 			foreach ((_, ENetPacketPeer pk) in IdToPeer)
 			{
-				if (GodotObject.IsInstanceValid(pk)) pk.PeerDisconnect();
+				if (GodotObject.IsInstanceValid(pk) && pk.IsActive()) pk.PeerDisconnect();
 			}
 			if (GodotObject.IsInstanceValid(_peer))
 			{
@@ -198,10 +210,29 @@ public class NetworkInstance
 		}
 	}
 
-	public void BroadcastMessage(byte[] data, TransferMode transferMode, int transferChannel = 0, int[]? except = null)
+	/// <summary>
+	/// Disconnects the peers once they have received everything that was sent to them. A plain disconnect discards what the other side hasn't read yet.
+	/// </summary>
+	private void DisconnectAllPeers()
+	{
+		while (ProcessActionQueue()) { }
+
+		foreach (ENetPacketPeer peer in IdToPeer.Values)
+		{
+			if (peer.IsActive()) peer.PeerDisconnectLater();
+		}
+
+		long deadline = System.Environment.TickCount64 + DisconnectTimeoutMs;
+		while (IdToPeer.Values.Any(peer => peer.IsActive()) && System.Environment.TickCount64 < deadline)
+		{
+			using Godot.Collections.Array _ = _peer.Service(PollIntervalMs);
+		}
+	}
+
+	public void BroadcastMessage(byte[] data, TransferMode transferMode, int transferChannel = 0)
 	{
 		if (_shutdownd) return;
-		_actionQueue.Enqueue(PendingNetworkAction.Broadcast(data, transferMode, transferChannel, except));
+		_actionQueue.Enqueue(PendingNetworkAction.Broadcast(data, transferMode, transferChannel));
 	}
 
 	internal void BroadcastMessageExcept(byte[] data, TransferMode transferMode, int transferChannel, int except)
@@ -220,7 +251,8 @@ public class NetworkInstance
 			{
 				ProcessNetwork();
 				UpdateRoundTrips();
-				ProcessActionQueue();
+				// Sending only queues inside ENet, without the flush the packets would wait for the next poll
+				if (ProcessActionQueue()) _peer.Flush();
 				CheckSilence();
 			}
 			catch (Exception ex)
@@ -244,12 +276,25 @@ public class NetworkInstance
 	{
 		int processedEvents = 0;
 		int processedPackets = 0;
-		Godot.Collections.Array serviceData = _peer.Service();
-		while (true)
+		while (!_shutdownd)
 		{
+			using Godot.Collections.Array serviceData = _peer.Service();
 			ENetConnection.EventType eventType = (ENetConnection.EventType)(int)serviceData[0];
-			if (eventType == ENetConnection.EventType.None)
-				break;
+
+			if (eventType == ENetConnection.EventType.Error)
+			{
+				// The socket usually keeps failing, so report it once and let the network loop pace the retries
+				if (!_hasServiceError)
+				{
+					_hasServiceError = true;
+					PT.PrintErr("Network service error");
+					EnqueueEvent(DeferredNetworkEvent.ClientError(NetInstanceErrorEnum.NetworkError));
+				}
+				return;
+			}
+			_hasServiceError = false;
+			if (eventType == ENetConnection.EventType.None) return;
+
 			ENetPacketPeer? fromPeer = (ENetPacketPeer?)serviceData[1];
 			int peerID = 0;
 			if (fromPeer != null)
@@ -297,7 +342,7 @@ public class NetworkInstance
 			{
 				Interlocked.Exchange(ref _lastMessageTicks, DateTime.UtcNow.Ticks);
 				if (fromPeer == null) { PT.PrintWarn("Message received but peer is null, return"); return; }
-				while (fromPeer.GetAvailablePacketCount() > 0)
+				for (int left = fromPeer.GetAvailablePacketCount(); left > 0; left--)
 				{
 					int pkf = fromPeer.GetPacketFlags();
 					TransferMode m = pkf switch
@@ -318,12 +363,6 @@ public class NetworkInstance
 					}
 				}
 			}
-			else if (eventType == ENetConnection.EventType.Error)
-			{
-				PT.PrintErr("Client error");
-				EnqueueEvent(DeferredNetworkEvent.ClientError(NetInstanceErrorEnum.NetworkError));
-			}
-			else if (eventType == ENetConnection.EventType.None) return;
 
 			processedEvents++;
 			if (processedEvents >= MaxInboundEventsBeforeActions)
@@ -331,8 +370,6 @@ public class NetworkInstance
 				ProcessActionQueue();
 				processedEvents = 0;
 			}
-
-			serviceData = _peer.Service(0);
 		}
 	}
 
@@ -360,19 +397,29 @@ public class NetworkInstance
 		}
 	}
 
-	private void ProcessActionQueue()
+	/// <summary>
+	/// Hands queued sends and disconnects to ENet
+	/// </summary>
+	/// <returns>Whether there was anything to process</returns>
+	private bool ProcessActionQueue()
 	{
-		for (int processed = 0; processed < MaxActionsPerPoll && _actionQueue.TryDequeue(out PendingNetworkAction action); processed++)
+		int processed = 0;
+		for (; processed < MaxActionsPerPoll && _actionQueue.TryDequeue(out PendingNetworkAction action); processed++)
 		{
 			try
 			{
 				if (action.Kind == NetworkActionKind.Broadcast)
 				{
+					if (action.ExceptPeer == -1)
+					{
+						// Peers share one packet this way, the loop below copies it for each of them
+						_peer.Broadcast(action.TransferChannel, action.Data!, (int)action.TransferMode);
+						continue;
+					}
+
 					foreach ((int id, ENetPacketPeer broadcastPeer) in IdToPeer)
 					{
-						bool isExcluded = id == action.ExceptPeer ||
-							action.ExceptPeers is not null && Array.IndexOf(action.ExceptPeers, id) >= 0;
-						if (isExcluded || !broadcastPeer.IsActive()) continue;
+						if (id == action.ExceptPeer || !broadcastPeer.IsActive()) continue;
 						broadcastPeer.Send(action.TransferChannel, action.Data!, (int)action.TransferMode);
 					}
 					continue;
@@ -408,6 +455,7 @@ public class NetworkInstance
 				GD.PushError("Error processing queued action: ", ex);
 			}
 		}
+		return processed > 0;
 	}
 
 	private void UpdateRoundTrips()
@@ -545,7 +593,6 @@ public class NetworkInstance
 		public TransferMode TransferMode { get; init; }
 		public int TransferChannel { get; init; }
 		public int ExceptPeer { get; init; }
-		public int[]? ExceptPeers { get; init; }
 		public bool Force { get; init; }
 
 		public static PendingNetworkAction Send(int targetID, byte[] data, TransferMode mode, int channel) => new()
@@ -558,14 +605,13 @@ public class NetworkInstance
 			ExceptPeer = -1
 		};
 
-		public static PendingNetworkAction Broadcast(byte[] data, TransferMode mode, int channel, int[]? exceptPeers) => new()
+		public static PendingNetworkAction Broadcast(byte[] data, TransferMode mode, int channel) => new()
 		{
 			Kind = NetworkActionKind.Broadcast,
 			Data = data,
 			TransferMode = mode,
 			TransferChannel = channel,
-			ExceptPeer = -1,
-			ExceptPeers = exceptPeers
+			ExceptPeer = -1
 		};
 
 		public static PendingNetworkAction BroadcastExcept(byte[] data, TransferMode mode, int channel, int exceptPeer) => new()

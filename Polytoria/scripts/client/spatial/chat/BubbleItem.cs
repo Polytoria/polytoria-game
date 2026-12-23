@@ -19,6 +19,7 @@ public partial class BubbleItem : Control
 
 	private static readonly Regex EmojiOnlyRegex = new(@"^\s*(\[img=\d+x\d+\][^\[]*\[/img\]\s*)+$", RegexOptions.Compiled);
 	private static readonly Regex ImgSizeRegex = new(@"\[img=\d+x\d+\]", RegexOptions.Compiled);
+	private static readonly Regex ImgTagRegex = new(@"\[img=\d+x\d+\][^\[]*\[/img\]", RegexOptions.Compiled);
 
 	private AnimationPlayer _animPlay = null!;
 	public string Content = null!;
@@ -74,14 +75,17 @@ public partial class BubbleItem : Control
 		else
 		{
 			textLabel.Text = ImgSizeRegex.Replace(Content, $"[img={InlineEmojiSize}x{InlineEmojiSize}]");
-			testLabel.Text = Content;
+
+			// Measure only the visible characters, the label knows no BBCode
+			testLabel.Text = ImgTagRegex.Replace(Content, "").Replace("[lb]", "[");
 
 			await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
 			testLabel.Visible = false;
 
 			// Apply size based on test label
-			textLabel.CustomMinimumSize = new(Mathf.Clamp(testLabel.Size.X + 48, 48, 320), 0);
+			float width = testLabel.Size.X + emojiCount * InlineEmojiSize + 48;
+			textLabel.CustomMinimumSize = new(Mathf.Clamp(width, 48, 320), 0);
 		}
 
 		// Wait for the layout to fully recompute with the updated minimum size

@@ -7,6 +7,8 @@ using Polytoria.Creator.UI;
 using Polytoria.Datamodel;
 using Polytoria.Datamodel.Creator;
 using Polytoria.Datamodel.Interfaces;
+using System;
+using System.Collections.Generic;
 
 namespace Polytoria.Creator;
 
@@ -59,15 +61,18 @@ public partial class MultiSelectionBox : Control
 			Overlay.World.CreatorContext.Selections.DeselectAll();
 		}
 
+		var camera = Overlay.World.CreatorContext.Freelook.Camera3D;
+		Plane[] frustum = [.. camera.GetFrustum()];
+		HashSet<Instance> handled = [];
+
 		foreach (Instance item in allObjects)
 		{
 			if (item is Dynamic dyn)
 			{
-				var camera = Overlay.World.CreatorContext.Freelook.Camera3D;
 				var globalPos = dyn.GetGlobalPosition();
 
 				// Check if position is within frustum
-				if (!camera.IsPositionInFrustum(globalPos))
+				if (Array.Exists(frustum, plane => plane.IsPointOver(globalPos)))
 					continue;
 
 				if (box.HasPoint(camera.UnprojectPosition(globalPos)))
@@ -78,7 +83,7 @@ public partial class MultiSelectionBox : Control
 						// Get model root if ALT is not pressed
 						top = Gizmos.GetModelRoot(dyn);
 					}
-					if (top == null) continue;
+					if (top == null || !handled.Add(top)) continue;
 					if (top is Dynamic pd && pd.Locked) continue;
 
 					// Don't select model if alt pressed

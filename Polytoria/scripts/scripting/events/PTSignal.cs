@@ -26,7 +26,12 @@ public class PTSignal : IScriptObject
 
 	private HashSet<PTCallback>? _ptSet;
 
-	private static readonly Dictionary<Script, List<PTSignal>> _subscribedScripts = [];
+	/// <summary>
+	/// List that the innermost running dispatch iterates over
+	/// </summary>
+	private List<PTCallback>? _dispatchingCallbacks;
+
+	private static readonly Dictionary<Script, HashSet<PTSignal>> _subscribedScripts = [];
 
 	internal bool HasConnections => _ptCallbacks is { Count: > 0 };
 
@@ -37,64 +42,91 @@ public class PTSignal : IScriptObject
 
 	public void InvokeDirect(object?[] args)
 	{
-		if (_ptCallbacks == null) return;
-
-		for (int i = _ptCallbacks.Count - 1; i >= 0; i--)
-		{
-			PTCallback? cb = _ptCallbacks[i];
-			if (cb is null || cb.Disposed)
-			{
-				_ptCallbacks.RemoveAt(i);
-				if (cb is not null) _ptSet?.Remove(cb);
-				continue;
-			}
-
-			try { cb.InvokeDirect(args); }
-			catch (Exception ex) { GD.PushError($"PTCallback Length: {args.Length} : " + ex.ToString()); }
-		}
+		Dispatch(args, null);
 	}
 
 	public void InvokeOne(object? arg)
 	{
-		if (_ptCallbacks == null) return;
+		Dispatch(null, arg);
+	}
 
-		for (int i = _ptCallbacks.Count - 1; i >= 0; i--)
+	/// <summary>
+	/// Call all connected callbacks, the last connected one first. If <paramref name="args"/> is null,
+	/// <paramref name="singleArg"/> is the only argument.
+	/// </summary>
+	private void Dispatch(object?[]? args, object? singleArg)
+	{
+		List<PTCallback>? callbacks = _ptCallbacks;
+		if (callbacks == null) return;
+
+		List<PTCallback>? outerDispatch = _dispatchingCallbacks;
+		_dispatchingCallbacks = callbacks;
+		try
 		{
-			PTCallback? cb = _ptCallbacks[i];
-			if (cb is null || cb.Disposed)
+			for (int i = callbacks.Count - 1; i >= 0; i--)
 			{
-				_ptCallbacks.RemoveAt(i);
-				if (cb is not null) _ptSet?.Remove(cb);
-				continue;
-			}
+				PTCallback cb = callbacks[i];
+				if (cb.Disposed) continue;
 
-			try { cb.InvokeOne(arg); }
-			catch (Exception ex) { GD.PushError("PTCallback Length: 1 : " + ex.ToString()); }
+				// A callback before this one changed the connections
+				if (!ReferenceEquals(callbacks, _ptCallbacks) && _ptSet?.Contains(cb) != true) continue;
+
+				try
+				{
+					if (args == null && cb.SingleAction != null)
+						cb.InvokeOne(singleArg);
+					else
+						cb.InvokeDirect(args ??= [singleArg]);
+				}
+				catch (Exception ex) { GD.PushError($"PTCallback Length: {args?.Length ?? 1} : " + ex.ToString()); }
+			}
+		}
+		finally
+		{
+			_dispatchingCallbacks = outerDispatch;
 		}
 	}
 
-	private static List<PTSignal> GetSignalListFromScript(Script s)
+	/// <summary>
+	/// Get the callback list for adding or removing. A running dispatch keeps iterating over the unchanged list.
+	/// </summary>
+	private List<PTCallback> GetMutableCallbacks()
 	{
-		if (!_subscribedScripts.TryGetValue(s, out List<PTSignal>? signals))
+		if (_ptCallbacks == null)
+			_ptCallbacks = [];
+		else if (ReferenceEquals(_ptCallbacks, _dispatchingCallbacks))
+			_ptCallbacks = [.. _ptCallbacks];
+		return _ptCallbacks;
+	}
+
+	/// <summary>
+	/// Drop one connection from the callback and free it after the last one
+	/// </summary>
+	private static void Release(PTCallback cb)
+	{
+		if (--cb.SignalConnections > 0) return;
+
+		if (cb.WrappedCallback is { } wrapped)
 		{
-			signals = [];
-			_subscribedScripts[s] = signals;
+			cb.WrappedCallback = null;
+			Release(wrapped);
 		}
-		return signals;
+		ScriptService.FreePTCallback(cb);
 	}
 
 	private void AddThisSignalToScript(Script s)
 	{
-		List<PTSignal> signals = GetSignalListFromScript(s);
-		if (!signals.Contains(this))
+		if (!_subscribedScripts.TryGetValue(s, out HashSet<PTSignal>? signals))
 		{
-			signals.Add(this);
+			signals = [];
+			_subscribedScripts[s] = signals;
 		}
+		signals.Add(this);
 	}
 
 	private void RemoveThisSignalFromScript(Script s)
 	{
-		if (!_subscribedScripts.TryGetValue(s, out List<PTSignal>? signals)) return;
+		if (!_subscribedScripts.TryGetValue(s, out HashSet<PTSignal>? signals)) return;
 		if (_ptCallbacks?.Any(callback => callback.FromScript == s) == true) return;
 
 		signals.Remove(this);
@@ -107,11 +139,14 @@ public class PTSignal : IScriptObject
 	[ScriptMethod]
 	public PTSignalConnection Connect(PTCallback action)
 	{
+		// Scripts can pass nil
+		ArgumentNullException.ThrowIfNull(action);
+
 		PTSignalConnection sc = new() { Callback = action, Signal = this };
 
 		_ptSet ??= [];
 		if (!_ptSet.Add(action)) return sc;
-		(_ptCallbacks ??= []).Add(action);
+		GetMutableCallbacks().Add(action);
 		action.SignalConnections++;
 		if (action.FromScript != null)
 		{
@@ -165,7 +200,8 @@ public class PTSignal : IScriptObject
 			action((T)args[0]!);
 		})
 		{
-			OriginalDelegate = action
+			OriginalDelegate = action,
+			SingleAction = arg => action((T)arg)
 		};
 		Connect(cb);
 	}
@@ -229,9 +265,8 @@ public class PTSignal : IScriptObject
 	{
 		if (_ptSet?.Remove(action) != true) return;
 		int index = _ptCallbacks?.LastIndexOf(action) ?? -1;
-		if (index >= 0) _ptCallbacks!.RemoveAt(index);
-		if (--action.SignalConnections <= 0)
-			ScriptService.FreePTCallback(action);
+		if (index >= 0) GetMutableCallbacks().RemoveAt(index);
+		Release(action);
 
 		if (action.FromScript != null)
 		{
@@ -327,15 +362,24 @@ public class PTSignal : IScriptObject
 		PTCallback? handler = null;
 		handler = new(args =>
 		{
-			if (handler != null)
-			{
-				Disconnect(handler);
-			}
-			action.InvokeDirect(args);
-			handler = null;
-		})
-		{ FromScript = action.FromScript };
+			// Already ran or disconnected, a call from another thread arrives later
+			if (handler!.WrappedCallback == null) return;
 
+			// Release the action after its call instead of in Disconnect, which would free it first
+			handler.WrappedCallback = null;
+			Disconnect(handler);
+			try
+			{
+				action.InvokeDirect(args);
+			}
+			finally
+			{
+				Release(action);
+			}
+		})
+		{ FromScript = action.FromScript, WrappedCallback = action };
+
+		action.SignalConnections++;
 		Connect(handler);
 	}
 
@@ -454,35 +498,25 @@ public class PTSignal : IScriptObject
 		Connect(cb);
 	}
 
-	public void DisconnectAll(bool freeCallbacks = true)
+	public void DisconnectAll()
 	{
-		List<Script> keys = [.. _subscribedScripts.Keys];
-		foreach (var key in keys)
-		{
-			if (_subscribedScripts.TryGetValue(key, out var list))
-			{
-				list.Remove(this);
-				if (list.Count == 0)
-				{
-					_subscribedScripts.Remove(key);
-				}
-			}
-		}
-
-		// Free all Lua callbacks
-		if (freeCallbacks && _ptCallbacks != null)
-		{
-			foreach (var cb in _ptCallbacks)
-			{
-				if (cb != null && !cb.Disposed && --cb.SignalConnections <= 0)
-				{
-					ScriptService.FreePTCallback(cb);
-				}
-			}
-		}
+		List<PTCallback>? callbacks = _ptCallbacks;
+		if (callbacks == null) return;
 
 		_ptCallbacks = null;
 		_ptSet = null;
+
+		foreach (PTCallback cb in callbacks)
+		{
+			if (cb.FromScript != null)
+			{
+				RemoveThisSignalFromScript(cb.FromScript);
+			}
+			if (!cb.Disposed)
+			{
+				Release(cb);
+			}
+		}
 	}
 
 	/// <summary>
@@ -495,13 +529,12 @@ public class PTSignal : IScriptObject
 
 		for (int i = _ptCallbacks.Count - 1; i >= 0; i--)
 		{
-			PTCallback? cb = _ptCallbacks[i];
-			if (cb is null || cb.Disposed || cb.FromScript == s)
+			PTCallback cb = _ptCallbacks[i];
+			if (cb.Disposed || cb.FromScript == s)
 			{
-				_ptCallbacks.RemoveAt(i);
-				if (cb is not null) _ptSet?.Remove(cb);
+				GetMutableCallbacks().RemoveAt(i);
+				_ptSet?.Remove(cb);
 				Unsubscribed?.Invoke();
-				continue;
 			}
 		}
 	}
@@ -512,7 +545,7 @@ public class PTSignal : IScriptObject
 	/// <param name="s"></param>
 	public static void CleanupScript(Script s)
 	{
-		if (_subscribedScripts.TryGetValue(s, out List<PTSignal>? signals))
+		if (_subscribedScripts.TryGetValue(s, out HashSet<PTSignal>? signals))
 		{
 			foreach (PTSignal signal in signals.ToArray())
 			{
@@ -535,7 +568,23 @@ public struct PTSignalConnection() : IScriptObject
 	}
 }
 
-public class PTSignal<T1> : PTSignal { }
-public class PTSignal<T1, T2> : PTSignal { }
+// The typed Invoke overloads skip the argument array and boxing while nothing is connected
+
+public class PTSignal<T1> : PTSignal
+{
+	public void Invoke(T1? arg)
+	{
+		if (HasConnections) InvokeOne(arg);
+	}
+}
+
+public class PTSignal<T1, T2> : PTSignal
+{
+	public void Invoke(T1? arg1, T2? arg2)
+	{
+		if (HasConnections) InvokeDirect([arg1, arg2]);
+	}
+}
+
 public class PTSignal<T1, T2, T3> : PTSignal { }
 public class PTSignal<T1, T2, T3, T4> : PTSignal { }

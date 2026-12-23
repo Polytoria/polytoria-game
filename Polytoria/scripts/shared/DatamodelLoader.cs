@@ -5,8 +5,9 @@
 using Godot;
 using Polytoria.Datamodel;
 using Polytoria.Formats;
+using System;
 using System.IO;
-using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using Script = Polytoria.Datamodel.Script;
 
@@ -30,13 +31,8 @@ public static class DatamodelLoader
 		PT.Print("Determined file type: ", fileType);
 		if (fileType == PolyFileTypeEnum.PolyXML)
 		{
-			if (data[0] == 0xEF)
-			{
-				data = [.. data.Skip(3)];
-			}
-
 			// XML Format
-			await XmlFormat.LoadString(root, data.GetStringFromUtf8());
+			await XmlFormat.LoadString(root, DecodeXml(data));
 		}
 		else if (fileType == PolyFileTypeEnum.Packed)
 		{
@@ -45,47 +41,48 @@ public static class DatamodelLoader
 		}
 	}
 
-	public static async Task<string> GetImportFolderName(byte[] data)
+	private static string DecodeXml(byte[] data)
 	{
-		PolyFileTypeEnum fileType = DetermineFileTypeFromBytes(data);
-		if (fileType == PolyFileTypeEnum.PolyXML)
+		// Skip the byte order mark
+		return Encoding.UTF8.GetString(data[0] == 0xEF ? data.AsSpan(3) : data);
+	}
+
+	/// <summary>
+	/// Reads a model file without creating its instances
+	/// </summary>
+	internal static Task<ParsedModel> ParseModel(byte[] data)
+	{
+		return Globals.RunInBackground(() =>
 		{
-			if (data[0] == 0xEF)
+			switch (DetermineFileTypeFromBytes(data))
 			{
-				data = [.. data.Skip(3)];
+				case PolyFileTypeEnum.PolyXML:
+					XmlFormat.GameItem item = XmlFormat.ParseContent(DecodeXml(data));
+					return new ParsedModel(item.Name ?? "Model", item, null);
+				case PolyFileTypeEnum.Packed:
+					PackedFormat.ModelData? modelData = PackedFormat.ReadModelData(data);
+					return new ParsedModel(modelData?.ModelName ?? "", null, modelData);
+				default:
+					return new ParsedModel("", null, null);
 			}
-
-			XmlFormat.GameItem gameItem = XmlFormat.ParseContent(data.GetStringFromUtf8());
-
-			return gameItem.Name ?? "Model";
-		}
-		else if (fileType == PolyFileTypeEnum.Packed)
-		{
-			PackedFormat.ModelData? modelData = PackedFormat.ReadModelData(data);
-
-			if (modelData == null) return "";
-			return modelData.Value.ModelName;
-		}
-		return "";
+		});
 	}
 
 	public static async Task<Instance?> LoadModelBytes(World root, byte[] data, Instance? parent = null, string? modelNameOverride = null)
 	{
+		return await LoadParsedModel(root, await ParseModel(data), parent, modelNameOverride);
+	}
+
+	internal static async Task<Instance?> LoadParsedModel(World root, ParsedModel model, Instance? parent = null, string? modelNameOverride = null)
+	{
 		parent ??= root.TemporaryContainer;
 
-		PolyFileTypeEnum fileType = DetermineFileTypeFromBytes(data);
-		string modelName = modelNameOverride ?? await GetImportFolderName(data);
+		string modelName = modelNameOverride ?? model.Name;
 		string baseFolder = Globals.ToolboxFolderName + "/" + modelName + "/";
 
-		if (fileType == PolyFileTypeEnum.PolyXML)
+		if (model.XmlItem != null)
 		{
-			if (data[0] == 0xEF)
-			{
-				data = [.. data.Skip(3)];
-			}
-
-			// XML Format
-			Instance? m = await XmlFormat.LoadModelString(root, data.GetStringFromUtf8(), parent);
+			Instance? m = await XmlFormat.LoadModelItem(root, model.XmlItem, parent);
 
 			if (m != null)
 			{
@@ -111,9 +108,9 @@ public static class DatamodelLoader
 			}
 			return m;
 		}
-		else if (fileType == PolyFileTypeEnum.Packed)
+		else if (model.PackedData is PackedFormat.ModelData packedData)
 		{
-			Instance? packedModel = PackedFormat.LoadPackedModel(root, data, parent);
+			Instance? packedModel = PackedFormat.LoadPackedModelData(root, packedData, parent);
 			if (packedModel != null)
 			{
 #if CREATOR
@@ -149,6 +146,11 @@ public static class DatamodelLoader
 		}
 	}
 }
+
+/// <summary>
+/// A model file that has been read but not spawned. Neither item nor data is set if there is no model in it.
+/// </summary>
+internal sealed record ParsedModel(string Name, XmlFormat.GameItem? XmlItem, PackedFormat.ModelData? PackedData);
 
 public enum PolyFileTypeEnum
 {

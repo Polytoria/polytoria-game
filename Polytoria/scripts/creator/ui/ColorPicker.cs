@@ -20,10 +20,12 @@ public sealed partial class ColorPicker : PanelContainer
 	private Button? _button;
 	private ColorChangedEventHandler? _callback;
 	private Action? _finishedCallback;
+	private bool _colorChanged;
 
 	public override void _Ready()
 	{
 		_picker = GetNode<Godot.ColorPicker>("Picker");
+		_picker.ColorChanged += _ => _colorChanged = true;
 
 		GetViewport().GuiFocusChanged += focus =>
 		{
@@ -116,6 +118,7 @@ public sealed partial class ColorPicker : PanelContainer
 
 		_picker.Color = current;
 		_picker.ColorChanged += _callback;
+		_colorChanged = false;
 
 		CalculatePosition(button);
 		Visible = true;
@@ -134,7 +137,7 @@ public sealed partial class ColorPicker : PanelContainer
 			_picker.ColorChanged -= _callback;
 		}
 
-		_finishedCallback?.Invoke();
+		if (_colorChanged) _finishedCallback?.Invoke();
 
 		_callback = null;
 	}

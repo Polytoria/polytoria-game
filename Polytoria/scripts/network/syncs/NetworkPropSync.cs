@@ -15,7 +15,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 using static Polytoria.Datamodel.Services.NetworkService;
 
@@ -32,10 +31,10 @@ public sealed partial class NetworkPropSync : Instance
 	private readonly Dictionary<string, List<NetPropReplicateData>> _pendingProps = [];
 
 	// Queue of pending references (waiting for recipient to spawn)
-	public readonly Dictionary<string, List<(NetPropNetworkedObjectRef, NetworkedObject)>> PendingRefs = [];
+	public readonly PendingObjectRefs PendingRefs = new();
 
 	// Batch broadcasts list
-	private readonly List<BatchBroadcastData> _batchBroadcasts = [];
+	private readonly PropUpdateBatch _batchBroadcasts = new();
 	private double _batchTimer = 0.0;
 
 	private static readonly bool _useNetworkLog = false;
@@ -60,7 +59,7 @@ public sealed partial class NetworkPropSync : Instance
 
 			if (_batchTimer >= BatchInterval)
 			{
-				if (_batchBroadcasts.Count > 0)
+				if (!_batchBroadcasts.IsEmpty)
 					BroadcastBatchedProps();
 				_batchBroadcasts.Clear();
 				_batchTimer = 0.0;
@@ -361,6 +360,8 @@ public sealed partial class NetworkPropSync : Instance
 	public void BroadcastPropUpdate(NetworkedObject netObj, PropSyncProp prop, object? propValue, bool unreliable)
 	{
 		if (!netObj.IsNetworkReady) return;
+		// Clients don't have this object, they get all of its properties once it replicates
+		if (netObj.IsHiddenFromClients) return;
 		if (!netObj.Root.IsLoaded) return;
 
 		if (propValue is NetworkedObject nobj)
@@ -375,7 +376,7 @@ public sealed partial class NetworkPropSync : Instance
 		byte[] data = prop.Serialize(propValue);
 		long sequence = netObj.GetSequenceForProp(prop);
 
-		_batchBroadcasts.Add(new() { NetID = netID, PropIndex = (ushort)prop.Index, PropValueRaw = data, IsUnreliable = unreliable, ExcludePeer = -1, Sequence = sequence });
+		_batchBroadcasts.Add(netID, new() { PropIndex = (ushort)prop.Index, PropValueRaw = data, Sequence = sequence }, unreliable, -1);
 	}
 
 	public void NetSendAllPropUpdate(NetworkedObject netObj, int toPeerId)
@@ -439,7 +440,8 @@ public sealed partial class NetworkPropSync : Instance
 			if (CheckPropHasAuthority(entry, netObj, peerID))
 			{
 				netObj.RecvPropUpdate(propIndex, propValueRaw, -1);
-				_batchBroadcasts.Add(new() { NetID = netObj.NetworkedObjectID, PropIndex = propIndex, PropValueRaw = propValueRaw, IsUnreliable = isUnreliable, ExcludePeer = peerID, Sequence = -1 });
+				if (netObj.IsHiddenFromClients) return;
+				_batchBroadcasts.Add(netObj.NetworkedObjectID, new() { PropIndex = propIndex, PropValueRaw = propValueRaw, Sequence = -1 }, isUnreliable, peerID);
 			}
 		}
 	}
@@ -486,7 +488,7 @@ public sealed partial class NetworkPropSync : Instance
 			PT.PrintErr("Failed to deserialize prop batch for ", netID, ": ", ex);
 			return;
 		}
-		NetworkedObject? netObj = NetService.Root.GetNetObj(netID);
+		NetworkedObject? netObj = NetService.Root.GetNetObjectFromID(netID);
 
 		if (netObj != null)
 		{
@@ -523,21 +525,18 @@ public sealed partial class NetworkPropSync : Instance
 		}
 	}
 
+	/// Forget pending props of an object that was removed before it was created
+	internal void DropPendingProps(string netID)
+	{
+		_pendingProps.Remove(netID);
+	}
+
 	// Resolve objects that point to another object
 	public void LookForResolvePending(NetworkedObject netObj)
 	{
-		if (!PendingRefs.Remove(netObj.NetworkedObjectID, out var refs)) return;
-
-		foreach ((NetPropNetworkedObjectRef nref, NetworkedObject target) in refs)
+		foreach ((NetworkedObject target, PropSyncProp prop) in PendingRefs.Take(netObj.NetworkedObjectID))
 		{
-			try
-			{
-				nref.TargetProp!.SetValue(target, netObj);
-			}
-			catch (Exception ex)
-			{
-				GD.PushError(nref.TargetProp, $" set failure (id {nref.NetID}) ", ex);
-			}
+			target.SetPropNoReplicate(prop, netObj);
 		}
 	}
 
@@ -546,15 +545,8 @@ public sealed partial class NetworkPropSync : Instance
 	{
 		NetService.ReplicateSync.FlushNetReplicates(true);
 
-		if (_batchBroadcasts.Count == 0) return;
-
-		var groups = _batchBroadcasts
-			.GroupBy(b => (b.ExcludePeer, b.IsUnreliable));
-
-		foreach (var group in groups)
+		foreach ((int excludePeer, bool isUnreliable, BatchPropObjectData[] payload) in _batchBroadcasts.GetGroups())
 		{
-			var payload = BuildPropPayload([.. group]);
-			var (excludePeer, isUnreliable) = group.Key;
 			BroadcastBatchPropExcludePeer(payload, isUnreliable, excludePeer);
 		}
 
@@ -578,23 +570,6 @@ public sealed partial class NetworkPropSync : Instance
 		{
 			NetService.NetInstance.BroadcastMessageExcept(packet, transferMode, 0, excludePeer);
 		}
-	}
-
-	// Groups flat broadcast list into per-NetID objects
-	private static BatchPropObjectData[] BuildPropPayload(List<BatchBroadcastData> broadcasts)
-	{
-		return [.. broadcasts
-			.GroupBy(b => b.NetID)
-			.Select(g => new BatchPropObjectData
-			{
-				NetID = g.Key,
-				Props = [.. g.Select(b => new BatchPropEntry
-				{
-					PropIndex = b.PropIndex,
-					PropValueRaw = b.PropValueRaw,
-					Sequence = b.Sequence
-				})]
-			})];
 	}
 
 	[NetRpc(AuthorityMode.Authority, TransferMode = TransferMode.Reliable)]
@@ -627,12 +602,10 @@ public sealed partial class NetworkPropSync : Instance
 					_pendingProps[obj.NetID] = pending;
 				}
 
-				pending.AddRange(obj.Props.Select(p => new NetPropReplicateData
+				foreach (var prop in obj.Props)
 				{
-					Index = p.PropIndex,
-					ValueRaw = p.PropValueRaw,
-					Sequence = p.Sequence
-				}));
+					pending.Add(new() { Index = prop.PropIndex, ValueRaw = prop.PropValueRaw, Sequence = prop.Sequence });
+				}
 				continue;
 			}
 
@@ -641,30 +614,5 @@ public sealed partial class NetworkPropSync : Instance
 				netObj.RecvPropUpdate(prop.PropIndex, prop.PropValueRaw, prop.Sequence);
 			}
 		}
-	}
-
-	[MemoryPackable]
-	private partial struct BatchPropObjectData
-	{
-		public string NetID;
-		public BatchPropEntry[] Props;
-	}
-
-	[MemoryPackable]
-	private partial struct BatchPropEntry
-	{
-		public ushort PropIndex;
-		public byte[] PropValueRaw;
-		public long Sequence;
-	}
-
-	private struct BatchBroadcastData
-	{
-		public string NetID;
-		public ushort PropIndex;
-		public byte[] PropValueRaw;
-		public bool IsUnreliable;
-		public int ExcludePeer;
-		public long Sequence;
 	}
 }

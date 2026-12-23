@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Godot;
+using Polytoria.Utils;
 using System;
 using System.Collections.Concurrent;
 using System.Threading;
@@ -25,7 +26,7 @@ public partial class WebAssetLoader : Node
 
 	private readonly SemaphoreSlim _downloadSlots = new(MAX_CONCURRENT_REQUESTS);
 
-	private readonly ConcurrentDictionary<WebCacheItem, WebCacheItem> _cache = [];
+	private readonly ResourceCache<(WebResourceType Type, string URL), WebCacheItem> _cache = new();
 
 	private readonly ConcurrentDictionary<WebCacheItem, Lazy<Task<WebCacheItem>>> _pendingRequests = [];
 
@@ -62,10 +63,13 @@ public partial class WebAssetLoader : Node
 		{
 			case WebResourceType.Image:
 				{
-					Image image = await Globals.RunInBackground(() => DecodeImage(buffer, item.URL));
-					item.Resource = ImageTexture.CreateFromImage(image);
+					(Image image, Image.AlphaMode alphaMode) = await Globals.RunInBackground(() => DecodeImage(buffer, item.URL));
+					ImageTexture texture = ImageTexture.CreateFromImage(image);
+					texture.SetAlphaMode(alphaMode);
+					item.Resource = texture;
 
-					_cache.TryAdd(item, item);
+					_cache.Add((item.Type, item.URL), item);
+					image.Dispose();
 					return item;
 				}
 			default:
@@ -73,7 +77,7 @@ public partial class WebAssetLoader : Node
 		}
 	}
 
-	private static Image DecodeImage(byte[] buffer, string url)
+	private static (Image Image, Image.AlphaMode AlphaMode) DecodeImage(byte[] buffer, string url)
 	{
 		Image image = new();
 		Error error = url.EndsWith(".jpg") ? image.LoadJpgFromBuffer(buffer) : image.LoadPngFromBuffer(buffer);
@@ -83,13 +87,14 @@ public partial class WebAssetLoader : Node
 			throw new InvalidOperationException($"Couldn't decode image ({error})");
 		}
 
+		Image.AlphaMode alphaMode = image.DetectAlpha();
 		image.GenerateMipmaps();
-		return image;
+		return (image, alphaMode);
 	}
 
 	public void GetResource(WebCacheItem item, Action<Resource> callback, Action? failed = null)
 	{
-		if (_cache.TryGetValue(item, out WebCacheItem cached))
+		if (_cache.TryGet((item.Type, item.URL), out WebCacheItem cached))
 		{
 			Callable.From(() => callback(cached.Resource)).CallDeferred();
 			return;
@@ -98,6 +103,14 @@ public partial class WebAssetLoader : Node
 		Lazy<Task<WebCacheItem>> task = _pendingRequests.GetOrAdd(item, _ => new Lazy<Task<WebCacheItem>>(() => LoadItem(item), LazyThreadSafetyMode.ExecutionAndPublication));
 
 		_ = WaitForResource(task.Value, item, callback, failed);
+	}
+
+	/// <summary>
+	/// Allow cached resources that nothing uses anymore to be freed
+	/// </summary>
+	public void ReleaseCache()
+	{
+		_cache.Release();
 	}
 
 	private static async Task WaitForResource(Task<WebCacheItem> task, WebCacheItem item, Action<Resource> callback, Action? failed)
@@ -126,7 +139,7 @@ public enum WebResourceType
 	Image
 }
 
-public struct WebCacheItem
+public struct WebCacheItem : ICachedResource
 {
 	public string URL { get; set; }
 	public WebResourceType Type { get; set; }

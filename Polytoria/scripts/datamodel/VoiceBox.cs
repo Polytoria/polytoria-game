@@ -14,8 +14,6 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class VoiceBox : Dynamic
 {
-	private BubbleText _bubbleText = null!;
-	public const string BubbleChatScene = "res://scenes/client/spatial/chat/bubble_text.tscn";
 	public PTSignal<string> CreateChatBubble { get; private set; } = new();
 
 	[ScriptMethod]
@@ -40,10 +38,11 @@ public partial class VoiceBox : Dynamic
 	{
 		base.Init();
 
-		_bubbleText = Globals.CreateInstanceFromScene<BubbleText>(BubbleChatScene);
-		_bubbleText.TargetBox = this;
-		_bubbleText.Visible = true;
-		GDNode.AddChild(_bubbleText, @internal: Node.InternalMode.Back);
-		excludedBoundNodes.Add(_bubbleText);
+		if (!Globals.IsHeadless)
+		{
+			BubbleText bubbleText = new() { TargetBox = this };
+			GDNode.AddChild(bubbleText, @internal: Node.InternalMode.Back);
+			excludedBoundNodes.Add(bubbleText);
+		}
 	}
 }

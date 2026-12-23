@@ -5,9 +5,9 @@
 using Godot;
 using Polytoria.Client.UI.Playerlist.Stats;
 using Polytoria.Datamodel;
-using Polytoria.Datamodel.Resources;
 using Polytoria.Schemas.API;
 using Polytoria.Shared;
+using Polytoria.Shared.AssetLoaders;
 using System;
 using System.Collections.Generic;
 
@@ -26,7 +26,6 @@ public partial class UIUserCard : Control
 	[Export] private TextureRect _pfpIconRect = null!;
 	[Export] private TextureRect _badgeRect = null!;
 	[Export] private UIPlayerList _playerList = null!;
-	private readonly PTImageAsset _plrIconAsset = new();
 	private static World Root => CoreUIRoot.Singleton.Root;
 	internal static Player TargetPlayer => Root.Players.LocalPlayer;
 
@@ -34,10 +33,7 @@ public partial class UIUserCard : Control
 	{
 		_usernameLabel.Text = Root.Players.LocalPlayer.Name;
 
-		_plrIconAsset.ResourceLoaded += OnIconLoaded;
-		_plrIconAsset.ImageType = ImageTypeEnum.UserAvatarHeadshot;
-		_plrIconAsset.ImageID = (uint)TargetPlayer.UserID;
-		_plrIconAsset.LoadResource();
+		_pfpIconRect.LoadImageAsset(ResourceType.UserHeadshot, (uint)TargetPlayer.UserID);
 
 		Root.Stats.StatAdded.Connect(AddStat);
 		Root.Stats.StatRemoved.Connect(RemoveStat);
@@ -62,7 +58,6 @@ public partial class UIUserCard : Control
 
 	public override void _ExitTree()
 	{
-		_plrIconAsset.ResourceLoaded -= OnIconLoaded;
 		Root.Stats.StatAdded.Disconnect(AddStat);
 		Root.Stats.StatRemoved.Disconnect(RemoveStat);
 		TargetPlayer.UserInfoReady -= OnUserInfoReady;
@@ -143,11 +138,6 @@ public partial class UIUserCard : Control
 			_statToUserCardStat.Remove(stat);
 			RefreshBox();
 		}
-	}
-
-	private void OnIconLoaded(Resource resource)
-	{
-		_pfpIconRect.Texture = (Texture2D)resource;
 	}
 
 	private void OnUserInfoReady(APIUserInfo _)

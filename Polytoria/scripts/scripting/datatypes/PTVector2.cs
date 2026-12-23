@@ -8,7 +8,7 @@ using System;
 
 namespace Polytoria.Scripting.Datatypes;
 
-public class PTVector2 : IScriptGDObject
+public sealed class PTVector2 : IScriptGDObject
 {
 	internal Vector2 vector;
 

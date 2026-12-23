@@ -9,6 +9,7 @@ using Polytoria.Datamodel.Creator;
 using Polytoria.Utils;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Polytoria.Creator;
 
@@ -56,9 +57,14 @@ public sealed partial class Gizmos : Node
 	public List<Dynamic> Selected = [];
 	public List<Dynamic> DragSelected = [];
 
+	// What a drag needs of the dragged objects, both stay valid while the drag only moves them
+	private Godot.Collections.Array<Rid>? _dragExclude;
+	private (Aabb Bounds, Vector3 Position)? _dragBounds;
+
 	private readonly Dictionary<Dynamic, Vector3> _dragStartOffsets = [];
 	private readonly Dictionary<Dynamic, Transform3D> _initialRelativeTransforms = [];
 	private Transform3D _pivotStart;
+	private Transform3D? _shownPivot;
 	private CreatorHistory _history = null!;
 
 	public void Attach(World game)
@@ -186,7 +192,7 @@ public sealed partial class Gizmos : Node
 		_initialRelativeTransforms.Clear();
 
 		// Store each object's transform relative to pivot
-		foreach (Dynamic item in Selected)
+		foreach (Dynamic item in GetRoots(Selected))
 		{
 			Transform3D itemTransform = item.GetGlobalTransform();
 			Transform3D relative = _pivotStart.AffineInverse() * itemTransform;
@@ -241,7 +247,7 @@ public sealed partial class Gizmos : Node
 		_initialRelativeTransforms.Clear();
 
 		// Store each object's transform relative to pivot
-		foreach (Dynamic item in Selected)
+		foreach (Dynamic item in GetRoots(Selected))
 		{
 			Transform3D itemTransform = item.GetGlobalTransform();
 			Transform3D relative = _pivotStart.AffineInverse() * itemTransform;
@@ -314,7 +320,7 @@ public sealed partial class Gizmos : Node
 			CommitHistorySelectedTransform();
 		}
 		_isDragPending = false;
-		DragSelected.Clear();
+		SetDragSelected([]);
 		_dragTarget = null;
 
 		if (_wasDraggingMove)
@@ -329,7 +335,7 @@ public sealed partial class Gizmos : Node
 
 		if (_wasDraggingDyn)
 		{
-			DragSelected.AddRange(Selected);
+			SetDragSelected(GetRoots(Selected));
 			_dragTarget = Selected[0];
 			_isDraggingDyn = true;
 			BeginHistory("Drag Transform");
@@ -346,7 +352,7 @@ public sealed partial class Gizmos : Node
 	{
 		_dragStartOffsets.Clear();
 
-		foreach (Dynamic item in Selected)
+		foreach (Dynamic item in GetRoots(Selected))
 		{
 			_dragStartOffsets[item] = item.Position;
 		}
@@ -354,12 +360,35 @@ public sealed partial class Gizmos : Node
 		BeginHistory("Move Transform");
 	}
 
+	/// <summary>
+	/// The given objects without those that move along with another one of them
+	/// </summary>
+	internal static List<Dynamic> GetRoots(List<Dynamic> items)
+	{
+		HashSet<Instance> all = [.. items];
+		return items.FindAll(item =>
+		{
+			// The node of an object only follows its parent if that is a 3D object too, a folder in between stops it
+			Dynamic? ancestor = item.Parent as Dynamic;
+			while (ancestor != null && !all.Contains(ancestor)) ancestor = ancestor.Parent as Dynamic;
+			return ancestor == null;
+		});
+	}
+
+	private void SetDragSelected(List<Dynamic> items)
+	{
+		DragSelected = items;
+		_dragExclude = null;
+		_dragBounds = null;
+	}
+
 	private void BeginHistory(string title)
 	{
 		_historyTitle = title;
 		_historyStart.Clear();
 
-		foreach (Dynamic item in Selected)
+		// A dragged object can also be a descendant of a selected one, it is restored after its ancestor
+		foreach (Dynamic item in GetRoots(Selected).Union(DragSelected))
 		{
 			_historyStart[item] = item.GetGlobalTransform();
 		}
@@ -433,6 +462,8 @@ public sealed partial class Gizmos : Node
 		AddChild(box);
 		_selectionBoxes[dyn] = box;
 		Selected.Add(dyn);
+		dyn.TransformChanged += InvalidateShownPivot;
+		InvalidateShownPivot();
 		Move.Targets.Add(dyn);
 		Rotate.Targets.Add(dyn);
 		Scale.Targets.Add(dyn);
@@ -453,6 +484,8 @@ public sealed partial class Gizmos : Node
 			HoveringGizmos = false;
 		}
 		Selected.Remove(dyn);
+		dyn.TransformChanged -= InvalidateShownPivot;
+		InvalidateShownPivot();
 		Move.Targets.Remove(dyn);
 		Rotate.Targets.Remove(dyn);
 		Scale.Targets.Remove(dyn);
@@ -603,6 +636,7 @@ public sealed partial class Gizmos : Node
 						if (Root.CreatorContext.Selections.HasSelected(targetDyn))
 						{
 							Root.CreatorContext.Selections.Deselect(targetDyn);
+							return;
 						}
 						else
 						{
@@ -629,14 +663,7 @@ public sealed partial class Gizmos : Node
 
 					if (toolMode == ToolModeEnum.Select || toolMode == ToolModeEnum.Move)
 					{
-						if (_reselectTarget != null)
-						{
-							DragSelected.AddRange(Selected);
-						}
-						else
-						{
-							DragSelected.Add(targetDyn);
-						}
+						SetDragSelected(_reselectTarget != null ? GetRoots(Selected) : [targetDyn]);
 						_dragTarget = targetDyn;
 						_isDragPending = true;
 					}
@@ -682,7 +709,7 @@ public sealed partial class Gizmos : Node
 			CommitHistorySelectedTransform();
 		}
 
-		DragSelected.Clear();
+		SetDragSelected([]);
 		_dragTarget = null;
 
 		if (_reselectTarget == null) return;
@@ -697,7 +724,7 @@ public sealed partial class Gizmos : Node
 		Vector3 pivotPosition = t.Origin;
 		float rotateAngle = Mathf.DegToRad(angle);
 
-		foreach (Dynamic item in Selected)
+		foreach (Dynamic item in GetRoots(Selected))
 		{
 			Vector3 relativePos = item.GetGlobalPosition() - pivotPosition;
 			Transform3D rotation = Transform3D.Identity.Rotated(Vector3.Up, rotateAngle);
@@ -705,10 +732,9 @@ public sealed partial class Gizmos : Node
 
 			item.SetGlobalPosition(pivotPosition + rotatedPos);
 			item.GDNode3D.Rotation += new Vector3(0, rotateAngle, 0);
-
-			if (_selectionBoxes.TryGetValue(item, out var box)) box.InvalidateBoundCache();
 			item.QueueTransformUpdate();
 		}
+		InvalidateBoundCaches();
 	}
 
 	private void TiltSelectedAround(float angle)
@@ -728,7 +754,7 @@ public sealed partial class Gizmos : Node
 
 		Vector3 tiltAxis = new(Mathf.Cos(snappedAngle), 0, Mathf.Sin(snappedAngle));
 
-		foreach (Dynamic item in Selected)
+		foreach (Dynamic item in GetRoots(Selected))
 		{
 			Vector3 relativePos = item.GetGlobalPosition() - pivotPosition;
 			Transform3D rotation = Transform3D.Identity.Rotated(tiltAxis, tiltAngle);
@@ -737,10 +763,15 @@ public sealed partial class Gizmos : Node
 
 			// Apply rotation to the object itself
 			item.GDNode3D.Rotate(tiltAxis, tiltAngle);
-
-			if (_selectionBoxes.TryGetValue(item, out var box)) box.InvalidateBoundCache();
 			item.QueueTransformUpdate();
 		}
+		InvalidateBoundCaches();
+	}
+
+	private void InvalidateBoundCaches()
+	{
+		_dragBounds = null;
+		foreach (SelectionBox box in _selectionBoxes.Values) box.InvalidateBoundCache();
 	}
 
 	private void ProcessPaint(Dynamic dyn)
@@ -783,36 +814,12 @@ public sealed partial class Gizmos : Node
 		query.CollideWithAreas = true;
 		query.CollisionMask = (1 << 0) | (1 << 1) | (1 << 3);
 
-		Godot.Collections.Array<Rid> excludeArray = [];
+		query.Exclude = _dragExclude ??= GetDragExclude();
 
 		foreach (Dynamic item in DragSelected)
 		{
-			if (item is Physical p)
-			{
-				foreach (Rid rid in p.GetRids())
-					excludeArray.Add(rid);
-			}
-			// Add Descendants
-			foreach (Instance n in item.GetDescendants())
-			{
-				if (n is Physical p2)
-				{
-					foreach (Rid rid in p2.GetRids())
-						excludeArray.Add(rid);
-				}
-				if (n is Dynamic d && d.HasBound)
-				{
-					excludeArray.Add(d.GetBoundRid());
-				}
-			}
-			if (item.HasBound)
-			{
-				excludeArray.Add(item.GetBoundRid());
-			}
 			item.UpdateCreatorBounds();
 		}
-
-		query.Exclude = excludeArray;
 
 		Godot.Collections.Dictionary intersection = Root.World3D.DirectSpaceState.IntersectRay(query);
 
@@ -822,9 +829,13 @@ public sealed partial class Gizmos : Node
 			Vector3 hitNormal = (Vector3)intersection["normal"];
 			float snapAmount = CreatorService.Interface.MoveSnapping;
 
-			Dynamic primary = DragSelected.Contains(_dragTarget!) ? _dragTarget! : DragSelected[0];
+			// The grabbed object moves along even if only its ancestor is in the list
+			Dynamic primary = _dragTarget ?? DragSelected[0];
 
-			Aabb bounds = primary.CalculateBounds();
+			Vector3 primaryPos = primary.GetGlobalPosition();
+			_dragBounds ??= (primary.CalculateBounds(), primaryPos);
+			Aabb bounds = _dragBounds.Value.Bounds;
+			bounds.Position += primaryPos - _dragBounds.Value.Position;
 			Vector3 center = bounds.GetCenter();
 
 			Vector3 surfacePoint = center;
@@ -838,7 +849,6 @@ public sealed partial class Gizmos : Node
 			if (Mathf.Abs(hitNormal.Z) > 0.5f)
 				surfacePoint.Z = hitNormal.Z > 0 ? bounds.Position.Z : bounds.End.Z;
 
-			Vector3 primaryPos = primary.GetGlobalPosition();
 			Vector3 pivotOffset = primaryPos - surfacePoint;
 
 			Vector3 snappedHitPos = new(
@@ -855,6 +865,21 @@ public sealed partial class Gizmos : Node
 				item.QueueTransformUpdate();
 			}
 		}
+	}
+
+	private Godot.Collections.Array<Rid> GetDragExclude()
+	{
+		Godot.Collections.Array<Rid> exclude = [];
+		foreach (Dynamic item in DragSelected)
+		{
+			Instance[] all = [item, .. item.GetDescendants()];
+			foreach (Instance instance in all)
+			{
+				if (instance is Physical physical) exclude.AddRange(physical.GetRids());
+			}
+		}
+
+		return exclude;
 	}
 
 	public static Transform3D GetCenterPivot(Instance[] instances)
@@ -875,6 +900,14 @@ public sealed partial class Gizmos : Node
 
 		return new Transform3D(Basis.Identity, center);
 	}
+
+	/// <summary>
+	/// The pivot to draw a gizmo at. It is kept until the selection changes or a selected object reports that it moved.
+	/// The report comes up to a frame late, so a drag has to calculate its own pivot.
+	/// </summary>
+	public Transform3D GetShownPivot() => _shownPivot ??= GetSelectionPivot();
+
+	private void InvalidateShownPivot() => _shownPivot = null;
 
 	private Transform3D GetSelectionPivot()
 	{

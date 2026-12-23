@@ -6,6 +6,7 @@ using Godot;
 using Polytoria.Attributes;
 using Polytoria.Client.Settings;
 using Polytoria.Shared.Settings;
+using System.Collections.Generic;
 
 #if CREATOR
 using Polytoria.Creator;
@@ -27,6 +28,7 @@ public sealed partial class Lighting : Instance
 
 	public bool CustomSkyApplied { get; private set; }
 	private Sky? _currentSky;
+	private readonly List<Sky> _skies = []; // Last applied sky at the end
 
 	public override Node CreateGDNode()
 	{
@@ -84,6 +86,9 @@ public sealed partial class Lighting : Instance
 
 	public void ApplySky(Sky sky)
 	{
+		_skies.Remove(sky);
+		_skies.Add(sky);
+
 		if (sky.IsHidden) return;
 		CustomSkyApplied = true;
 		_sky.SkyMaterial = sky.SkyMaterial;
@@ -93,9 +98,20 @@ public sealed partial class Lighting : Instance
 
 	public void RemoveSky(Sky sky)
 	{
+		_skies.Remove(sky);
 		if (_currentSky != sky) { return; }
+		_currentSky = null;
 		CustomSkyApplied = false;
-		UpdateSkybox();
+
+		Sky? nextSky = _skies.FindLast(s => s.Parent != null && !s.IsHidden && s.SkyMaterial != null);
+		if (nextSky != null)
+		{
+			ApplySky(nextSky);
+		}
+		else
+		{
+			UpdateSkybox();
+		}
 	}
 
 	public void UpdateSkybox()
@@ -116,6 +132,7 @@ public sealed partial class Lighting : Instance
 		{
 			_skybox = value;
 			UpdateSkybox();
+			OnPropertyChanged();
 		}
 	}
 

@@ -3,9 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Godot;
-using Polytoria.Datamodel.Resources;
 using Polytoria.Schemas.API;
 using Polytoria.Shared;
+using Polytoria.Shared.AssetLoaders;
 using Polytoria.Utils;
 using System;
 
@@ -18,32 +18,25 @@ public partial class UserHeadshotCard : Node
 	[Export] private TextureRect _imageRect = null!;
 	[Export] private Label _usernameLabel = null!;
 
-	private readonly PTImageAsset _iconAsset = new();
-
 	public override void _Ready()
 	{
 		_imageRect.Texture = null;
 		_usernameLabel.Text = "";
-		_iconAsset.ResourceLoaded += OnIconLoaded;
 		LoadUserCard();
-	}
-
-	private void OnIconLoaded(Resource resource)
-	{
-		_imageRect.Texture = (Texture2D)resource;
 	}
 
 	public async void LoadUserCard()
 	{
-		_iconAsset.ImageType = ImageTypeEnum.UserAvatarHeadshot;
-		_iconAsset.ImageID = UserID;
-		_iconAsset.LoadResource();
+		_imageRect.LoadImageAsset(ResourceType.UserHeadshot, UserID);
 
 		try
 		{
 			APIUserInfo userData = await PolyAPI.GetUserFromID((int)UserID);
 
-			_usernameLabel.Text = userData.Username;
+			if (IsInstanceValid(this))
+			{
+				_usernameLabel.Text = userData.Username;
+			}
 		}
 		catch (Exception ex)
 		{

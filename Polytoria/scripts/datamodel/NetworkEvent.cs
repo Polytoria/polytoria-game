@@ -177,7 +177,7 @@ public sealed partial class NetworkEvent : Instance
 	{
 		try
 		{
-			NetMessage msg = await NetMessage.Deserialize(rawdata);
+			NetMessage msg = await NetMessage.Deserialize(rawdata, Root);
 
 			if (Root.Network.IsServer)
 			{

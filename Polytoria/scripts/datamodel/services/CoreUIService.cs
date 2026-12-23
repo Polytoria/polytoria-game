@@ -27,6 +27,8 @@ public sealed partial class CoreUIService : Instance
 	private bool _canRespawn = true;
 	private CtrlLockCursorEnum _ctrlLockCursor = CtrlLockCursorEnum.Chevron;
 
+	private readonly TaskCompletionSource<CoreUIRoot?> _rootReady = new();
+
 	public CoreUIRoot CoreUI = null!;
 
 	public PTSignal CtrlLockCursorChanged { get; private set; } = new();
@@ -51,7 +53,7 @@ public sealed partial class CoreUIService : Instance
 	public int ChatBubbleRenderDistance
 	{
 		get => _chatBubbleRenderDistance;
-		set { _chatBubbleRenderDistance = value; }
+		set { _chatBubbleRenderDistance = value; OnPropertyChanged(); }
 	}
 
 	[Editable, ScriptProperty, ScriptLegacyProperty("UserCardEnabled")]
@@ -131,6 +133,12 @@ public sealed partial class CoreUIService : Instance
 		base.Init();
 	}
 
+	public override void PreDelete()
+	{
+		_rootReady.TrySetResult(null);
+		base.PreDelete();
+	}
+
 	private void RefreshCoreUIsVisibility()
 	{
 		if (CoreUI != null)
@@ -160,7 +168,11 @@ public sealed partial class CoreUIService : Instance
 
 	private void OnGameLoaded()
 	{
-		if (Root.Network.IsServer || Root.SessionType != World.SessionTypeEnum.Client) { return; }
+		if (Root.Network.IsServer || Root.SessionType != World.SessionTypeEnum.Client)
+		{
+			_rootReady.TrySetResult(null);
+			return;
+		}
 
 		CoreUIRoot coreUI = Godot.ResourceLoader.Load<Godot.PackedScene>(CoreUIPath).Instantiate<CoreUIRoot>();
 		coreUI.Root = Root;
@@ -168,21 +180,15 @@ public sealed partial class CoreUIService : Instance
 		CoreUI = coreUI;
 		GDNode.AddChild(coreUI, true, Godot.Node.InternalMode.Front);
 		RefreshCoreUIsVisibility();
+		_rootReady.TrySetResult(coreUI);
 	}
 
-	internal async Task<CoreUIRoot> WaitRoot()
+	/// <summary>
+	/// Waits for the core UI. Returns null in sessions without one.
+	/// </summary>
+	internal Task<CoreUIRoot?> WaitRoot()
 	{
-		if (CoreUI != null)
-		{
-			return CoreUI;
-		}
-
-		while (CoreUI == null)
-		{
-			await Task.Delay(100);
-		}
-
-		return CoreUI;
+		return _rootReady.Task;
 	}
 
 	[ScriptEnum("CtrlLockCursor")]

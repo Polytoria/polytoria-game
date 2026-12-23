@@ -5,6 +5,7 @@
 using Godot;
 using MemoryPack;
 using System;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -25,7 +26,7 @@ public partial class UnitQuaternionDto
 	public Quaternion ToQuaternion() => FromCompressed(Rotation);
 
 	public static string ToString(Quaternion src) => $"{ToCompressed(src)}";
-	public static Quaternion FromString(string src) => FromCompressed(Convert.ToUInt32(src));
+	public static Quaternion FromString(string src) => FromCompressed(ulong.Parse(src, CultureInfo.InvariantCulture));
 
 	public static ulong ToCompressed(Quaternion src)
 	{
@@ -44,7 +45,7 @@ public partial class UnitQuaternionDto
 			{
 				ulong negbit = (ulong)(src[i] < 0 ? 0x1 : 0x0) ^ negate;
 				// 524287 == ((1 << 19) - 1)
-				ulong magnitude = (ulong)(524287 * Math.Abs(src[i]) / _oneSqrtTwo + 0.5f);
+				ulong magnitude = (ulong)Math.Min(524287 * Math.Abs(src[i]) / _oneSqrtTwo + 0.5f, 524287);
 				result = (result << 20) | (negbit << 19) | magnitude;
 			}
 		}
@@ -94,6 +95,20 @@ public partial class UnitQuaternionDto
 		return result.Normalized();
 	}
 
+	/// <summary>
+	/// Reads the layout of files saved before 2.0.27: 16 bits for each component, mapped from [-1, 1]
+	/// </summary>
+	public static Quaternion FromCompressed4x16(ulong src)
+	{
+		Quaternion result = new();
+		for (int i = 3; i >= 0; i--)
+		{
+			result[i] = (float)(src & 65535) / 65535 * 2f - 1f;
+			src >>= 16;
+		}
+		return result.Normalized();
+	}
+
 	public static Quaternion FromCompressed(ulong src)
 	{
 		Quaternion result = new Quaternion();
@@ -126,7 +141,7 @@ public class UnitQuaternionJsonConverter : JsonConverter<Quaternion>
 		}
 
 		reader.Read();
-		uint compressed = reader.GetUInt32();
+		ulong compressed = reader.GetUInt64();
 
 		reader.Read();
 		if (reader.TokenType != JsonTokenType.EndArray)

@@ -23,6 +23,7 @@ public partial class Marker3D : Dynamic
 		{
 			_length = value;
 			RenderGizmo();
+			OnPropertyChanged();
 		}
 	}
 
@@ -34,6 +35,7 @@ public partial class Marker3D : Dynamic
 		{
 			_appearOnTop = value;
 			RenderGizmo();
+			OnPropertyChanged();
 		}
 	}
 
@@ -48,6 +50,7 @@ public partial class Marker3D : Dynamic
 			_meshInstance.Visible = _visibleInDev;
 #endif
 			RenderGizmo();
+			OnPropertyChanged();
 		}
 	}
 
@@ -62,6 +65,7 @@ public partial class Marker3D : Dynamic
 			_meshInstance.Visible = _visible;
 #endif
 			RenderGizmo();
+			OnPropertyChanged();
 		}
 	}
 

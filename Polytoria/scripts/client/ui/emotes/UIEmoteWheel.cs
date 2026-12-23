@@ -4,6 +4,7 @@
 
 using Godot;
 using Polytoria.Datamodel;
+using Polytoria.Shared.Misc;
 using System.Collections.Generic;
 
 namespace Polytoria.Client.UI;
@@ -117,7 +118,8 @@ public partial class UIEmoteWheel : Control
 
 	public override void _Input(InputEvent @event)
 	{
-		if (@event.IsActionPressed("ui_accept") || @event.IsActionPressed("lmb"))
+		if (@event is InputEventMouseMotion) return;
+		if (@event.IsActionPressed(InputActions.Accept) || @event.IsActionPressed(InputActions.LeftMouseButton))
 		{
 			if (!EmoteWheelActive) return;
 			if (!_hoveringClose)
@@ -127,7 +129,7 @@ public partial class UIEmoteWheel : Control
 			}
 			CloseEmoteWheel();
 		}
-		if (@event.IsActionPressed("toggle_emote"))
+		if (@event.IsActionPressed(InputActions.ToggleEmote))
 		{
 			if (!CoreUIRoot.Singleton.Root.Input.IsGameFocused && !EmoteWheelActive) return;
 			if (!EmoteWheelActive && CoreUIRoot.Singleton.Root.Input.IsPromptKey(@event)) return;

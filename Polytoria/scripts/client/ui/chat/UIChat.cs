@@ -6,6 +6,7 @@ using Godot;
 using Polytoria.Client.Settings;
 using Polytoria.Datamodel;
 using Polytoria.Datamodel.Services;
+using Polytoria.Shared.Misc;
 using Polytoria.Shared;
 using Polytoria.Shared.Settings;
 using System.Collections.Generic;
@@ -190,7 +191,10 @@ public partial class UIChat : Control
 			}
 			else if (cmd[0] == "/kick")
 			{
-				Root.Players.AdminKick(cmd[1]);
+				if (cmd.Length > 1 && !string.IsNullOrWhiteSpace(cmd[1]))
+				{
+					Root.Players.AdminKick(cmd[1]);
+				}
 				return;
 			}
 
@@ -210,7 +214,8 @@ public partial class UIChat : Control
 
 	public override void _UnhandledInput(InputEvent @event)
 	{
-		if (@event.IsActionPressed("chat"))
+		if (@event is InputEventMouseMotion) return;
+		if (@event.IsActionPressed(InputActions.Chat))
 		{
 			_chatField.GrabFocus();
 		}

@@ -10,6 +10,7 @@ using Polytoria.Utils;
 using Polytoria.Utils.DTOs;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace Polytoria.Datamodel.Data;
@@ -192,7 +193,7 @@ public partial class NetMessage : IScriptObject
 		return SerializeUtils.Serialize(payload);
 	}
 
-	public static async Task<NetMessage> Deserialize(byte[] rawdata)
+	public static async Task<NetMessage> Deserialize(byte[] rawdata, World world)
 	{
 		NetMessagePayload? payload = SerializeUtils.Deserialize<NetMessagePayload>(rawdata) ?? throw new Exception("Message is invalid");
 		NetMessage msg = new()
@@ -223,15 +224,24 @@ public partial class NetMessage : IScriptObject
 		{
 			msg.Variants[key] = v.ToVariant();
 		}
-		foreach ((string key, string netID) in payload.Instances)
+
+		// Wait for all of them at once, each missing one would hold back the message for the full timeout otherwise
+		NetworkedObject?[] instances = await Task.WhenAll(payload.Instances.Values.Select(id => FindInstance(world, id)));
+		foreach ((string key, NetworkedObject? netobj) in payload.Instances.Keys.Zip(instances))
 		{
-			NetworkedObject? netobj = await World.Current!.WaitForNetObjectAsync(netID);
-			if (netobj != null && netobj is Instance i)
+			if (netobj is Instance i)
 			{
 				msg.Instances[key] = i;
 			}
 		}
 		return msg;
+	}
+
+	private static Task<NetworkedObject?> FindInstance(World world, string netID)
+	{
+		// Instances that only exist on the sender have no ID
+		if (netID == "") return Task.FromResult<NetworkedObject?>(null);
+		return world.WaitForNetObjectAsync(netID);
 	}
 
 	[MemoryPackable]

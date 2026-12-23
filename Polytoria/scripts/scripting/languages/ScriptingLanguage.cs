@@ -4,6 +4,7 @@
 
 using System;
 using System.Threading.Tasks;
+using NetworkedObject = Polytoria.Datamodel.NetworkedObject;
 using Script = Polytoria.Datamodel.Script;
 
 namespace Polytoria.Scripting;
@@ -17,6 +18,7 @@ public interface IScriptLanguageProvider : IDisposable
 	void CallUpdate(Script script, double delta);
 	void CallFixedUpdate(Script script, double delta);
 	void FreePTCallback(PTCallback callback);
+	bool IsReferenced(NetworkedObject obj);
 }
 
 public enum ScriptLanguagesEnum

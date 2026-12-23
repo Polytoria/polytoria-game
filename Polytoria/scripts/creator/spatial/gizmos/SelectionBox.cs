@@ -11,6 +11,10 @@ namespace Polytoria.Creator.Spatial;
 
 public partial class SelectionBox : Node
 {
+	private static readonly Color _defaultColor = new(1f, 0.5f, 0f);
+	private static readonly ArrayMesh _boxMesh = CreateBoxMesh(CreateMaterial(_defaultColor, false));
+	private static readonly ArrayMesh _boxXrayMesh = CreateBoxMesh(CreateMaterial(_defaultColor, true));
+
 	private Dynamic? _target;
 	public Gizmos? RootGizmos { get; set; }
 	public World Root = null!;
@@ -39,19 +43,21 @@ public partial class SelectionBox : Node
 			}
 		}
 	}
-	public Color SelectionColor = new(1f, 0.5f, 0f);
+	public Color SelectionColor
+	{
+		get;
+		set
+		{
+			if (field == value) return;
+			field = value;
+			GenerateBoxes();
+			_selectionBoxMesh.MaterialOverride = CreateMaterial(value, false);
+			_selectionBoxXrayMesh.MaterialOverride = CreateMaterial(value, true);
+		}
+	} = _defaultColor;
 
 	private MeshInstance3D _selectionBoxMesh = null!;
 	private MeshInstance3D _selectionBoxXrayMesh = null!;
-
-	private ArrayMesh _selectionBox = null!;
-	private ArrayMesh _selectionBoxXray = null!;
-
-	private float _gizmoScale;
-	private Camera3D _camera = null!;
-
-	private StandardMaterial3D _mat = null!;
-	private StandardMaterial3D _matXray = null!;
 
 	private Aabb? _cachedGlobalBounds = null;
 	private Vector3 _cachedTargetPosition;
@@ -61,7 +67,8 @@ public partial class SelectionBox : Node
 	public override void _EnterTree()
 	{
 		GenerateBoxes();
-		UpdateBox();
+		// Setting a target already updates the box
+		if (Target == null) UpdateBox();
 		base._EnterTree();
 	}
 
@@ -69,30 +76,35 @@ public partial class SelectionBox : Node
 	{
 		_selectionBoxMesh?.QueueFree();
 		_selectionBoxXrayMesh?.QueueFree();
-
-		_selectionBox?.Dispose();
-		_selectionBoxXray?.Dispose();
-		_mat?.Dispose();
-		_matXray?.Dispose();
 		base._ExitTree();
-	}
-
-	public override void _Ready()
-	{
-		_camera = GetViewport().GetCamera3D();
 	}
 
 	private void GenerateBoxes()
 	{
 		if (_boxGenerated) return;
 		_boxGenerated = true;
+
+		_selectionBoxMesh = new MeshInstance3D { Mesh = _boxMesh };
+		Root.GDNode.AddChild(_selectionBoxMesh, @internal: Node.InternalMode.Back);
+
+		_selectionBoxXrayMesh = new MeshInstance3D { Mesh = _boxXrayMesh };
+		Root.GDNode.AddChild(_selectionBoxXrayMesh, @internal: Node.InternalMode.Back);
+	}
+
+	private static StandardMaterial3D CreateMaterial(Color color, bool xray) => new()
+	{
+		ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+		NoDepthTest = xray,
+		Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+		AlbedoColor = xray ? color * new Color(1f, 1f, 1f, 0.2f) : color
+	};
+
+	private static ArrayMesh CreateBoxMesh(StandardMaterial3D material)
+	{
 		Aabb aabb = new(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(1, 1, 1));
 
-		SurfaceTool st = new();
-		SurfaceTool stXray = new();
-
+		using SurfaceTool st = new();
 		st.Begin(Godot.Mesh.PrimitiveType.Lines);
-		stXray.Begin(Godot.Mesh.PrimitiveType.Lines);
 
 		for (int i = 0; i < 12; i++)
 		{
@@ -100,35 +112,10 @@ public partial class SelectionBox : Node
 
 			st.AddVertex(a);
 			st.AddVertex(b);
-			stXray.AddVertex(a);
-			stXray.AddVertex(b);
 		}
 
-		_mat = new()
-		{
-			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-			Transparency = BaseMaterial3D.TransparencyEnum.Alpha
-		};
-		st.SetMaterial(_mat);
-		_selectionBox = st.Commit();
-
-		_matXray = new()
-		{
-			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-			NoDepthTest = true,
-			Transparency = BaseMaterial3D.TransparencyEnum.Alpha
-		};
-		stXray.SetMaterial(_matXray);
-		_selectionBoxXray = stXray.Commit();
-
-		st.Dispose();
-		stXray.Dispose();
-
-		_selectionBoxMesh = new MeshInstance3D { Mesh = _selectionBox };
-		Root.GDNode.AddChild(_selectionBoxMesh, @internal: Node.InternalMode.Back);
-
-		_selectionBoxXrayMesh = new MeshInstance3D { Mesh = _selectionBoxXray };
-		Root.GDNode.AddChild(_selectionBoxXrayMesh, @internal: Node.InternalMode.Back);
+		st.SetMaterial(material);
+		return st.Commit();
 	}
 
 	public void InvalidateBoundCache()
@@ -175,9 +162,6 @@ public partial class SelectionBox : Node
 			Basis.FromScale(size),
 			globalBounds.GetCenter()
 		);
-
-		_mat.AlbedoColor = SelectionColor;
-		_matXray.AlbedoColor = SelectionColor * new Color(1f, 1f, 1f, 0.2f);
 
 		_selectionBoxMesh.GlobalTransform = boxXform;
 		_selectionBoxXrayMesh.GlobalTransform = boxXform;

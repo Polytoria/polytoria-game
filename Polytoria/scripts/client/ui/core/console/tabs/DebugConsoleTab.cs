@@ -4,7 +4,7 @@
 
 using Godot;
 using Polytoria.Scripting;
-using System.Collections.Generic;
+using System;
 using System.Text;
 using static Polytoria.Scripting.LogDispatcher;
 
@@ -12,21 +12,12 @@ namespace Polytoria.Client.UI;
 
 public partial class DebugConsoleTab : Control
 {
-	private const int MaxLogLength = 16384;
 	public const string ErrorColorHex = "#F95D5D";
 	public const string WarningColorHex = "#FFBC58";
 	public const string ServerColorHex = "#0097FF";
 	public const string ClientColorHex = "#F95D5D";
 
-	private readonly StringBuilder _textBuilder = new(MaxLogLength * 100);
-
-	// How many logs from the unfiltered list have been rendered
-	private int _lastRenderedIndex = 0;
-	private bool _needsFullRebuild = false;
-	private bool _hasPendingAppend = false;
-
-	public List<LogData> Logs = [];
-	public HashSet<string> ShownLogs = [];
+	private readonly ConsoleLogHistory _history = new();
 
 	[Export] public RichTextLabel TextLabel = null!;
 	public LogDispatcher Logger = null!;
@@ -41,19 +32,9 @@ public partial class DebugConsoleTab : Control
 
 	public override void _Process(double delta)
 	{
-		if (!IsVisibleInTree())
+		if (_history.HasPending && IsVisibleInTree())
 		{
-			base._Process(delta);
-			return;
-		}
-
-		if (_needsFullRebuild)
-		{
-			FullRebuild();
-		}
-		else if (_hasPendingAppend)
-		{
-			AppendPendingLogs();
+			ShowPendingLogs();
 		}
 
 		base._Process(delta);
@@ -69,73 +50,21 @@ public partial class DebugConsoleTab : Control
 
 	private void OnNewLog(LogData data)
 	{
-		if (ShownLogs.Contains(data.ID)) return;
+		_history.Add(data);
+	}
 
-		ShownLogs.Add(data.ID);
+	private void ShowPendingLogs()
+	{
+		ReadOnlySpan<LogData> logs = _history.TakePending(out bool replacesText);
+		StringBuilder text = new();
 
-		// Binary search insertion to maintain sorted order
-		int index = Logs.BinarySearch(data, Comparer<LogData>.Create((a, b) => a.LoggedAt.CompareTo(b.LoggedAt)));
-		if (index < 0) index = ~index;
-		Logs.Insert(index, data);
+		foreach (LogData item in logs)
+			BuildLogLine(text, item);
 
-		// Trim old logs if exceeding limit
-		if (Logs.Count > MaxLogLength)
-		{
-			int removeCount = Logs.Count - MaxLogLength;
-			for (int i = 0; i < removeCount; i++)
-			{
-				ShownLogs.Remove(Logs[0].ID);
-				Logs.RemoveAt(0);
-			}
-
-			// Trimming invalidates _lastRenderedIndex, must start over
-			_needsFullRebuild = true;
-			_hasPendingAppend = false;
-			return;
-		}
-
-		// If the log was inserted before the end, full rebuild required
-		if (index < Logs.Count - 1)
-		{
-			_needsFullRebuild = true;
-			_hasPendingAppend = false;
-			return;
-		}
-
-		// Fast path: log appended to the end
-		if (IsVisibleInTree())
-			AppendSingleLog(data);
+		if (replacesText)
+			TextLabel.Text = text.ToString();
 		else
-			_hasPendingAppend = true;
-	}
-
-	private void AppendPendingLogs()
-	{
-		for (int i = _lastRenderedIndex; i < Logs.Count; i++)
-			AppendSingleLog(Logs[i]);
-
-		_hasPendingAppend = false;
-	}
-
-	private void AppendSingleLog(LogData item)
-	{
-		_textBuilder.Clear();
-		BuildLogLine(_textBuilder, item);
-		TextLabel.AppendText(_textBuilder.ToString());
-		_lastRenderedIndex++;
-	}
-
-	private void FullRebuild()
-	{
-		_textBuilder.Clear();
-
-		foreach (LogData item in Logs)
-			BuildLogLine(_textBuilder, item);
-
-		TextLabel.Text = _textBuilder.ToString();
-		_lastRenderedIndex = Logs.Count;
-		_needsFullRebuild = false;
-		_hasPendingAppend = false;
+			TextLabel.AppendText(text.ToString());
 	}
 
 	private static void BuildLogLine(StringBuilder sb, LogData item)

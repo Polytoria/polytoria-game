@@ -7,8 +7,7 @@ using Polytoria.Attributes;
 using Polytoria.Shared;
 using Polytoria.Utils;
 using System;
-using System.Collections.Generic;
-using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace Polytoria.Datamodel.Services;
 
@@ -16,24 +15,12 @@ namespace Polytoria.Datamodel.Services;
 [SaveIgnore]
 public sealed partial class FilterService : Instance
 {
-	private static List<string> _profanityList = [];
-	public static event Action? Loaded;
+	private static readonly ProfanityListLoader _loader = new(DownloadList, sec => Globals.Singleton.WaitAsync(sec));
 
-	private static bool IsRegexEntry(string entry)
+	public static event Action? Loaded
 	{
-		return Regex.IsMatch(entry, @"[\\(\[\^$|+?{]");
-	}
-
-	private static bool Matches(string input, string pattern)
-	{
-		try
-		{
-			return Regex.IsMatch(input, pattern, RegexOptions.IgnoreCase);
-		}
-		catch (ArgumentException)
-		{
-			return false;
-		}
+		add => _loader.Loaded += value;
+		remove => _loader.Loaded -= value;
 	}
 
 	public override void Init()
@@ -42,108 +29,32 @@ public sealed partial class FilterService : Instance
 		LoadFilter();
 	}
 
-	private static async void LoadFilter()
+	private static Task<string> DownloadList()
 	{
-		try
-		{
-			if (OS.HasFeature("offline"))
-			{
-				_profanityList = ["swear"];
-				Loaded?.Invoke();
-				return;
-			}
-			string rawdata = await PolyAPI.GetProfanityList();
-			_profanityList = [.. rawdata.Split(["\n"], StringSplitOptions.RemoveEmptyEntries)];
-			Loaded?.Invoke();
-		}
-		catch (Exception err)
-		{
-			PT.PrintErr("Failed to get profanity list: ", err);
-		}
+		return OS.HasFeature("offline") ? Task.FromResult("swear") : PolyAPI.GetProfanityList();
+	}
+
+	private static void LoadFilter()
+	{
+		if (!Globals.GDAvailable) return;
+
+		// Scripts can log from other threads, but the loader and its Loaded handlers belong to the main thread
+		PT.CallOnMainThread(() => _ = _loader.Load());
 	}
 
 	[ScriptMethod]
 	public static string Filter(string input)
 	{
 		if (string.IsNullOrEmpty(input)) return string.Empty;
-		if (_profanityList.Count == 0)
-		{
-			LoadFilter();
-			if (World.Current?.IsLocalTest == true) return input;
-			return new string('*', input.Length);
-		}
+		if (_loader.Matcher is ProfanityMatcher matcher) return matcher.Filter(input);
 
-		string matchInput = Regex.Replace(input, @"[\u200B\uFEFF]", "");
-		matchInput = Regex.Replace(matchInput, @"\s+", " ").Trim();
-
-		foreach (string filter in _profanityList)
-		{
-			string f = filter.Trim();
-			if (!f.Contains(' ') && !f.Contains(@"\s")) continue;
-			if (IsRegexEntry(f))
-			{
-				if (Matches(matchInput, f))
-					return new string('*', input.Length);
-			}
-			else if (f.Contains('*'))
-			{
-				string regex = Regex.Replace(f, @"(?<!\.)\*", ".*").Replace(" ", @"\s+");
-				if (Matches(matchInput, regex))
-					return new string('*', input.Length);
-			}
-			else
-			{
-				string regex = @"\b" + Regex.Escape(f).Replace(@"\ ", @"\s+") + @"\b";
-				if (Matches(matchInput, regex))
-					return new string('*', input.Length);
-			}
-		}
-
-		string[] words = input.Split([" "], StringSplitOptions.RemoveEmptyEntries);
-		List<string> filteredWords = [];
-		foreach (string word in words)
-		{
-			string matchWord = Regex.Replace(word.Trim(), @"[\u200B\uFEFF]", "");
-			bool found = false;
-			foreach (string filter in _profanityList)
-			{
-				string f = filter.Trim();
-				if (IsRegexEntry(f))
-				{
-					if (Matches(matchWord, "^" + f))
-					{
-						filteredWords.Add(new string('*', word.Length));
-						found = true;
-						break;
-					}
-				}
-				else if (f.Contains('*'))
-				{
-					string regex = "^" + Regex.Replace(f, @"(?<!\.)\*", ".*");
-					if (Matches(matchWord, regex))
-					{
-						filteredWords.Add(new string('*', word.Length));
-						found = true;
-						break;
-					}
-				}
-				else
-				{
-					if (matchWord.Equals(f, StringComparison.OrdinalIgnoreCase))
-					{
-						filteredWords.Add(new string('*', word.Length));
-						found = true;
-						break;
-					}
-				}
-			}
-
-			if (!found)
-			{
-				filteredWords.Add(word);
-			}
-		}
-
-		return string.Join(" ", filteredWords.ToArray());
+		LoadFilter();
+		if (World.Current?.IsLocalTest == true) return input;
+		return new string('*', input.Length);
 	}
+
+	/// <summary>
+	/// Filter a text that is shown in the world. Extra spaces are dropped, published texts are laid out without them
+	/// </summary>
+	internal static string FilterShownText(string text) => TextUtils.CollapseSpaces(Filter(text));
 }

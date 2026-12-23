@@ -5,12 +5,13 @@ using Polytoria.Datamodel.Creator;
 using Polytoria.Shared;
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 public partial class Search : Panel
 {
+	private const int MaxRows = 100;
+
 	[Export] public LineEdit searchBar = null!;
 	[Export] public PackedScene searchResult = null!;
 	[Export] public VBoxContainer searchResultsContainer = null!;
@@ -18,20 +19,14 @@ public partial class Search : Panel
 
 	[Export] public Label statusText = null!;
 
-	private int searchResultIndex = 0;
+	private readonly List<Control> _rows = [];
+	private List<SearchResult> searchCandidates = [];
+	private List<SearchResult> searchResults = [];
+	private int searchResultIndex = -1;
 
-	private string _searchQuery = "";
-	private string _classFilter = ""; // class:<class> e.g. class:InteractionPrompt
-	private string _typeFilter = ""; // type:Instance or type:File
+	private bool _searchQueued = false;
+	private CancellationTokenSource? _fileScan;
 
-	private SearchType _searchType = SearchType.All;
-	private enum SearchType
-	{
-		All,
-		Primary,
-		Location,
-		Content,
-	}
 	private bool _loading = false;
 
 	public bool Loading
@@ -44,14 +39,8 @@ public partial class Search : Panel
 		}
 	}
 
-	private void OnSearchQueryUpdate()
-	{
-		searchBar.Text = _searchQuery;
-	}
-
 	public class SearchResult
 	{
-		public int Matches = 0;
 		public string Primary = null!;
 		public string Location = null!;
 	}
@@ -65,31 +54,25 @@ public partial class Search : Panel
 
 	public class FileSearchResult : SearchResult
 	{
-		public string Path = null!;
+		/// <summary>
+		/// Only set for text files
+		/// </summary>
 		public string? Content;
-		public bool IsText = false;
 	}
 
 	public override void _Ready()
 	{
-		searchBar.TextChanged += (_) =>
+		searchBar.TextChanged += _ => QueueSearch();
+		VisibilityChanged += () =>
 		{
-			statusText.Visible = false;
-			_searchQuery = searchBar.Text;
-			searchResults = [];
-			UpdateResults();
-			ProcessSearch();
-			if (searchResultIndex >= searchResults.Count)
-			{
-				searchResultIndex = Math.Max(0, searchResults.Count - 1);
-				SelectResultBasedOnIndex();
-			}
-			if (searchResults.Count == 0 && searchBar.Text.Length > 0)
-			{
-				statusText?.Text = "No Results Found";
-				statusText?.Visible = true;
-			}
+			if (!Visible) Clear();
 		};
+	}
+
+	public override void _ExitTree()
+	{
+		_fileScan?.Cancel();
+		base._ExitTree();
 	}
 
 	public override void _Input(InputEvent @event)
@@ -97,50 +80,56 @@ public partial class Search : Panel
 		if (@event.IsActionPressed("search") | (Visible && @event.IsActionPressed("toggle_menu")))
 		{
 			Visible = !Visible;
-			_searchQuery = "";
 			if (Visible)
 			{
-				searchResultIndex = -1;
-				OnSearchQueryUpdate();
 				searchBar.GrabFocus();
 				GetSearchCandidates();
 			}
 			GetViewport().SetInputAsHandled();
 		}
-		if (!Visible)
+		if (!Visible || ShownRows == 0)
 		{
 			return;
 		}
 		if (@event.IsActionPressed("ui_down"))
 		{
 			searchResultIndex++;
-			if (searchResultIndex >= searchResults.Count)
+			if (searchResultIndex >= ShownRows)
 			{
 				searchResultIndex = 0;
 			}
 			SelectResultBasedOnIndex();
+			GetViewport().SetInputAsHandled();
 		}
 		if (@event.IsActionPressed("ui_up"))
 		{
 			searchResultIndex--;
 			if (searchResultIndex < 0)
 			{
-				searchResultIndex = searchResults.Count - 1;
+				searchResultIndex = ShownRows - 1;
 			}
 			SelectResultBasedOnIndex();
-		}
-	}
-
-	private void SelectResultBasedOnIndex()
-	{
-		var child = searchResultsContainer.GetChild(searchResultIndex);
-		if (child is PanelContainer pc)
-		{
-			pc.GetNode<Button>("Button").GrabFocus();
 			GetViewport().SetInputAsHandled();
 		}
 	}
 
+	private int ShownRows => Math.Min(searchResults.Count, MaxRows);
+
+	private void SelectResultBasedOnIndex()
+	{
+		_rows[searchResultIndex].GetNode<Button>("Button").GrabFocus();
+	}
+
+	private void Clear()
+	{
+		_fileScan?.Cancel();
+		Loading = false;
+		searchBar.Text = "";
+		searchCandidates = [];
+		searchResults = [];
+		searchResultIndex = -1;
+		UpdateResults();
+	}
 
 	private void NavigateInstance(Instance instance, string prefix)
 	{
@@ -158,57 +147,7 @@ public partial class Search : Panel
 		}
 	}
 
-	private string[] _textBasedFiles = ["md", "txt", "ptproj", "json", "xml", "lua", "luau", "cs"];
-	private bool IsTextBasedFile(string path)
-	{ // file extension checking as its cheap and fast :3
-		string? ext = Path.GetExtension(path);
-		if (ext == null)
-		{
-			return false;
-		}
-		if (ext.StartsWith("."))
-		{ // sometimes does? idk
-			ext = ext[1..];
-		}
-		return _textBasedFiles.Contains(ext);
-	}
-
-	private async Task NavigateDirectory(string rootPath, string path, int maxSize)
-	{
-		Loading = true;
-		await Task.Run(() =>
-		{
-			string[] files = Directory.GetFiles(path);
-			foreach (var file in files)
-			{
-				FileInfo info = new FileInfo(file);
-				FileSearchResult result = new();
-				result.Primary = info.Name;
-				result.Location = Path.Join(Path.GetRelativePath(rootPath, path), result.Primary);
-				result.IsText = IsTextBasedFile(file);
-				if (result.IsText && info.Length < maxSize)
-				{
-					var text = File.ReadAllText(file);
-					result.Content = text;
-				}
-				searchCandidates.Add(result);
-			}
-			string[] subdirectories = Directory.GetDirectories(path);
-			foreach (var dir in subdirectories)
-			{
-				bool? isHidden = Path.GetFileName(dir)?.StartsWith(".");
-				if (isHidden == true)
-				{
-					continue; // mainly to avoid .git and .poly dirs
-				}
-				_ = NavigateDirectory(rootPath, dir, maxSize);
-			}
-		});
-		Loading = false;
-	}
-
-	private List<SearchResult> searchCandidates = [];
-	private void GetSearchCandidates()
+	private async void GetSearchCandidates()
 	{
 		searchCandidates = [];
 		var worlds = Tabs.Singleton.GetAllOpenWorlds();
@@ -221,161 +160,85 @@ public partial class Search : Panel
 		{ // skip loading file assets
 			return;
 		}
-		_ = NavigateDirectory(path, path, 1048576); // 1mb
-	}
-	private void ProcessSearch()
-	{
+
+		CancellationTokenSource scan = new();
+		_fileScan = scan;
 		Loading = true;
-		_classFilter = "";
-		_typeFilter = "";
-		if (_searchQuery.Length == 0)
+		List<FileSearchResult> files = await Task.Run(() => SearchFiles.Collect(path, scan.Token));
+
+		// The popup was closed in the meantime
+		if (scan.IsCancellationRequested) return;
+
+		Loading = false;
+		searchCandidates.AddRange(files);
+
+		// Keep the selected result, it can move down when files are added
+		SearchResult? selected = searchResultIndex == -1 ? null : searchResults[searchResultIndex];
+		RunSearch();
+		if (selected != null)
 		{
-			Loading = false;
-			return;
+			searchResultIndex = searchResults.IndexOf(selected, 0, ShownRows);
+			if (searchResultIndex != -1) SelectResultBasedOnIndex();
 		}
-		switch (_searchQuery[0].ToString())
-		{
-			case "$":
-				_searchType = SearchType.Primary;
-				break;
-			case "!":
-				_searchType = SearchType.Location;
-				break;
-			case "%":
-				_searchType = SearchType.Content;
-				break;
-			default:
-				_searchType = SearchType.All;
-				break;
-		}
-		if (_searchType != SearchType.All)
-		{
-			_searchQuery = _searchQuery[1..];
-		}
-		List<string> query = [.. _searchQuery.Split(" ")];
-		string finalQuery = "";
-		foreach (var queryPart in query)
-		{
-			if (queryPart.Contains(":"))
-			{
-				List<string> parts = [.. queryPart.Split(":")];
-				if (parts[0].ToLower() == "class")
-				{
-					_classFilter = parts[1];
-				}
-				else if (parts[0].ToLower() == "type")
-				{
-					_typeFilter = parts[1];
-				}
-				else
-				{
-					finalQuery = finalQuery.Length == 0 ? queryPart : finalQuery + " " + queryPart;
-				}
-			}
-			else
-			{
-				finalQuery = finalQuery.Length == 0 ? queryPart : finalQuery + " " + queryPart;
-			}
-		}
-		CalculateSearchResults(finalQuery.ToLower());
 	}
 
-	private List<SearchResult> searchResults = [];
-	private void CalculateSearchResults(string query)
+	private void QueueSearch()
 	{
-		searchResults = [];
-		List<SearchResult> unrankedResults = [];
-		foreach (var cand in searchCandidates)
+		if (_searchQueued) return;
+		_searchQueued = true;
+		Callable.From(() =>
 		{
-			if (_classFilter == "" && _typeFilter == "")
-			{
-				unrankedResults.Add(cand);
-				continue;
-			}
-			if (_typeFilter != "")
-			{
-				if (
-					(_typeFilter.ToLower() == "file" && _classFilter == "" && cand is FileSearchResult) ||
-					(_typeFilter.ToLower() == "instance" && cand is InstanceSearchResult)
-					)
-				{
-					unrankedResults.Add(cand);
-				}
-			}
+			_searchQueued = false;
+			RunSearch();
+		}).CallDeferred();
+	}
 
-			if (_classFilter != "")
-			{
-				if (cand is InstanceSearchResult instanceCand)
-				{
-					if (_classFilter.ToLower() == instanceCand.ResultInstance.ClassName.ToLower())
-					{
-						unrankedResults.Add(cand);
-					}
-				}
-			}
-		}
-		foreach (var result in unrankedResults)
-		{
-			result.Matches = 0;
-		}
-		foreach (var result in unrankedResults)
-		{
-			if (_searchType == SearchType.Primary || _searchType == SearchType.All)
-			{
-				if (result.Primary.ToLower().Contains(query))
-				{
-					result.Matches++;
-				}
-			}
-			if (_searchType == SearchType.Location || _searchType == SearchType.All)
-			{
-				if (result.Location.ToLower().Contains(query))
-				{
-					result.Matches++;
-				}
-			}
-			if (
-				(_searchType == SearchType.Content || _searchType == SearchType.All) &&
-				result is FileSearchResult resultFile
-				)
-			{
-				if (resultFile.IsText && resultFile.Content != null && resultFile.Content.ToLower().Contains(query))
-				{
-					result.Matches++;
-				}
-			}
-		}
-		searchResults = unrankedResults.OrderByDescending(res => res.Matches).Where(res => res.Matches > 0).ToList();
+	private void RunSearch()
+	{
+		searchResults = searchBar.Text == "" ? [] : new SearchQuery(searchBar.Text).Run(searchCandidates);
+		searchResultIndex = -1;
 		UpdateResults();
-		Loading = false;
 	}
 
 	private void UpdateResults()
 	{
-		var children = searchResultsContainer.GetChildren();
-		foreach (var child in children)
+		while (_rows.Count < ShownRows)
 		{
-			child.QueueFree();
-		}
-		foreach (var result in searchResults)
-		{
-			var resultNode = searchResult.Instantiate();
+			int index = _rows.Count;
+			var resultNode = searchResult.Instantiate<Control>();
 			resultNode.GetNode<Button>("Button").Pressed += () =>
 			{
-				if (result is FileSearchResult fileResult)
+				SearchResult result = searchResults[index];
+				if (result is FileSearchResult)
 				{
 					CreatorService.OpenFile(result.Location);
 				}
 				else if (result is InstanceSearchResult instanceResult)
 				{
-					Explorer.CurrentRoot?.CreatorContext.Selections.DeselectAll();
-					Explorer.Select(instanceResult.ResultInstance);
+					Instance instance = instanceResult.ResultInstance;
+					if (Explorer.IsInWorld(instance))
+					{
+						Tabs.Singleton.ShowWorld(instance.Root);
+						instance.Root.CreatorContext.Selections.SelectOnly(instance);
+					}
 				}
 				Visible = false;
 			};
-			resultNode.GetNode<Label>("HBoxContainer/Name").Text = result.Primary;
-			resultNode.GetNode<Label>("HBoxContainer/Location").Text = result.Location;
 			searchResultsContainer.AddChild(resultNode);
+			_rows.Add(resultNode);
 		}
+
+		for (int i = 0; i < _rows.Count; i++)
+		{
+			_rows[i].Visible = i < ShownRows;
+			if (i >= ShownRows) continue;
+
+			_rows[i].GetNode<Label>("HBoxContainer/Name").Text = searchResults[i].Primary;
+			_rows[i].GetNode<Label>("HBoxContainer/Location").Text = searchResults[i].Location;
+		}
+
+		bool hasMore = searchResults.Count > MaxRows;
+		statusText.Text = hasMore ? $"Showing {MaxRows} of {searchResults.Count} results" : "No Results Found";
+		statusText.Visible = hasMore || (searchResults.Count == 0 && searchBar.Text != "");
 	}
 }

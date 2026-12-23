@@ -9,7 +9,6 @@ using Polytoria.Datamodel.Creator;
 using Polytoria.Shared;
 using System;
 using System.Collections.Generic;
-using System.IO;
 
 namespace Polytoria.Creator.UI;
 
@@ -22,6 +21,11 @@ public partial class FileBrowserTree : Tree
 	public readonly HashSet<string> AutoSelects = [];
 	public FileItemContextMenu? ItemContextMenu;
 	public Dictionary<string, TreeItem> SearchItems = [];
+
+	/// <summary>
+	/// Set if the rows have to be rebuilt even when the files are the same
+	/// </summary>
+	public bool IsOutdated = false;
 
 	public override void _Ready()
 	{
@@ -116,7 +120,7 @@ public partial class FileBrowserTree : Tree
 
 		string clickedFile = ItemToFile[target];
 
-		if (Session.GetFileAttributes(clickedFile) == FileAttributes.Directory)
+		if (Session.IsDirectory(clickedFile))
 		{
 			// Expand folder
 			target.Collapsed = !target.Collapsed;
@@ -131,6 +135,10 @@ public partial class FileBrowserTree : Tree
 	{
 		TreeItem target = GetEdited();
 		string path = (string)target.GetMeta("path", "");
+
+		// The row shows the typed name now, this puts the old one back if the file cannot be renamed
+		IsOutdated = true;
+		Session.QueueRescanFolder();
 
 		Session.RenameFile(path, target.GetText(0));
 	}
@@ -205,7 +213,7 @@ public partial class FileBrowserTree : Tree
 				string createPath;
 
 				// is folder
-				if (Session.GetFileAttributes(target) == FileAttributes.Directory)
+				if (Session.IsDirectory(target))
 				{
 					createPath = target.PathJoin(i.Name + "." + Globals.ModelFileExtension);
 				}

@@ -4,6 +4,7 @@
 
 using Godot;
 using Polytoria.Shared;
+using Polytoria.Utils;
 using System;
 using System.Linq;
 
@@ -15,10 +16,12 @@ public static class GraphicsAutoDetector
 {
 	public static GraphicsPreset Detect()
 	{
-		int cores = OS.GetProcessorCount();
-		string gpu = string.Join(" ", OS.GetVideoAdapterDriverInfo());
-		bool isMobile = Globals.IsMobileBuild;
+		return Detect(OS.GetProcessorCount(), RenderingServer.GetVideoAdapterName(), Globals.IsMobileBuild);
+	}
 
+	public static GraphicsPreset Detect(int cores, string gpuName, bool isMobile)
+	{
+		string gpu = NormalizeName(gpuName);
 		int score = 0;
 
 		if (cores <= 2) score -= 2;
@@ -35,9 +38,20 @@ public static class GraphicsAutoDetector
 		{
 			<= -3 => GraphicsPreset.Low,
 			<= 0 => GraphicsPreset.Medium,
-			<= 2 => GraphicsPreset.High,
-			_ => GraphicsPreset.Ultra
+			// Ultra stays opt-in, the name alone does not tell a laptop GPU from a desktop one
+			_ => GraphicsPreset.High
 		};
+	}
+
+	/// <summary>
+	/// Turns names such as "Intel(R) UHD Graphics" into "Intel UHD Graphics"
+	/// </summary>
+	private static string NormalizeName(string name)
+	{
+		string plain = name
+			.Replace("(R)", " ", StringComparison.OrdinalIgnoreCase)
+			.Replace("(TM)", " ", StringComparison.OrdinalIgnoreCase);
+		return TextUtils.CollapseSpaces(plain);
 	}
 
 	private static bool ContainsAny(string text, params string[] values)

@@ -83,5 +83,6 @@ public partial class BodyRotation : Instance
 	public void SetQuaternion(Quaternion quaternion)
 	{
 		_targetQuaternion = quaternion;
+		OnPropertyChanged(nameof(TargetRotation));
 	}
 }

@@ -14,7 +14,8 @@ namespace Polytoria.Datamodel;
 public partial class UILabel : UIView
 {
 	private readonly Label _label = new();
-	private readonly RichTextLabel _richLabel = new();
+	private RichTextLabel? _richLabel;
+	private readonly TextSizeFitter _textSizeFitter = new();
 
 	private string _text = "";
 	private Color _textColor;
@@ -56,7 +57,7 @@ public partial class UILabel : UIView
 		{
 			_textColor = value;
 			_label.AddThemeColorOverride("font_color", _textColor);
-			_richLabel.AddThemeColorOverride("default_color", _textColor);
+			_richLabel?.AddThemeColorOverride("default_color", _textColor);
 			OnPropertyChanged();
 		}
 	}
@@ -69,7 +70,7 @@ public partial class UILabel : UIView
 		{
 			_outlineWidth = value;
 			_label.AddThemeConstantOverride("outline_size", (int)value);
-			_richLabel.AddThemeConstantOverride("outline_size", (int)value);
+			_richLabel?.AddThemeConstantOverride("outline_size", (int)value);
 			OnPropertyChanged();
 		}
 	}
@@ -82,7 +83,7 @@ public partial class UILabel : UIView
 		{
 			_outlineColor = value;
 			_label.AddThemeColorOverride("font_outline_color", value);
-			_richLabel.AddThemeColorOverride("font_outline_color", value);
+			_richLabel?.AddThemeColorOverride("font_outline_color", value);
 			OnPropertyChanged();
 		}
 	}
@@ -108,7 +109,7 @@ public partial class UILabel : UIView
 					break;
 			}
 
-			_richLabel.HorizontalAlignment = _label.HorizontalAlignment;
+			_richLabel?.HorizontalAlignment = _label.HorizontalAlignment;
 			OnPropertyChanged();
 		}
 	}
@@ -135,7 +136,7 @@ public partial class UILabel : UIView
 			}
 			;
 
-			_richLabel.VerticalAlignment = _label.VerticalAlignment;
+			_richLabel?.VerticalAlignment = _label.VerticalAlignment;
 			OnPropertyChanged();
 		}
 	}
@@ -188,8 +189,9 @@ public partial class UILabel : UIView
 		set
 		{
 			_useRichText = value;
+			if (_useRichText) _richLabel ??= CreateRichLabel();
 			_label.Visible = !_useRichText;
-			_richLabel.Visible = _useRichText;
+			_richLabel?.Visible = _useRichText;
 			OnPropertyChanged();
 		}
 	}
@@ -200,17 +202,9 @@ public partial class UILabel : UIView
 		get => _fontAsset;
 		set
 		{
-			if (_fontAsset != null && _fontAsset != value)
-			{
-				_fontAsset.ResourceLoaded -= OnFontLoaded;
-				_fontAsset.UnlinkFrom(this);
-			}
-			_fontAsset = value;
+			ResourceAsset.Assign(ref _fontAsset, value, this, OnFontLoaded);
 			if (_fontAsset != null)
 			{
-				_fontAsset.LinkTo(this);
-				_fontAsset.ResourceLoaded += OnFontLoaded;
-
 				if (_fontAsset.IsResourceLoaded && _fontAsset.Resource != null)
 				{
 					OnFontLoaded(_fontAsset.Resource);
@@ -266,7 +260,8 @@ public partial class UILabel : UIView
 		{
 			_textWrapped = value;
 
-			_label.AutowrapMode = _richLabel.AutowrapMode = _textWrapped ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
+			_label.AutowrapMode = _textWrapped ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
+			_richLabel?.AutowrapMode = _label.AutowrapMode;
 
 			UpdateText();
 			OnPropertyChanged();
@@ -277,41 +272,83 @@ public partial class UILabel : UIView
 	{
 		if (_autoSize)
 		{
-			float autoSize = TextUtils.BoundsToTextSize(_label.GetThemeFont("font"), _text, NodeControl.Size, _textWrapped) / FontScaleConversion;
-			if (_maxAutoSize > 0 && autoSize > _maxAutoSize) SetTextSize(_maxAutoSize);
-			else SetTextSize(autoSize);
+			int fittingSize = _textSizeFitter.Fit(_label.GetThemeFont("font"), _text, NodeControl.Size, _textWrapped);
+			if (_maxAutoSize > 0 && fittingSize / FontScaleConversion > _maxAutoSize) SetTextSize(_maxAutoSize);
+			else SetTextPixelSize(fittingSize);
 		}
 		else SetTextSize(_fontSize);
 	}
 
 	private void SetTextSize(float size)
 	{
-		int setto = (int)(size * FontScaleConversion);
-		if (setto == _appliedTextSize) return;
-		_appliedTextSize = setto;
-		_label.AddThemeFontSizeOverride("font_size", setto);
-		_richLabel.AddThemeFontSizeOverride("normal_font_size", setto);
-		_richLabel.AddThemeFontSizeOverride("bold_font_size", setto);
-		_richLabel.AddThemeFontSizeOverride("bold_italics_font_size", setto);
-		_richLabel.AddThemeFontSizeOverride("italics_font_size", setto);
-		_richLabel.AddThemeFontSizeOverride("mono_font_size", setto);
+		SetTextPixelSize((int)(size * FontScaleConversion));
+	}
+
+	private void SetTextPixelSize(int size)
+	{
+		if (size == _appliedTextSize) return;
+		_appliedTextSize = size;
+		_label.AddThemeFontSizeOverride("font_size", size);
+		if (_richLabel != null) ApplyRichTextSize(_richLabel);
+	}
+
+	private void ApplyRichTextSize(RichTextLabel richLabel)
+	{
+		richLabel.BeginBulkThemeOverride();
+		richLabel.AddThemeFontSizeOverride("normal_font_size", _appliedTextSize);
+		richLabel.AddThemeFontSizeOverride("bold_font_size", _appliedTextSize);
+		richLabel.AddThemeFontSizeOverride("bold_italics_font_size", _appliedTextSize);
+		richLabel.AddThemeFontSizeOverride("italics_font_size", _appliedTextSize);
+		richLabel.AddThemeFontSizeOverride("mono_font_size", _appliedTextSize);
+		richLabel.EndBulkThemeOverride();
 	}
 
 	private void OnFontLoaded(Resource resource)
 	{
 		_label.AddThemeFontOverride("font", (Font)resource);
-		_richLabel.AddThemeFontOverride("normal_font", (Font)resource);
-		_richLabel.AddThemeFontOverride("bold_font", (Font)resource);
-		_richLabel.AddThemeFontOverride("bold_italics_font", (Font)resource);
-		_richLabel.AddThemeFontOverride("italics_font", (Font)resource);
-		_richLabel.AddThemeFontOverride("mono_font", (Font)resource);
+		if (_richLabel != null) ApplyRichFont(_richLabel, (Font)resource);
+		_textSizeFitter.Reset();
 		UpdateText();
+	}
+
+	private static void ApplyRichFont(RichTextLabel richLabel, Font font)
+	{
+		richLabel.AddThemeFontOverride("normal_font", font);
+		richLabel.AddThemeFontOverride("bold_font", font);
+		richLabel.AddThemeFontOverride("bold_italics_font", font);
+		richLabel.AddThemeFontOverride("italics_font", font);
+		richLabel.AddThemeFontOverride("mono_font", font);
+	}
+
+	private RichTextLabel CreateRichLabel()
+	{
+		RichTextLabel richLabel = new()
+		{
+			BbcodeEnabled = true,
+			ScrollActive = false,
+			ShortcutKeysEnabled = false,
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+			ClipContents = false,
+			HorizontalAlignment = _label.HorizontalAlignment,
+			VerticalAlignment = _label.VerticalAlignment,
+			AutowrapMode = _label.AutowrapMode,
+			Text = _label.Text,
+		};
+		richLabel.AddThemeColorOverride("default_color", _textColor);
+		richLabel.AddThemeColorOverride("font_outline_color", _outlineColor);
+		richLabel.AddThemeConstantOverride("outline_size", (int)_outlineWidth);
+		ApplyRichTextSize(richLabel);
+		if (_label.HasThemeFontOverride("font")) ApplyRichFont(richLabel, _label.GetThemeFont("font"));
+
+		GDNode.AddChild(richLabel, false, @internal: Node.InternalMode.Front);
+		richLabel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+		return richLabel;
 	}
 
 	private void RefreshDisplayText()
 	{
-		string displayText = Services.FilterService.Filter(_text);
-		_richLabel.Text = displayText;
+		string displayText = Services.FilterService.FilterShownText(_text);
+		_richLabel?.Text = displayText;
 		_label.Text = displayText;
 	}
 
@@ -319,14 +356,6 @@ public partial class UILabel : UIView
 	{
 		Services.FilterService.Loaded += RefreshDisplayText;
 		GDNode.AddChild(_label, false, @internal: Node.InternalMode.Front);
-		GDNode.AddChild(_richLabel, false, @internal: Node.InternalMode.Front);
-		_richLabel.Text = "";
-		_richLabel.BbcodeEnabled = true;
-		_richLabel.ScrollActive = false;
-		_richLabel.ShortcutKeysEnabled = false;
-		_richLabel.MouseFilter = Control.MouseFilterEnum.Ignore;
-		_richLabel.ClipContents = false;
-		_richLabel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
 		_label.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
 
 		_label.ClipContents = false;

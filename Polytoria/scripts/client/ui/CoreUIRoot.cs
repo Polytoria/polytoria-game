@@ -9,6 +9,7 @@ using Polytoria.Client.UI.Playerlist;
 using Polytoria.Client.UI.Purchases;
 using Polytoria.Datamodel;
 using Polytoria.Datamodel.Services;
+using Polytoria.Shared.Misc;
 
 #if DEBUG && !EXPORTDEBUG
 using Polytoria.Shared;
@@ -120,7 +121,7 @@ public partial class CoreUIRoot : CanvasLayer
 				filename = "plus.svg";
 				break;
 			case CoreUIService.CtrlLockCursorEnum.X:
-				filename = "plus.svg";
+				filename = "x.svg";
 				break;
 			case CoreUIService.CtrlLockCursorEnum.Chevron:
 				filename = "chevron.svg";
@@ -138,12 +139,13 @@ public partial class CoreUIRoot : CanvasLayer
 
 	public override void _UnhandledInput(InputEvent @event)
 	{
-		if (@event.IsActionPressed("hide_ui"))
+		if (@event is InputEventMouseMotion) return;
+		if (@event.IsActionPressed(InputActions.HideUI))
 		{
 			Visible = !Visible;
 			Root?.PlayerGUI?.PromptLayer.Visible = Visible;
 		}
-		if (@event.IsActionPressed("toggle_console"))
+		if (@event.IsActionPressed(InputActions.ToggleConsole))
 		{
 			DevWindow.Toggle();
 		}

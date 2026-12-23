@@ -88,22 +88,33 @@ public sealed partial class HttpService : Instance
 		return true;
 	}
 
-	private bool IsTrusted(HttpRequestData data)
+	/// <summary>
+	/// Gives back a request that was counted in the given minute
+	/// </summary>
+	private void RefundRequest(int minute, bool isTrusted)
 	{
-		if (data.URL == null) return false;
+		// The counters have started over since
+		if (minute != _currentMinute) return;
 
-		if (!Uri.TryCreate(data.URL, UriKind.Absolute, out Uri? parsedUri))
+		if (isTrusted)
 		{
-			return false;
+			_trustedRequestsThisMinute--;
 		}
+		else
+		{
+			_requestsThisMinute--;
+		}
+	}
 
-		string origin = $"{parsedUri.Scheme}://{parsedUri.Host}:{parsedUri.Port}";
+	private bool IsTrusted(Uri uri)
+	{
+		string origin = $"{uri.Scheme}://{uri.Host}:{uri.Port}";
 
 		foreach (TrustedTarget target in _trustedTargets)
 		{
 			if (string.Equals(target.origin, origin, StringComparison.OrdinalIgnoreCase))
 			{
-				if (target.scopeLimit == null || parsedUri.AbsolutePath.StartsWith(target.scopeLimit, StringComparison.OrdinalIgnoreCase))
+				if (target.scopeLimit == null || uri.AbsolutePath.StartsWith(target.scopeLimit, StringComparison.OrdinalIgnoreCase))
 				{
 					return true;
 				}
@@ -113,7 +124,7 @@ public sealed partial class HttpService : Instance
 		return false;
 	}
 
-	private bool TryAddTrustedTarget(HttpRequestData req, HttpResponseHeaders resHeaders, out TrustedTarget? addedTarget)
+	private bool TryAddTrustedTarget(Uri uri, HttpResponseHeaders resHeaders, out TrustedTarget? addedTarget)
 	{
 		addedTarget = null;
 
@@ -123,14 +134,7 @@ public sealed partial class HttpService : Instance
 
 			if (worldIds.Any())
 			{
-				if (req.URL == null) return false;
-
-				if (!Uri.TryCreate(req.URL, UriKind.Absolute, out Uri? parsedUri))
-				{
-					return false;
-				}
-
-				string origin = $"{parsedUri.Scheme}://{parsedUri.Host}:{parsedUri.Port}";
+				string origin = $"{uri.Scheme}://{uri.Host}:{uri.Port}";
 
 				string? scopeLimit = null;
 				if (resHeaders.TryGetValues("X-PT-Limit-Scope", out IEnumerable<string>? scopeLimits))
@@ -181,20 +185,15 @@ public sealed partial class HttpService : Instance
 			throw new InvalidOperationException("URL is required");
 		}
 
-		CheckURLPass(data.URL, Root.IsLocalTest);
+		// Scripts can change the request object while the request is running
+		Uri uri = CheckURLFormat(data.URL, Root.IsLocalTest);
 
-		var trusted = IsTrusted(data);
+		var trusted = IsTrusted(uri);
 		if (!RateLimit(trusted))
 		{
 			throw new Exception("Http limit exceeded");
 		}
-
-
-		HttpContent? content = null;
-		if (data.Body != null)
-		{
-			content = new StringContent(data.Body);
-		}
+		int requestMinute = _currentMinute;
 
 		HttpMethod method = data.Method switch
 		{
@@ -206,49 +205,37 @@ public sealed partial class HttpService : Instance
 			_ => throw new InvalidOperationException("Method not supported")
 		};
 
-		HttpRequestMessage msg = new()
-		{
-			Method = method,
-			RequestUri = new(data.URL),
-			Content = content,
-		};
+		using HttpRequestMessage msg = CreateRequest(method, uri, data.Body, data.Headers, Root.WorldID);
 
-		if (data.Headers != null)
+		if (!Root.IsLocalTest)
 		{
-			foreach ((string key, string val) in data.Headers)
+			try
 			{
-				if (string.Equals(key, "Content-Type", StringComparison.OrdinalIgnoreCase))
-				{
-					msg.Content?.Headers.ContentType = new MediaTypeHeaderValue(val);
-				}
-				else
-				{
-					msg.Headers.Add(key, val);
-				}
+				await CheckHostAddressAsync(uri);
+			}
+			catch
+			{
+				RefundRequest(requestMinute, trusted);
+				throw;
 			}
 		}
-		msg.Headers.Add("PT-Game-ID", Root.WorldID.ToString());
 
 		using HttpResponseMessage res = await _client.SendAsync(msg);
 		Dictionary<string, string> headers = [];
 
-		foreach ((string key, IEnumerable<string> val) in res.Headers)
+		foreach ((string key, IEnumerable<string> val) in res.Headers.Concat(res.Content.Headers))
 		{
-			string normalized = key.ToLowerInvariant().Replace("-", "").Replace("_", "").Replace(" ", "");
-			if (normalized.Contains("ptgameid"))
-			{
-				continue;
-			}
+			if (IsReservedHeader(key)) continue;
 
 			headers[key] = string.Join(",", val);
 		}
 
-		if (TryAddTrustedTarget(data, res.Headers, out TrustedTarget? addedTarget) && addedTarget != null)
+		if (TryAddTrustedTarget(uri, res.Headers, out TrustedTarget? addedTarget) && addedTarget != null)
 		{
-			if (IsTrusted(data))
+			if (!trusted && IsTrusted(uri))
 			{
 				// readjust ratelimits afterwards
-				_requestsThisMinute--;
+				RefundRequest(requestMinute, false);
 				_trustedRequestsThisMinute++;
 			}
 			PT.Print($"Added trusted target for {addedTarget.Value.origin}" + (addedTarget.Value.scopeLimit != null ? $" with scope {addedTarget.Value.scopeLimit}" : " with no scope limit"));
@@ -258,18 +245,65 @@ public sealed partial class HttpService : Instance
 		{
 			Success = res.IsSuccessStatusCode,
 			StatusCode = (int)res.StatusCode,
-			Body = await res.Content.ReadAsStringAsync(),
 			Buffer = await res.Content.ReadAsByteArrayAsync(),
 			Headers = headers,
-			responseMsg = res,
 			// check again whether trusted even when a TrustedTarget was added, because the addedTargets scope might not include the request URL
-			Trusted = trusted || (addedTarget != null && IsTrusted(data))
+			Trusted = trusted || (addedTarget != null && IsTrusted(uri))
 		};
 
 		return resData;
 	}
 
-	public static void CheckURLPass(string url, bool isLocalTest)
+	internal static HttpRequestMessage CreateRequest(HttpMethod method, Uri uri, string? body, Dictionary<string, string>? headers, int worldID)
+	{
+		HttpRequestMessage msg = new(method, uri);
+
+		if (body != null)
+		{
+			msg.Content = new StringContent(body);
+		}
+
+		if (headers != null)
+		{
+			foreach ((string key, string val) in headers)
+			{
+				if (IsReservedHeader(key)) continue;
+
+				if (string.Equals(key, "Content-Type", StringComparison.OrdinalIgnoreCase))
+				{
+					msg.Content?.Headers.ContentType = MediaTypeHeaderValue.Parse(val);
+				}
+				else
+				{
+					msg.Headers.Add(key, val);
+				}
+			}
+		}
+		msg.Headers.Add("PT-Game-ID", worldID.ToString());
+
+		return msg;
+	}
+
+	/// <summary>
+	/// Whether a header is set by the engine and hidden from scripts
+	/// </summary>
+	private static bool IsReservedHeader(string key)
+	{
+		string normalized = key.ToLowerInvariant().Replace("-", "").Replace("_", "").Replace(" ", "");
+		return normalized.Contains("ptgameid");
+	}
+
+	public static async Task CheckURLPassAsync(string url, bool isLocalTest)
+	{
+		Uri uri = CheckURLFormat(url, isLocalTest);
+
+		if (!isLocalTest)
+		{
+			await CheckHostAddressAsync(uri);
+		}
+	}
+
+	private static Uri CheckURLFormat(string url, bool isLocalTest)
 	{
 		// Check valid URL
 		if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? parsedUri))
@@ -303,12 +337,17 @@ public sealed partial class HttpService : Instance
 			{
 				throw new InvalidOperationException("Access to raw IP addresses is not allowed in production");
 			}
+		}
 
-			var addresses = Dns.GetHostAddresses(host);
-			if (addresses.Any(ip => ip.IsPrivate()))
-			{
-				throw new InvalidOperationException("Access to private IP addresses is not allowed in production");
-			}
+		return parsedUri;
+	}
+
+	private static async Task CheckHostAddressAsync(Uri uri)
+	{
+		var addresses = await Dns.GetHostAddressesAsync(uri.Host);
+		if (addresses.Any(ip => ip.IsPrivate()))
+		{
+			throw new InvalidOperationException("Access to private IP addresses is not allowed in production");
 		}
 	}
 
@@ -447,7 +486,7 @@ public sealed partial class HttpService : Instance
 	{
 		try
 		{
-			CheckURLPass(url, Root.IsLocalTest);
+			await CheckURLPassAsync(url, Root.IsLocalTest);
 		}
 		catch (Exception ex)
 		{
@@ -455,48 +494,14 @@ public sealed partial class HttpService : Instance
 			return;
 		}
 
-		HttpContent? content = null;
-		if (body != null)
-		{
-			content = new StringContent(body);
-		}
-
-		HttpRequestMessage msg = new()
-		{
-			Method = method,
-			RequestUri = new(url),
-			Content = content,
-		};
-
-		if (headers != null)
-		{
-			foreach ((string key, string val) in headers)
-			{
-				string normalized = key.ToLowerInvariant().Replace("-", "").Replace("_", "").Replace(" ", "");
-				if (normalized.Contains("ptgameid"))
-				{
-					continue;
-				}
-
-				if (string.Equals(key, "Content-Type", StringComparison.OrdinalIgnoreCase))
-				{
-					msg.Content?.Headers.ContentType = new MediaTypeHeaderValue(val);
-				}
-				else
-				{
-					msg.Headers.Add(key, val);
-				}
-			}
-		}
-		msg.Headers.Add("PT-Game-ID", Root.WorldID.ToString());
-
 		try
 		{
+			using HttpRequestMessage msg = CreateRequest(method, new(url), body, headers, Root.WorldID);
 			using HttpResponseMessage res = await _client.SendAsync(msg);
 
 			res.EnsureSuccessStatusCode();
 
-			string resContent = await res.Content.ReadAsStringAsync();
+			string resContent = PTHttpClient.DecodeText(await res.Content.ReadAsByteArrayAsync());
 			callback?.Invoke(resContent, false, "");
 		}
 		catch (Exception ex)

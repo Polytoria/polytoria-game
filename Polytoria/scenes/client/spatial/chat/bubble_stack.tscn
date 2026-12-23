@@ -1,22 +1,19 @@
-[gd_scene format=3 uid="uid://4y7r13f87aaf"]
+[gd_scene format=3 uid="uid://dnwekqes3iyfc"]
 
-[ext_resource type="Script" uid="uid://b8doyk4m5qdyq" path="res://scripts/client/spatial/chat/BubbleChat.cs" id="1_ikhs6"]
-[ext_resource type="Script" uid="uid://db3j7t8ufakic" path="res://scripts/client/spatial/SpatialUIBase.cs" id="2_ikhs6"]
+[ext_resource type="Script" uid="uid://cku26x3a6sp5c" path="res://scripts/client/spatial/chat/BubbleStack.cs" id="1_ikhs6"]
 
 [sub_resource type="ViewportTexture" id="ViewportTexture_gv7gn"]
 viewport_path = NodePath("SubViewport")
 
-[node name="BubbleChat" type="Node3D" unique_id=1552858701 node_paths=PackedStringArray("_itemContainer")]
-script = ExtResource("1_ikhs6")
-_itemContainer = NodePath("SubViewport/Control/Layout/Bubble")
-
-[node name="Sprite3D" type="Sprite3D" parent="." unique_id=470399632]
+[node name="BubbleStack" type="Sprite3D" unique_id=470399632 node_paths=PackedStringArray("_viewport", "_itemContainer")]
 offset = Vector2(0, 400)
 billboard = 1
 no_depth_test = true
 render_priority = 10
 texture = SubResource("ViewportTexture_gv7gn")
-script = ExtResource("2_ikhs6")
+script = ExtResource("1_ikhs6")
+_viewport = NodePath("SubViewport")
+_itemContainer = NodePath("SubViewport/Control/Layout/Bubble")
 
 [node name="SubViewport" type="SubViewport" parent="." unique_id=824291738]
 transparent_bg = true

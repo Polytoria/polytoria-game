@@ -5,7 +5,6 @@
 using Godot;
 using Polytoria.Attributes;
 using Polytoria.Shared;
-using System.Collections.Generic;
 
 namespace Polytoria.Datamodel;
 
@@ -22,9 +21,16 @@ public partial class GUI3D : Dynamic
 	private bool _mouseInArea = false;
 	private Vector2? _lastPos;
 
+	private Vector2I? _canvasSize;
+
 	private SubViewport _subViewport = null!;
 	private PlaneMesh _plane = null!;
 	private Area3D _area = null!;
+
+	// Only visible panels are on this layer, so hidden panels and the touch areas of parts and players do not cover a panel
+	private const int PanelLayer = 32;
+
+	private static readonly Vector3[] _areaCorners = [new(0.5f, 0.5f, 0), new(0.5f, -0.5f, 0), new(-0.5f, 0.5f, 0), new(-0.5f, -0.5f, 0)];
 
 	[Editable, ScriptProperty]
 	public bool Shaded
@@ -48,6 +54,7 @@ public partial class GUI3D : Dynamic
 			_faceCamera = value;
 			_material.BillboardMode = value ? BaseMaterial3D.BillboardModeEnum.Enabled : BaseMaterial3D.BillboardModeEnum.Disabled;
 			UpdateSize();
+			if (!value) _area.Basis = Basis.FromScale(NodeSize);
 			SetProcess(value);
 			OnPropertyChanged();
 		}
@@ -74,6 +81,7 @@ public partial class GUI3D : Dynamic
 		Node gui3D = Globals.LoadNetworkedObjectScene("GUI3D")!;
 		_subViewport = new() { HandleInputLocally = false };
 		_area = gui3D.GetNode<Area3D>("Area3D");
+		_area.SetCollisionLayerValue(PanelLayer, true);
 		gui3D.AddChild(_subViewport);
 		return gui3D;
 	}
@@ -96,8 +104,6 @@ public partial class GUI3D : Dynamic
 		FaceCamera = false;
 		Transparent = false;
 
-		TransformChanged += UpdateCanvasSize;
-
 		_area.MouseEntered += OnAreaMouseEnter;
 
 		base.Init();
@@ -111,15 +117,29 @@ public partial class GUI3D : Dynamic
 
 	private void UpdateCanvasSize()
 	{
-		_subViewport.Size = new Vector2I((int)(Size.X * 512), (int)(Size.Y * 512)).Clamp(Vector2I.Zero, new(16384, 16384));
-		RecomputeChildTransforms();
+		// Sizes taken from a transform are slightly off, the margin keeps the canvas from losing a pixel over that
+		Vector2I canvasSize = new Vector2I((int)(NodeSize.X * 512 + 0.01f), (int)(NodeSize.Y * 512 + 0.01f)).Clamp(Vector2I.Zero, new(16384, 16384));
+		if (_canvasSize == canvasSize) return;
+
+		_canvasSize = canvasSize;
+		_subViewport.Size = canvasSize;
+
+		foreach (Instance item in Children)
+		{
+			if (item is UIField field) field.QueueRecomputeTransform();
+		}
 	}
 
 	public override void PreDelete()
 	{
 		_area.MouseEntered -= OnAreaMouseEnter;
-		TransformChanged -= UpdateCanvasSize;
 		base.PreDelete();
+	}
+
+	public override void HiddenChanged(bool to)
+	{
+		_area.SetCollisionLayerValue(PanelLayer, !to);
+		base.HiddenChanged(to);
 	}
 
 	public override void EnterTree()
@@ -153,7 +173,12 @@ public partial class GUI3D : Dynamic
 	private void HandleMouse(InputEventMouse @event)
 	{
 		Vector3? pre = FindMouse(@event.GlobalPosition);
-		if (pre == null) { _mouseInArea = false; return; }
+		if (pre == null)
+		{
+			_mouseInArea = false;
+			_lastPos = null;
+			return;
+		}
 
 		Vector3 mousePos3D = pre.Value;
 		mousePos3D = _area.GlobalTransform.AffineInverse() * mousePos3D;
@@ -161,21 +186,23 @@ public partial class GUI3D : Dynamic
 		Vector2 mousePos2D = new(mousePos3D.X, mousePos3D.Y);
 		Vector2 viewportPos = new(Mathf.Remap(mousePos2D.X, 0.5f, -0.5f, 0, AbsoluteSize.X), Mathf.Remap(mousePos2D.Y, 0.5f, -0.5f, 0, AbsoluteSize.Y));
 
-		@event.Position = viewportPos;
-		@event.GlobalPosition = viewportPos;
+		// Other listeners get the same event object
+		InputEventMouse localEvent = (InputEventMouse)@event.Duplicate();
+		localEvent.Position = viewportPos;
+		localEvent.GlobalPosition = viewportPos;
 
 		if (_lastPos == null)
 		{
 			_lastPos = viewportPos;
 		}
 
-		if (@event is InputEventMouseMotion em)
+		if (localEvent is InputEventMouseMotion em)
 		{
 			em.Relative = viewportPos - _lastPos.Value;
 		}
 
 		_lastPos = viewportPos;
-		_subViewport.PushInput(@event);
+		_subViewport.PushInput(localEvent);
 	}
 
 	private void OnAreaMouseEnter()
@@ -183,81 +210,58 @@ public partial class GUI3D : Dynamic
 		_mouseInArea = true;
 	}
 
-	protected void RecomputeChildTransforms()
-	{
-		foreach (Instance item in GetChildren())
-		{
-			if (item is UIField uifield)
-			{
-				uifield.RecomputeTransform();
-			}
-		}
-	}
-
 	// https://github.com/godotengine/godot-demo-projects/blob/3.5-9e68af3/viewport/gui_in_3d/gui_3d.gd#L61
 	private Vector3? FindMouse(Vector2 globalPosition)
 	{
-		Camera3D camera = Globals.Singleton.GetViewport().GetCamera3D();
+		Camera3D? camera = Globals.Singleton.GetViewport().GetCamera3D();
+		if (camera == null) return null;
+
 		Vector3 from = camera.ProjectRayOrigin(globalPosition);
-		float dist = FindFurtherDistanceTo(camera.Transform.Origin);
+		float dist = FindFurtherDistanceTo(camera.GlobalPosition);
 		Vector3 to = from + camera.ProjectRayNormal(globalPosition) * dist;
 
 		PhysicsDirectSpaceState3D spaceState = Root.World3D.DirectSpaceState;
 		PhysicsRayQueryParameters3D query = PhysicsRayQueryParameters3D.Create(from, to);
-		query.CollisionMask = _area.CollisionLayer;
+		query.CollisionMask = 1u << (PanelLayer - 1);
 		query.CollideWithAreas = true;
 		query.CollideWithBodies = false;
 
 		Godot.Collections.Dictionary result = spaceState.IntersectRay(query);
 
-		if (result.Count > 0)
-		{
-			return (Vector3)result["position"];
-		}
-		else
-		{
-			return null;
-		}
+		// Another panel in front takes the mouse
+		if (result.Count == 0 || (ulong)result["collider_id"] != _area.GetInstanceId()) return null;
+
+		return (Vector3)result["position"];
 	}
 
 	private float FindFurtherDistanceTo(Vector3 origin)
 	{
-		List<Vector3> edges =
-		[
-			_area.ToGlobal(new Vector3(Size.X / 2, Size.Y / 2, 0)),
-			_area.ToGlobal(new Vector3(Size.X / 2, -Size.Y / 2, 0)),
-			_area.ToGlobal(new Vector3(-Size.X / 2, Size.Y / 2, 0)),
-			_area.ToGlobal(new Vector3(-Size.X / 2, -Size.Y / 2, 0))
-		];
-
 		// Get the furthest distance between the camera and collision to avoid raycasting too far or too short
 		float farDist = 0;
-		float tempDist;
 
-		foreach (Vector3 edge in edges)
+		foreach (Vector3 corner in _areaCorners)
 		{
-			tempDist = origin.DistanceTo(edge);
-			if (tempDist > farDist)
-			{
-				farDist = tempDist;
-			}
+			farDist = Mathf.Max(farDist, origin.DistanceTo(_area.ToGlobal(corner)));
 		}
 
-		return farDist;
+		// A ray that ends exactly on the corner would miss it
+		return farDist + 0.1f;
 	}
 
 	internal override void OnNodeSizeChanged(Vector3 newSize)
 	{
 		_mesh.Scale = newSize;
 		_area.Scale = newSize;
+		if (IsPropReady) UpdateCanvasSize();
 		base.OnNodeSizeChanged(newSize);
 	}
 
+	// A panel that is resized later keeps this size while it faces the camera, published worlds are built around that
 	private void UpdateSize()
 	{
 		if (FaceCamera)
 		{
-			_plane.Size = new(Size.X, Size.Y);
+			_plane.Size = new(NodeSize.X, NodeSize.Y);
 		}
 		else
 		{
@@ -269,21 +273,13 @@ public partial class GUI3D : Dynamic
 	{
 		base.Process(delta);
 
-		if (FaceCamera)
-		{
-			Camera3D? cam = Globals.Singleton.GetViewport().GetCamera3D();
+		Camera3D? cam = Globals.Singleton.GetViewport().GetCamera3D();
 
-			if (cam == null)
-				return;
+		if (cam == null)
+			return;
 
-			Vector3 look = cam.ToGlobal(new(0, 0, -100)) - cam.GlobalTransform.Origin;
-
-			_area.LookAt(look);
-			_area.RotateObjectLocal(Vector3.Back, cam.Rotation.Z);
-		}
-		else
-		{
-			_area.Rotation = Vector3.Zero;
-		}
+		// The billboard faces the camera with its +Z side, the area with its -Z side
+		Basis view = cam.GlobalBasis.Orthonormalized();
+		_area.GlobalBasis = new Basis(-view.X, view.Y, -view.Z) * Basis.FromScale(new(_plane.Size.X, _plane.Size.Y, NodeSize.Z));
 	}
 }

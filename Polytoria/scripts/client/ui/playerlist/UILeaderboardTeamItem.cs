@@ -35,7 +35,7 @@ public partial class UILeaderboardTeamItem : Control
 	{
 		if (!_isNeutral)
 		{
-			_teamNameLabel.Text = FilterService.Filter(TargetTeam.GetDisplayName());
+			ApplyName();
 			ApplyColor();
 			TargetTeam.PropertyChanged.Connect(OnPropertyChanged);
 		}
@@ -72,9 +72,18 @@ public partial class UILeaderboardTeamItem : Control
 		base._ExitTree();
 	}
 
-	private void OnPropertyChanged(string _)
+	private void OnPropertyChanged(string propName)
 	{
+		if (propName is nameof(Team.Name) or nameof(Team.DisplayName))
+		{
+			ApplyName();
+		}
 		ApplyColor();
+	}
+
+	private void ApplyName()
+	{
+		_teamNameLabel.Text = FilterService.Filter(TargetTeam.GetDisplayName());
 	}
 
 	private void ApplyColor()
@@ -92,22 +101,13 @@ public partial class UILeaderboardTeamItem : Control
 		};
 		_statsBox.AddChild(l);
 		_statToLabel[stat] = l;
-		UpdateStat(stat);
 	}
 
-	public void UpdateStat(Stat stat)
+	public void SetTotal(Stat stat, double total)
 	{
-		if (Leaderboard == null)
+		if (_statToLabel.TryGetValue(stat, out Label? label))
 		{
-			return;
+			label.Text = total.ToKMB();
 		}
-
-		double total;
-		if (_isNeutral)
-			total = Leaderboard.GetNeutralStatTotal(stat);
-		else
-			total = stat.GetTotalForTeam(TargetTeam);
-		_statToLabel[stat].Text = total.ToKMB();
-		Leaderboard.QueueSortList();
 	}
 }

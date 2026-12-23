@@ -29,13 +29,14 @@ public sealed partial class NetworkReplicateSync : Instance
 	private readonly Dictionary<string, List<NetReplicateData>> _pendingReplicates = [];
 	private readonly Dictionary<string, ulong> _latestReplicate = [];
 
-	public int InstanceLoadedCount = 1;
+	public int InstanceLoadedCount = 0;
 	public int InstanceToBeLoadedCount = 0;
 	public event Action<int, int>? InstanceLoadedProgress;
 	private readonly Dictionary<string, (ulong Seq, double Time)> _removedIDs = [];
 	private ulong _recvSeq;
 	private double _removedSweep;
-	private readonly HashSet<NetReplicateData> _worldReplicateSet = [];
+	// Name of the place objects that are still missing, by network ID
+	private readonly Dictionary<string, string> _missingWorldObjects = [];
 	private readonly Dictionary<NetworkedObject, bool> _pendingSends = [];
 	internal int WaitingReplicates;
 
@@ -111,9 +112,8 @@ public sealed partial class NetworkReplicateSync : Instance
 		{
 			// If already exists, continue
 			if (Root.NetworkObjects.ContainsKey(data.NetworkID)) continue;
-			if (isPlaceReplicate)
+			if (isPlaceReplicate && _missingWorldObjects.TryAdd(data.NetworkID, data.Name))
 			{
-				_worldReplicateSet.Add(data);
 				InstanceToBeLoadedCount += 1;
 			}
 		}
@@ -127,7 +127,7 @@ public sealed partial class NetworkReplicateSync : Instance
 				if (data.ParentNodeID == null)
 				{
 					if (_useNetworkLog) { PT.Print($"[Net] [{NetService.LocalPeerID}] {data.Name} no parent"); }
-					CountInstanceLoaded(null);
+					CountInstanceLoaded(data.NetworkID);
 					continue;
 				}
 
@@ -139,14 +139,14 @@ public sealed partial class NetworkReplicateSync : Instance
 				{
 					if (_useNetworkLog) { PT.Print($"[Net] [{NetService.LocalPeerID}] {data.Name} removed"); }
 					if (!IsRemovedAfter(data.NetworkID, seq)) _removedIDs[data.NetworkID] = _removedIDs[parentID];
-					if (isPlaceReplicate && _worldReplicateSet.Remove(data)) CountInstanceLoaded(null);
+					CountInstanceLoaded(data.NetworkID);
 					continue;
 				}
 
 				if (parentNode != null)
 				{
 					if (_useNetworkLog) { PT.Print($"[Net] [{NetService.LocalPeerID}] Chunk Replicate {data.Name}"); }
-					parentNode?.RecvReplicate(data);
+					ReplicateItem(parentNode, data);
 				}
 				else
 				{
@@ -155,8 +155,33 @@ public sealed partial class NetworkReplicateSync : Instance
 					value.Add(data);
 				}
 			}
+			ReportLoadedProgress();
 			// hope and prayers
 			await Globals.Singleton.WaitFrame();
+		}
+	}
+
+	private void ReplicateItem(NetworkedObject parent, NetReplicateData data)
+	{
+		try
+		{
+			parent.RecvReplicate(data);
+		}
+		catch (Exception ex)
+		{
+			PT.PrintErr($"[Net] Failed to replicate {data.ClassName} {data.Name} ({data.NetworkID}): {ex}");
+		}
+
+		if (NetService.Root.GetNetObjectFromID(data.NetworkID) == null)
+		{
+			// The object could not be created. Handle it like a removed one, so its descendants don't wait for it
+			_recvSeq++;
+			MarkRemoved(data.NetworkID, _recvSeq);
+		}
+		else
+		{
+			// Not counted yet if it failed before it got ready
+			CountInstanceLoaded(data.NetworkID);
 		}
 	}
 
@@ -173,9 +198,9 @@ public sealed partial class NetworkReplicateSync : Instance
 		// Debugging magic key
 		if (Input.IsActionJustPressed("magic"))
 		{
-			foreach (var item in _worldReplicateSet)
+			foreach ((string netID, string name) in _missingWorldObjects)
 			{
-				PT.Print(item.Name, " netID: ", item.NetworkID);
+				PT.Print(name, " netID: ", netID);
 			}
 		}
 
@@ -191,7 +216,7 @@ public sealed partial class NetworkReplicateSync : Instance
 			NetworkedObject? node = NetService.Root.GetNetObjectFromID(key);
 			if (node != null)
 			{
-				CheckLeftoverReplication(node);
+				FlushPendingReplicates(node);
 			}
 		}
 
@@ -216,6 +241,7 @@ public sealed partial class NetworkReplicateSync : Instance
 		foreach (NetworkedObject item in netObjs)
 		{
 			item.ChunkBroadcastOverride = true;
+			item.ExistInNetwork = true;
 		}
 	}
 
@@ -238,20 +264,9 @@ public sealed partial class NetworkReplicateSync : Instance
 
 			if (!netObj.ShouldReplicate) continue;
 
-			string parentPath = "";
-			if (netObj.NetworkParent is NetworkedObject parent)
-			{
-				if (!parentPaths.TryGetValue(parent, out string? path))
-				{
-					path = parent.NetworkPath;
-					parentPaths[parent] = path;
-				}
-				parentPath = path;
-			}
-
 			try
 			{
-				NetReplicateData data = netObj.GetNetReplicateData(parentPath);
+				NetReplicateData data = netObj.GetNetReplicateData(GetParentPath(netObj, parentPaths));
 				data.IsSyncOnce = true;
 				if (netObj is Dynamic dyn)
 				{
@@ -270,18 +285,16 @@ public sealed partial class NetworkReplicateSync : Instance
 		return [.. netObjsData];
 	}
 
-	private void CheckLeftoverReplication(NetworkedObject node)
+	private static string GetParentPath(NetworkedObject netObj, Dictionary<NetworkedObject, string> parentPaths)
 	{
-		string netID = node.NetworkedObjectID;
+		if (netObj.NetworkParent is not NetworkedObject parent) return "";
 
-		if (_pendingReplicates.TryGetValue(netID, out List<NetReplicateData>? list))
+		if (!parentPaths.TryGetValue(parent, out string? path))
 		{
-			foreach (NetReplicateData data in list)
-			{
-				node.RecvReplicate(data);
-			}
-			_pendingReplicates.Remove(netID);
+			path = parent.NetworkPath;
+			parentPaths[parent] = path;
 		}
+		return path;
 	}
 
 	private List<NetReplicateData> GetPendingReplicates(string parentID)
@@ -296,22 +309,24 @@ public sealed partial class NetworkReplicateSync : Instance
 		return value;
 	}
 
-	internal void CountInstanceLoaded(NetworkedObject? obj)
+	internal void CountInstanceLoaded(string netID)
 	{
-		if (obj != null)
-		{
-			// If object is not from world replicate, return
-			if (!_worldReplicateSet.Remove(new() { NetworkID = obj.NetworkedObjectID })) return;
-		}
+		// If object is not from world replicate, return
+		if (!_missingWorldObjects.Remove(netID)) return;
+
 		InstanceLoadedCount += 1;
+		if (_missingWorldObjects.Count == 0 && !NetService.IsPlaceReplicationDone)
+		{
+			ReportLoadedProgress();
+			NetService.NetWorldSyncd();
+		}
+	}
+
+	private void ReportLoadedProgress()
+	{
 		if (InstanceToBeLoadedCount != 0 && !NetService.IsPlaceReplicationDone)
 		{
 			InstanceLoadedProgress?.Invoke(InstanceLoadedCount, InstanceToBeLoadedCount);
-
-			if (_worldReplicateSet.Count == 0)
-			{
-				NetService.NetWorldSyncd();
-			}
 		}
 	}
 
@@ -341,6 +356,7 @@ public sealed partial class NetworkReplicateSync : Instance
 		if (_pendingSends.Count == 0) return;
 
 		List<NetReplicateData> data = new(_pendingSends.Count);
+		Dictionary<NetworkedObject, string> parentPaths = [];
 		List<string>? removed = null;
 		List<(NetworkedObject, bool)>? notInTree = null;
 
@@ -364,7 +380,7 @@ public sealed partial class NetworkReplicateSync : Instance
 
 			try
 			{
-				NetReplicateData netdata = netObj.GetNetReplicateData();
+				NetReplicateData netdata = netObj.GetNetReplicateData(GetParentPath(netObj, parentPaths));
 				netdata.IsSyncOnce = isSyncOnce;
 
 				if (netObj is Dynamic dyn)
@@ -495,11 +511,16 @@ public sealed partial class NetworkReplicateSync : Instance
 			_removedSweep = now;
 			foreach (var (id, removed) in _removedIDs.ToArray())
 			{
-				if (now - removed.Time > RemovedKeepTime) _removedIDs.Remove(id);
+				if (now - removed.Time <= RemovedKeepTime) continue;
+				_removedIDs.Remove(id);
+				// Unreliable updates can arrive after the removal
+				NetService.PropSync.DropPendingProps(id);
 			}
 		}
 		_removedIDs[netID] = (seq, now);
 		NetService.TransformSync.DropPendingTransform(netID);
+		NetService.PropSync.DropPendingProps(netID);
+		CountInstanceLoaded(netID);
 		if (_pendingReplicates.Remove(netID, out List<NetReplicateData>? children))
 		{
 			foreach (NetReplicateData child in children)
@@ -553,7 +574,7 @@ public sealed partial class NetworkReplicateSync : Instance
 			else
 			{
 				if (_useNetworkLog) { PT.Print($"[Net] [+] Add {replicateData.Name}"); }
-				parent.RecvReplicate(replicateData);
+				ReplicateItem(parent, replicateData);
 			}
 		}
 		else
@@ -621,7 +642,7 @@ public sealed partial class NetworkReplicateSync : Instance
 			{
 				if (_useNetworkLog) { PT.Print($"[Net] [{NetService.LocalPeerID}] {netID} Resolve Pending Replicate {r.Name}"); }
 
-				netObj.RecvReplicate(r);
+				ReplicateItem(netObj, r);
 			}
 		}
 	}
@@ -634,7 +655,7 @@ public sealed partial class NetworkReplicateSync : Instance
 		_pendingReplicates.Clear();
 		_removedIDs.Clear();
 		_latestReplicate.Clear();
-		_worldReplicateSet.Clear();
+		_missingWorldObjects.Clear();
 		InstanceLoadedProgress = null;
 		base.PreDelete();
 	}

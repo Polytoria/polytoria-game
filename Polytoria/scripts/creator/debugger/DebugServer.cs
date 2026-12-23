@@ -24,9 +24,9 @@ public class DebugServer
 
 	private readonly List<TcpClient> _tcpClients = [];
 	private readonly Dictionary<TcpClient, ClientData> _clientToData = [];
-	private readonly Dictionary<string, TcpClient> _idToClient = [];
 
-	private readonly Dictionary<string, TaskCompletionSource> _pendingServerInstance = [];
+	// Servers that are still starting by process ID
+	private readonly Dictionary<int, TaskCompletionSource> _pendingServers = [];
 
 	public void Start()
 	{
@@ -52,7 +52,8 @@ public class DebugServer
 
 	private async Task HandleClient(TcpClient client)
 	{
-		_tcpClients.Add(client);
+		// Clients and messages are only handled on the main thread
+		PT.CallOnMainThread(() => _tcpClients.Add(client));
 		try
 		{
 			NetworkStream stream = client.GetStream();
@@ -68,39 +69,38 @@ public class DebugServer
 				IDebugMessage? msg = SerializeUtils.Deserialize<IDebugMessage>(buffer);
 				if (msg != null)
 				{
-					try
+					PT.CallOnMainThread(() =>
 					{
-						await OnMessageRecv(client, msg);
-					}
-					catch (Exception ex)
-					{
-						PT.PrintErr(ex);
-					}
+						try
+						{
+							OnMessageRecv(client, msg);
+						}
+						catch (Exception ex)
+						{
+							PT.PrintErr(ex);
+						}
+					});
 				}
 			}
 		}
 		finally
 		{
 			client.Close();
-			PT.Print("Debug client disconnected");
-			if (_clientToData.Remove(client, out var data))
+
+			// The engine cannot be called from here while it shuts down
+			if (!Globals.IsExiting)
 			{
-				// Cleanup local test process
-				CreatorService.Singleton.LocalTestProcesses.Remove(data.ProcessID);
-			}
-			_tcpClients.Remove(client);
-			foreach ((string id, TcpClient c) in _idToClient)
-			{
-				if (c == client)
+				PT.Print("Debug client disconnected");
+				PT.CallOnMainThread(() =>
 				{
-					_idToClient.Remove(id);
-					break;
-				}
+					_clientToData.Remove(client);
+					_tcpClients.Remove(client);
+				});
 			}
 		}
 	}
 
-	private async Task OnMessageRecv(TcpClient from, IDebugMessage msg)
+	private void OnMessageRecv(TcpClient from, IDebugMessage msg)
 	{
 		if (msg is MessageClientData data)
 		{
@@ -110,9 +110,11 @@ public class DebugServer
 				ProcessID = data.ProcessID,
 			});
 
-			if (data.ProcessID != 0)
+			// Servers are in the list since their start, mobile clients report no process
+			List<int> processes = CreatorService.Singleton.LocalTestProcesses;
+			if (data.ProcessID != 0 && !processes.Contains(data.ProcessID))
 			{
-				CreatorService.Singleton.LocalTestProcesses.Add(data.ProcessID);
+				processes.Add(data.ProcessID);
 			}
 		}
 		else if (msg is MessageLogDispatch log)
@@ -123,38 +125,7 @@ public class DebugServer
 		{
 			if (_clientToData.TryGetValue(from, out ClientData cdata))
 			{
-				CreatorSession session = CreatorService.LocalTestIDToSession[cdata.DebugID];
-				PT.Print("Server start request: ", req.WorldPath);
-				string worldPath = req.WorldPath;
-				string originPlacePath = worldPath;
-
-				// Fix .poly extension
-				if (!worldPath.EndsWith(".poly")) worldPath += ".poly";
-
-				// call on main thread
-				PT.CallOnMainThread(async () =>
-				{
-					try
-					{
-						int port = GD.RandRange(20000, 30000);
-
-						TaskCompletionSource tcs = new();
-
-						_pendingServerInstance.Add(cdata.DebugID, tcs);
-
-						await CreatorService.Singleton.StartLocalTestOnEntry(session.ProjectFolderPath, worldPath, cdata.DebugID, port, true);
-
-						PT.Print($"Awaiting server start.. ({worldPath})");
-						await tcs.Task.WaitAsync(WorldServerAllocTimeout);
-						PT.Print("New server started!");
-
-						SendMessage(from, new MessageNewServerResponse() { WorldPath = originPlacePath, Address = "127.0.0.1", Port = port, DebugID = cdata.DebugID });
-					}
-					catch (Exception ex)
-					{
-						OS.Alert(ex.Message);
-					}
-				});
+				StartWorldServer(from, cdata.DebugID, req.WorldPath);
 			}
 			else
 			{
@@ -163,34 +134,73 @@ public class DebugServer
 		}
 		else if (msg is MessageServerReady serverReady)
 		{
-			if (_clientToData.TryGetValue(from, out ClientData cdata))
+			if (_clientToData.TryGetValue(from, out ClientData cdata) && _pendingServers.TryGetValue(cdata.ProcessID, out TaskCompletionSource? ready))
 			{
-				if (_pendingServerInstance.TryGetValue(cdata.DebugID, out TaskCompletionSource? tcs))
-				{
-					PT.Print("Server start resolved");
-					tcs.SetResult();
-				}
+				PT.Print("Server start resolved");
+				ready.TrySetResult();
 			}
 		}
 	}
 
-	public async void BroadcastMessage(IDebugMessage msg)
+	private async void StartWorldServer(TcpClient requester, string debugID, string requestedPath)
 	{
-		byte[] payload = SerializeUtils.Serialize(msg);
-		byte[] data = [.. BitConverter.GetBytes(payload.Length), .. payload];
-		foreach (TcpClient client in _tcpClients)
+		try
 		{
-			NetworkStream stream = client.GetStream();
-			await stream.WriteAsync(data);
+			CreatorSession session = CreatorService.LocalTestIDToSession[debugID];
+			PT.Print("Server start request: ", requestedPath);
+
+			// Fix .poly extension
+			string worldPath = requestedPath;
+			if (!worldPath.EndsWith(".poly")) worldPath += ".poly";
+
+			int port = GD.RandRange(20000, 30000);
+			int processID = await CreatorService.Singleton.StartLocalTestOnEntry(session.ProjectFolderPath, worldPath, debugID, port, true);
+
+			TaskCompletionSource ready = new();
+			_pendingServers[processID] = ready;
+			try
+			{
+				PT.Print($"Awaiting server start.. ({worldPath})");
+				await ready.Task.WaitAsync(WorldServerAllocTimeout);
+			}
+			finally
+			{
+				_pendingServers.Remove(processID);
+			}
+			PT.Print("New server started!");
+
+			SendMessage(requester, new MessageNewServerResponse() { WorldPath = requestedPath, Address = "127.0.0.1", Port = port, DebugID = debugID });
+		}
+		catch (Exception ex)
+		{
+			PT.PrintErr(ex);
+
+			// Nobody waits for the world once the test was stopped
+			if (CreatorService.LocalTestIDToSession.ContainsKey(debugID)) OS.Alert(ex.Message);
+		}
+	}
+
+	public void BroadcastMessage(IDebugMessage msg)
+	{
+		foreach (TcpClient client in _tcpClients.ToArray())
+		{
+			SendMessage(client, msg);
 		}
 	}
 
 	private static async void SendMessage(TcpClient client, IDebugMessage msg)
 	{
-		byte[] payload = SerializeUtils.Serialize(msg);
-		byte[] data = [.. BitConverter.GetBytes(payload.Length), .. payload];
-		NetworkStream stream = client.GetStream();
-		await stream.WriteAsync(data);
+		try
+		{
+			byte[] payload = SerializeUtils.Serialize(msg);
+			byte[] data = [.. BitConverter.GetBytes(payload.Length), .. payload];
+			await client.GetStream().WriteAsync(data);
+		}
+		catch (Exception ex)
+		{
+			// The client can disconnect at any time
+			PT.PrintErrV("Debug message not sent: ", ex.Message);
+		}
 	}
 
 	public void SendTerminateProgram()

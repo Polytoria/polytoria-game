@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Godot;
+using Polytoria.Creator.LSP;
 using System;
 using System.Collections.Generic;
 
@@ -34,7 +35,6 @@ public sealed partial class TextEditorFind : Control
 		Visible = false;
 		_searchField.TextChanged += OnSearchChanged;
 		_searchField.TextSubmitted += (_) => FindNext();
-		_replaceField.TextSubmitted += (_) => ReplaceCurrentMatch();
 		_replaceField.TextSubmitted += (_) => ReplaceCurrentMatch();
 		_nextButton.Pressed += FindNext;
 		_prevButton.Pressed += FindPrevious;
@@ -87,28 +87,23 @@ public sealed partial class TextEditorFind : Control
 
 	public void OnSearch(string str)
 	{
-		_searchResults.Clear();
-		_currentResultIndex = -1;
+		FindAllMatches(str);
 
 		if (string.IsNullOrEmpty(str))
 		{
-			_closeButton.Text = "";
+			_currentResultIndex = -1;
+			_searchIndexLabel.Text = "";
 			return;
 		}
 
-		FindAllMatches(str);
-
-		if (_searchResults.Count > 0)
-		{
-			_currentResultIndex = 0;
-			JumpToResult(0);
-		}
-
-		UpdateResultLabel();
+		JumpToResultFrom(Vector2I.Zero);
 	}
 
 	private void FindAllMatches(string searchText)
 	{
+		_searchResults.Clear();
+		if (string.IsNullOrEmpty(searchText)) return;
+
 		StringComparison comparison = _caseSenstiveCheck.ButtonPressed
 			? StringComparison.Ordinal
 			: StringComparison.OrdinalIgnoreCase;
@@ -147,6 +142,8 @@ public sealed partial class TextEditorFind : Control
 
 	private void FindNext()
 	{
+		// The script can be edited while the panel is open
+		FindAllMatches(_searchField.Text);
 		if (_searchResults.Count == 0) return;
 
 		_currentResultIndex = (_currentResultIndex + 1) % _searchResults.Count;
@@ -156,10 +153,11 @@ public sealed partial class TextEditorFind : Control
 
 	private void FindPrevious()
 	{
+		FindAllMatches(_searchField.Text);
 		if (_searchResults.Count == 0) return;
 
 		_currentResultIndex--;
-		if (_currentResultIndex < 0)
+		if (_currentResultIndex < 0 || _currentResultIndex >= _searchResults.Count)
 			_currentResultIndex = _searchResults.Count - 1;
 
 		JumpToResult(_currentResultIndex);
@@ -171,15 +169,29 @@ public sealed partial class TextEditorFind : Control
 		return char.IsLetterOrDigit(c) || c == '_';
 	}
 
+	/// <summary>
+	/// Jump to the first result at or after a position, starts over at the end of the script
+	/// </summary>
+	private void JumpToResultFrom(Vector2I position)
+	{
+		_currentResultIndex = _searchResults.FindIndex(result => result >= position);
+		if (_currentResultIndex == -1 && _searchResults.Count > 0) _currentResultIndex = 0;
+
+		JumpToResult(_currentResultIndex);
+		UpdateResultLabel();
+	}
+
 	private void JumpToResult(int index)
 	{
 		if (index < 0 || index >= _searchResults.Count) return;
 
 		var result = _searchResults[index];
 		int line = result.X;
-		int column = result.Y;
+		string lineText = Root.CodeEditor.GetLine(line);
+		int column = LspHelper.ToEditorColumn(lineText, result.Y, LspHelper.Utf16);
+		int endColumn = LspHelper.ToEditorColumn(lineText, result.Y + _searchField.Text.Length, LspHelper.Utf16);
 
-		Root.CodeEditor.Select(line, column, line, column + _searchField.Text.Length);
+		Root.CodeEditor.Select(line, column, line, endColumn);
 		Root.CodeEditor.CenterViewportToCaret();
 	}
 
@@ -201,44 +213,56 @@ public sealed partial class TextEditorFind : Control
 		if (string.IsNullOrEmpty(_searchField.Text)) return;
 
 		var result = _searchResults[_currentResultIndex];
-		int line = result.X;
-		int column = result.Y;
+		FindAllMatches(_searchField.Text);
 
-		string lineText = Root.CodeEditor.GetLine(line);
-		string newLineText = lineText.Remove(column, _searchField.Text.Length)
-									 .Insert(column, _replaceField.Text);
-		Root.CodeEditor.SetLine(line, newLineText);
-
-		SearchCurrent();
-
-		if (_searchResults.Count > 0 && _currentResultIndex < _searchResults.Count)
+		// Only replace what is selected, it can be gone after an edit
+		if (_searchResults.Contains(result))
 		{
-			JumpToResult(_currentResultIndex);
+			ReplaceMatch(result);
+			result.Y += _replaceField.Text.Length;
+			FindAllMatches(_searchField.Text);
 		}
+
+		JumpToResultFrom(result);
 	}
 
 	private void ReplaceAll()
 	{
-		if (_searchResults.Count == 0) return;
 		if (string.IsNullOrEmpty(_searchField.Text)) return;
+		FindAllMatches(_searchField.Text);
 
-		// Replace from bottom to top to maintain indices
-		for (int i = _searchResults.Count - 1; i >= 0; i--)
+		// An empty complex operation would be merged with other edits in the undo history
+		if (_searchResults.Count == 0)
 		{
-			var result = _searchResults[i];
-			int line = result.X;
-			int column = result.Y;
+			UpdateResultLabel();
+			return;
+		}
 
-			string lineText = Root.CodeEditor.GetLine(line);
-			string newLineText = lineText.Remove(column, _searchField.Text.Length)
-										 .Insert(column, _replaceField.Text);
-			Root.CodeEditor.SetLine(line, newLineText);
+		Root.CodeEditor.BeginComplexOperation();
+		try
+		{
+			// Replace from bottom to top to maintain indices
+			for (int i = _searchResults.Count - 1; i >= 0; i--)
+			{
+				ReplaceMatch(_searchResults[i]);
+			}
+		}
+		finally
+		{
+			Root.CodeEditor.EndComplexOperation();
 		}
 
 		// Refresh search results
 		SearchCurrent();
 	}
 
+	private void ReplaceMatch(Vector2I match)
+	{
+		string lineText = Root.CodeEditor.GetLine(match.X);
+		string newLineText = lineText.Remove(match.Y, _searchField.Text.Length)
+									 .Insert(match.Y, _replaceField.Text);
+		Root.CodeEditor.SetLine(match.X, newLineText);
+	}
 
 	public void Open(string curText = "")
 	{

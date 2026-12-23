@@ -408,10 +408,10 @@ public sealed class RpcDispatcherGenerator : IIncrementalGenerator
 		public readonly string NamespaceName;
 		public readonly string TypeModifiers;
 		public readonly string TypeName;
-		public readonly ImmutableArray<string> BaseTypeFullNames;
+		public readonly EquatableArray<string> BaseTypeFullNames;
 		public readonly string MethodName;
-		public readonly ImmutableArray<string> ParameterTypeFullNames;
-		public readonly ImmutableArray<ArgKind> ParameterKinds;
+		public readonly EquatableArray<string> ParameterTypeFullNames;
+		public readonly EquatableArray<ArgKind> ParameterKinds;
 		public readonly string AuthorMode;
 		public readonly string TransferMode;
 		public readonly int TransferChannel;
@@ -447,10 +447,10 @@ public sealed class RpcDispatcherGenerator : IIncrementalGenerator
 			NamespaceName = "";
 			TypeModifiers = "";
 			TypeName = "";
-			BaseTypeFullNames = [];
+			BaseTypeFullNames = ImmutableArray<string>.Empty;
 			MethodName = "";
-			ParameterTypeFullNames = [];
-			ParameterKinds = [];
+			ParameterTypeFullNames = ImmutableArray<string>.Empty;
+			ParameterKinds = ImmutableArray<ArgKind>.Empty;
 			AuthorMode = "";
 			TransferMode = "";
 			TransferChannel = 0;

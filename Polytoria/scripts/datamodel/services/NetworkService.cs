@@ -77,6 +77,11 @@ public sealed partial class NetworkService : Instance
 	private bool _clientReady;
 	private readonly Dictionary<int, (int Count, double Time)> _loadProgress = [];
 
+	// Peers that already got the full transform and script data, which is requested once while joining
+	private readonly HashSet<int> _transformsServed = [];
+	private readonly HashSet<int> _scriptsServed = [];
+
+	private readonly Dictionary<string, NetworkedObject> _syncTargets = [];
 
 	// Rate limiters
 	private readonly Dictionary<int, RateLimiters> _peerRateLimiters = [];
@@ -190,6 +195,11 @@ public sealed partial class NetworkService : Instance
 		{
 			DisconnectSelf();
 		}
+		else if (IsServer)
+		{
+			// The engine frees the connections at exit, while the network thread would still be using them
+			NetInstance?.Shutdown();
+		}
 	}
 
 	private void InitNodes()
@@ -200,6 +210,13 @@ public sealed partial class NetworkService : Instance
 	private void SetupNetwork()
 	{
 		Root.ListenToNetworkService();
+
+		// The sync services are never renamed or moved, so their path only has to be worked out once
+		foreach (NetworkedObject sync in new NetworkedObject[] { TransformSync, PropSync, ReplicateSync, ScriptSync })
+		{
+			sync.FixedRpcTarget = sync.NetworkPath;
+			_syncTargets[sync.FixedRpcTarget] = sync;
+		}
 	}
 
 	private void SetupPeer()
@@ -238,7 +255,7 @@ public sealed partial class NetworkService : Instance
 				?? throw new NetworkException("Message is invalid");
 
 			NetworkedObject? netObj = null;
-			if (netMsg.Target.StartsWith("i:"))
+			if (netMsg.Target.StartsWith("i:", StringComparison.Ordinal))
 			{
 				string networkId = netMsg.Target[2..];
 				netObj = Root.GetNetObjectFromID(networkId);
@@ -248,7 +265,7 @@ public sealed partial class NetworkService : Instance
 					return;
 				}
 			}
-			else
+			else if (!_syncTargets.TryGetValue(netMsg.Target, out netObj))
 			{
 				netObj = Root.GetNetObj(netMsg.Target);
 			}
@@ -275,7 +292,9 @@ public sealed partial class NetworkService : Instance
 	private async void DispatchAfterReplcate(int fromPeer, InternalNetMsg.InternalNetMsgPayload netMsg, TransferMode tfm, NetworkedObject netObj)
 	{
 		await Globals.Singleton.WaitFrame();
-		if (!netObj.IsDeleted) DispatchMessage(fromPeer, netMsg, tfm, netObj);
+		// An object that left ServerHidden again has been replaced by a new one with the same ID
+		NetworkedObject? target = netObj.IsDeleted ? Root.GetNetObjectFromID(netObj.NetworkedObjectID) : netObj;
+		if (target != null) DispatchMessage(fromPeer, netMsg, tfm, target);
 	}
 
 	private async void DispatchWhenReady(int fromPeer, InternalNetMsg.InternalNetMsgPayload netMsg, TransferMode tfm, string networkId)
@@ -378,13 +397,17 @@ public sealed partial class NetworkService : Instance
 		}
 	}
 
-	public void CreateServer(int port = 24221)
+	/// <summary>
+	/// Starts hosting
+	/// </summary>
+	/// <param name="port">Port to listen on, 0 picks a free one</param>
+	/// <exception cref="NetworkException">The port can't be used</exception>
+	public void CreateServer(int port = 0)
 	{
 		Engine.MaxPhysicsStepsPerFrame = MaxServerPhysicsSteps;
 		SetupNetwork();
 		RuntimeHelpers.RunClassConstructor(typeof(PropSyncRegistry).TypeHandle);
 		InitNodes();
-		Root.ListenToNetworkService();
 
 		if (Globals.IsInGDEditor)
 		{
@@ -535,6 +558,8 @@ public sealed partial class NetworkService : Instance
 			_peerRateLimiters.Remove(peerID);
 		}
 		TransformSync.ForgetPeer(peerID);
+		_transformsServed.Remove(peerID);
+		_scriptsServed.Remove(peerID);
 
 		Player? plr = _players.GetPlayerFromPeerID(peerID);
 		if (plr != null)
@@ -545,7 +570,7 @@ public sealed partial class NetworkService : Instance
 			_players.InvokePlayerRemoved(plr);
 			plr.ForceDelete();
 
-			foreach (NetworkedObject obj in Root.NetworkObjects.Values)
+			foreach ((_, NetworkedObject obj) in Root.NetworkObjects)
 			{
 				if (obj is Physical p && p.NetTransformAuthority == peerID)
 				{
@@ -956,13 +981,20 @@ public sealed partial class NetworkService : Instance
 	[NetRpc(AuthorityMode.Any, TransferMode = TransferMode.Reliable)]
 	private void NetReqAllTransform()
 	{
+		if (!IsFirstRequestOfPlayer(RemoteSenderId, _transformsServed)) return;
 		TransformSync.SyncAllTransformToPeer(RemoteSenderId);
 	}
 
 	[NetRpc(AuthorityMode.Any, TransferMode = TransferMode.Reliable)]
 	private void NetReqAllScripts()
 	{
+		if (!IsFirstRequestOfPlayer(RemoteSenderId, _scriptsServed)) return;
 		ScriptSync.SyncScriptsToPeer(RemoteSenderId);
+	}
+
+	private bool IsFirstRequestOfPlayer(int peerID, HashSet<int> served)
+	{
+		return Root.Players.GetPlayerFromPeerID(peerID) != null && served.Add(peerID);
 	}
 
 	// Emit when localplayer is ready
@@ -1071,9 +1103,6 @@ public sealed partial class NetworkService : Instance
 	public partial class NetPropNetworkedObjectRef
 	{
 		[JsonInclude] public string NetID = null!;
-		[MemoryPackIgnore]
-		[JsonIgnore]
-		public PropSyncProp? TargetProp;
 	}
 
 	[MemoryPackable]

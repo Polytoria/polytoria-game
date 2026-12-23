@@ -16,6 +16,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Script = Polytoria.Datamodel.Script;
 
@@ -139,11 +140,13 @@ public class LuaMetatable : LuaObject
 
 	private static readonly Dictionary<PropertyInfo, PropertyAccessData> _propertyAccessCache = [];
 	private static readonly Dictionary<MethodInfo, MethodInvocationData> _methodInvocationCache = [];
+	private static readonly MemberEntry _missingMember = new() { Methods = ScriptService.MethodsCacheData.None, Overloads = new([]) };
 
 	private readonly Dictionary<(string, bool), int> _staticFunctionRefs = [];
 	private MemberEntry?[] _members = [];
 	private MemberEntry?[] _legacyMembers = [];
 	private readonly Dictionary<(string, bool), MemberEntry> _namedMembers = [];
+	private bool? _isInstantiable;
 
 	public LuaState Lua = null!;
 	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)]
@@ -155,120 +158,55 @@ public class LuaMetatable : LuaObject
 	public bool HasToString = false;
 	public bool HasCustomNameCall = false;
 
-	private async void AsyncExec(Script script, object? targetObject, LuaState state, MethodInfo targetMethod, Func<object?, object?[], object?>? invoker, object?[] args, TaskCompletionSource<int> tcs)
+	/// <param name="script">The script of the calling thread, which isn't always the one that looked up the method.</param>
+	private async Task<int> AsyncExec(Script script, bool compatibility, object? targetObject, LuaState state, MethodInfo targetMethod, Func<object?, object?[], object?>? invoker, object?[] args)
 	{
-		object invokeResult;
+		CancellationToken stopToken = script.LuauStopToken;
+		object? invokeResult;
 		try
 		{
-			invokeResult = (script.Compatibility
+			invokeResult = compatibility
 				? targetMethod.Invoke(targetObject, args)
-				: (invoker ?? throw new InvalidOperationException($"{targetMethod.Name} has no generated invoker"))(targetObject, args))!;
+				: (invoker ?? throw new InvalidOperationException($"{targetMethod.Name} has no generated invoker"))(targetObject, args);
 		}
 		catch (Exception ex)
 		{
-			tcs.TrySetException(ex.InnerException ?? ex);
-			return;
+			throw ex.InnerException ?? ex;
 		}
 
-		if (invokeResult is Task task)
+		if (invokeResult is not Task task)
+			return 0;
+
+		await task.WaitAsync(stopToken);
+
+		if (targetMethod.ReturnType == typeof(Task) || !LuauProvider.CanResume(script, state))
+			return 0;
+
+		if (task is Task<object?[]> objectArrayTask)
 		{
-			try
+			foreach (object? r in objectArrayTask.Result)
 			{
-				await task;
+				LangProvider.PushValueToLua(state, r);
 			}
-			catch (Exception ex)
-			{
-				tcs.TrySetException(ex);
-				return;
-			}
-
-			if (!script.ShouldContinue)
-			{
-				tcs.TrySetResult(0);
-				return;
-			}
-			Type returnType = targetMethod.ReturnType;
-
-			if (returnType == typeof(Task))
-			{
-				tcs.TrySetResult(0);
-				return;
-			}
-
-			// --------------- HANDLE TASK ---------------
-			if (returnType.IsGenericType && returnType.GetGenericTypeDefinition() == typeof(Task<>))
-			{
-				try
-				{
-					if (task is Task<int> intTask)
-					{
-						LangProvider.PushValueToLua(state, intTask.Result);
-					}
-					else if (task is Task<string> stringTask)
-					{
-						LangProvider.PushValueToLua(state, stringTask.Result);
-					}
-					else if (task is Task<bool> boolTask)
-					{
-						LangProvider.PushValueToLua(state, boolTask.Result);
-					}
-					else if (task is Task<object> objectTask)
-					{
-						LangProvider.PushValueToLua(state, objectTask.Result);
-					}
-					else if (task is Task<Instance> instanceTask)
-					{
-						LangProvider.PushValueToLua(state, instanceTask.Result);
-					}
-					else if (task is Task<NetworkedObject> netObjTask)
-					{
-						LangProvider.PushValueToLua(state, netObjTask.Result);
-					}
-					else if (task is Task<Clothing> clothingTask)
-					{
-						LangProvider.PushValueToLua(state, clothingTask.Result);
-					}
-					else if (task is Task<Accessory> accessoryTask)
-					{
-						LangProvider.PushValueToLua(state, accessoryTask.Result);
-					}
-					else if (task is Task<Tool> toolTask)
-					{
-						LangProvider.PushValueToLua(state, toolTask.Result);
-					}
-					else if (task is Task<HttpResponseData> responseTask)
-					{
-						LangProvider.PushValueToLua(state, responseTask.Result);
-					}
-					else if (task is Task<byte[]> byteArrayTask)
-					{
-						LangProvider.PushValueToLua(state, byteArrayTask.Result);
-					}
-					else if (task is Task<object?[]> objectArrayTask)
-					{
-						foreach (object? r in objectArrayTask.Result)
-						{
-							LangProvider.PushValueToLua(state, r);
-						}
-						tcs.TrySetResult(objectArrayTask.Result.Length);
-						return;
-					}
-					else
-					{
-						throw new NotSupportedException($"INTERNAL BUG: Task type {task.GetType()} is not supported in AOT");
-					}
-					tcs.TrySetResult(1);
-				}
-				catch (Exception ex)
-				{
-					tcs.TrySetException(ex.InnerException ?? ex);
-				}
-			}
+			return objectArrayTask.Result.Length;
 		}
-		else
+
+		LangProvider.PushValueToLua(state, task switch
 		{
-			tcs.TrySetResult(0);
-		}
+			Task<int> intTask => intTask.Result,
+			Task<string> stringTask => stringTask.Result,
+			Task<bool> boolTask => boolTask.Result,
+			Task<object> objectTask => objectTask.Result,
+			Task<Instance> instanceTask => instanceTask.Result,
+			Task<NetworkedObject> netObjTask => netObjTask.Result,
+			Task<Clothing> clothingTask => clothingTask.Result,
+			Task<Accessory> accessoryTask => accessoryTask.Result,
+			Task<Tool> toolTask => toolTask.Result,
+			Task<HttpResponseData> responseTask => responseTask.Result,
+			Task<byte[]> byteArrayTask => byteArrayTask.Result,
+			_ => throw new NotSupportedException($"INTERNAL BUG: Task type {task.GetType()} is not supported in AOT")
+		});
+		return 1;
 	}
 
 	public virtual int Index(IntPtr L)
@@ -332,7 +270,7 @@ public class LuaMetatable : LuaObject
 		// Handle Object.New for NetworkedObjects
 		if (key == "New")
 		{
-			if (TargetType.IsDefined(typeof(InstantiableAttribute)))
+			if (_isInstantiable ??= TargetType.IsDefined(typeof(InstantiableAttribute)))
 			{
 				if (TryPushStaticFunction(state, key, script.Compatibility))
 					return 1;
@@ -403,10 +341,10 @@ public class LuaMetatable : LuaObject
 				PT.PrintWarn($"{prop.Name} is obsolete. {accessData.ObsoleteMessage}");
 			}
 
-			object? value = script.Compatibility
-				? prop.GetValue(targetObject)
-				: (accessData.Getter ?? throw new InvalidOperationException($"{prop.Name} has no generated getter"))(targetObject!);
-			LangProvider.PushValueToLua(state, value);
+			if (script.Compatibility)
+				LangProvider.PushValueToLua(state, prop.GetValue(targetObject));
+			else
+				(accessData.Accessor ?? throw new InvalidOperationException($"{prop.Name} has no generated getter")).Push(LangProvider, state, targetObject!);
 
 			return 1;
 		}
@@ -469,6 +407,15 @@ public class LuaMetatable : LuaObject
 		{
 			if (member.HasSetter)
 			{
+				ScriptPropertyAccessor? accessor = member.Access.Accessor;
+
+				// Values that already have the right type don't need a conversion
+				if (!script.Compatibility && accessor?.TrySet(state, 3, targetObject!) == true)
+				{
+					LuauProvider.WriteBackInline(state, 1, targetObject);
+					return 0;
+				}
+
 				// Read value
 				object? propSetTo = LangProvider.LuaToObject(state, 3, getAsFunction: true);
 				object? convertedValue = ScriptService.ConvertToPropertyType(propSetTo, prop.PropertyType);
@@ -484,12 +431,11 @@ public class LuaMetatable : LuaObject
 				}
 				else
 				{
-					PropertyAccessData accessData = member.Access;
-					if (accessData.Setter == null)
+					if (accessor is not { CanSet: true })
 					{
 						throw new Exception("member " + prop.Name + " cannot be assigned to.");
 					}
-					accessData.Setter(targetObject!, convertedValue);
+					accessor.Set(targetObject!, convertedValue);
 				}
 				LuauProvider.WriteBackInline(state, 1, targetObject);
 				return 0;
@@ -572,10 +518,17 @@ public class LuaMetatable : LuaObject
 
 		for (int i = firstArgument; i <= top; i++)
 		{
-			args[argumentIndex++] = LangProvider.LuaToObject(state, i, methodInfos.ConvertParamsToGD, methodInfos.GetParamsAsFunction);
+			args[argumentIndex++] = ReadArgument(state, i, targetObject, methodInfos);
 		}
 
-		return ProcessMethod(state, script, methodInfos, member.Overloads, targetObject, key, args);
+		return ProcessMethod(state, script, member.Overloads, targetObject, key, args);
+	}
+
+	private object? ReadArgument(LuaState state, int index, object? targetObject, in ScriptService.MethodsCacheData methodInfos)
+	{
+		return targetObject is PTSignal
+			? LangProvider.LuaToSignalArgument(state, index)
+			: LangProvider.LuaToObject(state, index, methodInfos.ConvertParamsToGD, methodInfos.GetParamsAsFunction);
 	}
 
 	public int IndexWrapper(IntPtr L)
@@ -672,7 +625,7 @@ public class LuaMetatable : LuaObject
 			var attr = group.First().Attribute;
 			var methods = group.Select(x => x.Method).ToArray();
 			var stateInvoker = ScriptInterfaceInvokers.TryGetInvoker(methods[0]);
-			List<OverloadEntry> overloads = [];
+			OverloadSet overloads = new(methods);
 
 			HandlesLuaStateAttribute? handleLuaState = methods[0].GetCustomAttribute<HandlesLuaStateAttribute>();
 
@@ -773,11 +726,11 @@ public class LuaMetatable : LuaObject
 					Array.Resize(ref args, argIndex);
 				}
 
-				MethodInfo m = ResolveOverload(methods, overloads, args, out bool hasParams, out MethodInvocationData invocation) ?? throw new Exception("couldn't find metamethod with matching overload");
+				MethodInvocationData invocation = overloads.Resolve(args) ?? throw new Exception("couldn't find metamethod with matching overload");
 
 				try
 				{
-					val = invocation.Invoker is { } invoker ? invoker(targetObject, args) : m.Invoke(targetObject, args);
+					val = invocation.Invoker is { } invoker ? invoker(targetObject, args) : invocation.Method.Invoke(targetObject, args);
 
 					// Handle __iter: push an iterator function, nil, nil
 					if (attr.Metamethod is ScriptObjectMetamethod.Iter)
@@ -952,13 +905,13 @@ public class LuaMetatable : LuaObject
 		return false;
 	}
 
-	private int ProcessMethod(LuaState state, Script script, ScriptService.MethodsCacheData methodInfos, List<OverloadEntry> overloads, object? targetObject, string key, object?[] args)
+	private int ProcessMethod(LuaState state, Script script, OverloadSet overloads, object? targetObject, string key, object?[] args)
 	{
 		int argsCount = args.Length;
 
-		MethodInfo? targetMethod = ResolveOverload(methodInfos.Methods, overloads, args, out bool hasParams, out MethodInvocationData invocationData);
+		MethodInvocationData? invocationData = overloads.Resolve(args);
 
-		if (targetMethod == null)
+		if (invocationData == null)
 		{
 			if (!script.Compatibility)
 			{
@@ -971,6 +924,7 @@ public class LuaMetatable : LuaObject
 			return 0;
 		}
 
+		MethodInfo targetMethod = invocationData.Method;
 		bool methodIsStatic = targetMethod.IsStatic;
 
 		if (targetObject == null && !methodIsStatic)
@@ -990,25 +944,25 @@ public class LuaMetatable : LuaObject
 		}
 
 		// Prepare args array formatted for params
-		ParameterInfo[] parametersFinal = invocationData.Parameters;
+		Type[] parameterTypes = invocationData.ParameterTypes;
 		int callerParamIndex = invocationData.CallerParamIndex;
 
-		object?[] invokeArgs = new object?[parametersFinal.Length];
+		object?[] invokeArgs = new object?[parameterTypes.Length];
 
-		if (hasParams)
+		if (invocationData.HasParams)
 		{
-			int fixedParamCount = parametersFinal.Length - 1;
+			int fixedParamCount = parameterTypes.Length - 1;
 			int paramsCount = Math.Max(0, argsCount - fixedParamCount);
-			Type paramsElementType = parametersFinal[^1].ParameterType.GetElementType()!;
+			Type paramsElementType = parameterTypes[^1].GetElementType()!;
 
 			// Convert fixed args
 			for (int i = 0; i < fixedParamCount; i++)
-				invokeArgs[i] = ScriptService.ConvertToPropertyType(args[i], parametersFinal[i].ParameterType);
+				invokeArgs[i] = ScriptService.ConvertToPropertyType(args[i], parameterTypes[i]);
 
 			// Convert params args
-			Array paramsArray = new object[paramsCount];
+			object?[] paramsArray = new object?[paramsCount];
 			for (int i = 0; i < paramsCount; i++)
-				paramsArray.SetValue(ScriptService.ConvertToPropertyType(args[fixedParamCount + i], paramsElementType), i);
+				paramsArray[i] = ScriptService.ConvertToPropertyType(args[fixedParamCount + i], paramsElementType);
 
 			invokeArgs[^1] = paramsArray;
 		}
@@ -1016,19 +970,19 @@ public class LuaMetatable : LuaObject
 		{
 			// No params, just convert arguments
 			int argIndex = 0;
-			for (int i = 0; i < parametersFinal.Length; i++)
+			for (int i = 0; i < parameterTypes.Length; i++)
 			{
 				if (i == callerParamIndex)
 					continue; // Skip the caller parameter
 
 				if (argIndex < argsCount)
 				{
-					invokeArgs[i] = ScriptService.ConvertToPropertyType(args[argIndex], parametersFinal[i].ParameterType);
+					invokeArgs[i] = ScriptService.ConvertToPropertyType(args[argIndex], parameterTypes[i]);
 					argIndex++;
 				}
 				else
 				{
-					invokeArgs[i] = parametersFinal[i].HasDefaultValue ? parametersFinal[i].DefaultValue : null;
+					invokeArgs[i] = invocationData.DefaultValues[i];
 				}
 			}
 		}
@@ -1039,10 +993,8 @@ public class LuaMetatable : LuaObject
 
 		if (invocationData.IsAsync)
 		{
-			TaskCompletionSource<int> tcs = new();
-			LuauProvider.SetYieldTask(state, tcs.Task);
-			AsyncExec(script, targetObject, state, targetMethod, invocationData.Invoker, invokeArgs, tcs);
-			return state.Yield(1);
+			Script threadScript = LuauProvider.GetScriptInstance(state);
+			return LuauProvider.ReturnAsync(threadScript, state, AsyncExec(threadScript, script.Compatibility, targetObject, state, targetMethod, invocationData.Invoker, invokeArgs));
 		}
 		else
 		{
@@ -1064,27 +1016,38 @@ public class LuaMetatable : LuaObject
 		PropertyAccessData result = new(
 			scriptAttribute?.Permissions ?? ScriptPermissionFlags.None,
 			obsoleteAttribute?.Message,
-			ScriptInterfaceInvokers.TryGetGetter(property),
-			ScriptInterfaceInvokers.TryGetSetter(property));
+			ScriptInterfaceInvokers.TryGetAccessor(property));
 		_propertyAccessCache[property] = result;
 		return result;
 	}
 
 	private static MethodInvocationData GetMethodInvocationData(MethodInfo method)
 	{
-		if (_methodInvocationCache.TryGetValue(method, out MethodInvocationData cached))
+		if (_methodInvocationCache.TryGetValue(method, out MethodInvocationData? cached))
 			return cached;
 
 		ParameterInfo[] parameters = method.GetParameters();
+		ParameterInfo[] scriptParameters = [.. parameters.Where(p => !p.IsDefined(typeof(ScriptingCallerAttribute)))];
+		bool hasParams = scriptParameters.Length > 0 && scriptParameters[^1].IsDefined(typeof(ParamArrayAttribute));
 		ScriptMethodAttribute? scriptAttribute = method.GetCustomAttribute<ScriptMethodAttribute>();
 		Attributes.ObsoleteAttribute? obsoleteAttribute = method.GetCustomAttribute<Attributes.ObsoleteAttribute>();
-		MethodInvocationData result = new(
-			parameters,
-			Array.FindIndex(parameters, p => p.IsDefined(typeof(ScriptingCallerAttribute))),
-			scriptAttribute?.Permissions ?? ScriptPermissionFlags.None,
-			obsoleteAttribute?.Message,
-			ScriptService.IsAsyncMethod(method),
-			ScriptInterfaceInvokers.TryGetInvoker(method));
+		MethodInvocationData result = new()
+		{
+			Method = method,
+			ParameterTypes = Array.ConvertAll(parameters, p => p.ParameterType),
+			DefaultValues = Array.ConvertAll(parameters, p => p.HasDefaultValue ? p.DefaultValue : null),
+			CallerParamIndex = Array.FindIndex(parameters, p => p.IsDefined(typeof(ScriptingCallerAttribute))),
+			ScriptParameterTypes = Array.ConvertAll(scriptParameters, p => p.ParameterType),
+			HasParams = hasParams,
+			// Parameters that accept null can be left out as well
+			MinArguments = hasParams
+				? scriptParameters.Length - 1
+				: Array.FindLastIndex(scriptParameters, p => !p.HasDefaultValue && !IsNullableType(p.ParameterType)) + 1,
+			Permissions = scriptAttribute?.Permissions ?? ScriptPermissionFlags.None,
+			ObsoleteMessage = obsoleteAttribute?.Message,
+			IsAsync = ScriptService.IsAsyncMethod(method),
+			Invoker = ScriptInterfaceInvokers.TryGetInvoker(method),
+		};
 		_methodInvocationCache[method] = result;
 		return result;
 	}
@@ -1118,7 +1081,7 @@ public class LuaMetatable : LuaObject
 			bool skipFirstArgument = false;
 			if (top > 0)
 			{
-				firstArgument = LangProvider.LuaToObject(state, 1, methodInfos.ConvertParamsToGD, methodInfos.GetParamsAsFunction);
+				firstArgument = ReadArgument(state, 1, targetObject, methodInfos);
 				skipFirstArgument = firstArgument == targetObject;
 			}
 
@@ -1129,10 +1092,10 @@ public class LuaMetatable : LuaObject
 
 			for (int i = 2; i <= top; i++)
 			{
-				args[argumentIndex++] = LangProvider.LuaToObject(state, i, methodInfos.ConvertParamsToGD, methodInfos.GetParamsAsFunction);
+				args[argumentIndex++] = ReadArgument(state, i, targetObject, methodInfos);
 			}
 
-			return ProcessMethod(state, caller, methodInfos, member.Overloads, targetObject, key, args);
+			return ProcessMethod(state, caller, member.Overloads, targetObject, key, args);
 		}
 
 		int safeMethodFunc(IntPtr L)
@@ -1189,7 +1152,7 @@ public class LuaMetatable : LuaObject
 
 		PropertyInfo? prop = ScriptService.GetScriptPropertyOfName(TargetType, key, compatibility);
 		ScriptService.MethodsCacheData methods = ScriptService.ResolveMethods(TargetType, key, compatibility);
-		MemberEntry member = new()
+		MemberEntry member = prop == null && methods.Methods.Length == 0 ? _missingMember : new()
 		{
 			Property = prop,
 			Access = prop != null ? GetPropertyAccessData(prop) : default,
@@ -1197,6 +1160,7 @@ public class LuaMetatable : LuaObject
 			HasSetter = prop?.GetSetMethod() != null,
 			Methods = methods,
 			HandlesLuaState = methods.Methods.Length > 0 && methods.Methods[0].IsDefined(typeof(HandlesLuaStateAttribute)),
+			Overloads = new(methods.Methods),
 		};
 
 		if (atom >= 0)
@@ -1205,96 +1169,12 @@ public class LuaMetatable : LuaObject
 				Array.Resize(ref members, Math.Max(atom + 1, members.Length * 2));
 			members[atom] = member;
 		}
-		else if (prop != null || methods.Methods.Length > 0)
+		else if (member != _missingMember)
 		{
 			_namedMembers[(key, compatibility)] = member;
 		}
 
 		return member;
-	}
-
-	private static MethodInfo? ResolveOverload(MethodInfo[] methods, List<OverloadEntry> entries, object?[] args, out bool hasParams, out MethodInvocationData invocation)
-	{
-		hasParams = false;
-		invocation = default;
-		if (methods.Length == 0) return null;
-
-		foreach (OverloadEntry entry in entries)
-		{
-			if (entry.Matches(args))
-			{
-				hasParams = entry.HasParams;
-				invocation = entry.Invocation;
-				return entry.Method;
-			}
-		}
-
-		MethodInfo? result = ResolveOverloadUncached(methods, args, out hasParams);
-		if (result != null)
-			invocation = GetMethodInvocationData(result);
-		if (entries.Count < 16)
-			entries.Add(new(Array.ConvertAll(args, static a => a?.GetType()), result, hasParams, invocation));
-		return result;
-	}
-
-	private static MethodInfo? ResolveOverloadUncached(MethodInfo[] methods, object?[] args, out bool hasParams)
-	{
-		hasParams = false;
-
-		foreach (var m in methods)
-		{
-			ParameterInfo[] parameters = m.GetParameters();
-			ParameterInfo[] eligible = [.. parameters.Where(p => !p.IsDefined(typeof(ScriptingCallerAttribute)))];
-
-			bool isParams = eligible.Length > 0 && Attribute.IsDefined(eligible[^1], typeof(ParamArrayAttribute));
-			int fixedCount = isParams ? eligible.Length - 1 : eligible.Length;
-
-			// Arity checks
-			if (!isParams && args.Length > eligible.Length) continue;
-			if (isParams && args.Length < fixedCount) continue;
-
-			// Type compatibility
-			bool compatible = true;
-
-			// All fixed params beyond args must have defaults
-			for (int i = args.Length; i < fixedCount; i++)
-			{
-				if (!eligible[i].HasDefaultValue)
-				{
-					// Allow missing args if the param accepts null
-					Type pt = eligible[i].ParameterType;
-					bool acceptsNull = !pt.IsValueType || Nullable.GetUnderlyingType(pt) != null;
-					if (!acceptsNull) { compatible = false; break; }
-				}
-			}
-
-			for (int i = 0; i < args.Length; i++)
-			{
-				Type paramType = (isParams && i >= fixedCount)
-					? eligible[^1].ParameterType.GetElementType()!
-					: eligible[i].ParameterType;
-
-				object? arg = args[i];
-				if (arg is null)
-				{
-					if (!paramType.IsClass && Nullable.GetUnderlyingType(paramType) == null)
-					{ compatible = false; break; }
-				}
-				else
-				{
-					if (!paramType.IsAssignableFrom(arg.GetType()) &&
-						!ScriptService.IsObjectConvertible(arg, paramType))
-					{ compatible = false; break; }
-				}
-			}
-
-			if (!compatible) continue;
-
-			hasParams = isParams;
-			return m;
-		}
-
-		return null;
 	}
 
 	private sealed class MemberEntry
@@ -1305,10 +1185,44 @@ public class LuaMetatable : LuaObject
 		public bool HasSetter;
 		public ScriptService.MethodsCacheData Methods;
 		public bool HandlesLuaState;
-		public readonly List<OverloadEntry> Overloads = [];
+		public required OverloadSet Overloads;
 	}
 
-	private readonly record struct OverloadEntry(Type?[] ArgTypes, MethodInfo? Method, bool HasParams, MethodInvocationData Invocation)
+	/// <summary>
+	/// Picks the first method that accepts a list of arguments
+	/// </summary>
+	internal sealed class OverloadSet(MethodInfo[] methods)
+	{
+		private readonly List<OverloadEntry> _entries = [];
+
+		public MethodInvocationData? Resolve(object?[] args)
+		{
+			foreach (OverloadEntry entry in _entries)
+			{
+				if (entry.Matches(args))
+					return entry.Invocation;
+			}
+
+			bool dependsOnValues = false;
+			MethodInvocationData? result = null;
+			foreach (MethodInfo method in methods)
+			{
+				MethodInvocationData candidate = GetMethodInvocationData(method);
+				if (candidate.Accepts(args, ref dependsOnValues))
+				{
+					result = candidate;
+					break;
+				}
+			}
+
+			// Other values of the same types may still be accepted, so a failure is only kept if it doesn't depend on them
+			if ((result != null || !dependsOnValues) && _entries.Count < 16)
+				_entries.Add(new(Array.ConvertAll(args, static a => a?.GetType()), result, dependsOnValues));
+			return result;
+		}
+	}
+
+	private readonly record struct OverloadEntry(Type?[] ArgTypes, MethodInvocationData? Invocation, bool DependsOnValues)
 	{
 		public bool Matches(object?[] args)
 		{
@@ -1317,21 +1231,60 @@ public class LuaMetatable : LuaObject
 			for (int i = 0; i < args.Length; i++)
 				if (ArgTypes[i] != args[i]?.GetType()) return false;
 
-			return true;
+			// Keep the method for as long as it accepts the arguments, even if an earlier one would do so too.
+			// Otherwise a stat that has been set to a text would turn into a number as soon as the text is numeric.
+			bool dependsOnValues = false;
+			return !DependsOnValues || Invocation!.Accepts(args, ref dependsOnValues);
 		}
 	}
 
 	private readonly record struct PropertyAccessData(
 		ScriptPermissionFlags Permissions,
 		string? ObsoleteMessage,
-		Func<object, object?>? Getter,
-		Action<object, object?>? Setter);
+		ScriptPropertyAccessor? Accessor);
 
-	private readonly record struct MethodInvocationData(
-		ParameterInfo[] Parameters,
-		int CallerParamIndex,
-		ScriptPermissionFlags Permissions,
-		string? ObsoleteMessage,
-		bool IsAsync,
-		Func<object?, object?[], object?>? Invoker);
+	internal sealed class MethodInvocationData
+	{
+		public required MethodInfo Method { get; init; }
+		public required Type[] ParameterTypes { get; init; }
+		public required object?[] DefaultValues { get; init; }
+		public required int CallerParamIndex { get; init; }
+		/// <summary>
+		/// Types of the parameters that are filled from the script, which is all but the caller
+		/// </summary>
+		public required Type[] ScriptParameterTypes { get; init; }
+		public required bool HasParams { get; init; }
+		public required int MinArguments { get; init; }
+		public required ScriptPermissionFlags Permissions { get; init; }
+		public required string? ObsoleteMessage { get; init; }
+		public required bool IsAsync { get; init; }
+		public required Func<object?, object?[], object?>? Invoker { get; init; }
+
+		/// <param name="dependsOnValues">Set to true if other arguments of the same types may get a different result</param>
+		public bool Accepts(object?[] args, ref bool dependsOnValues)
+		{
+			if (args.Length < MinArguments || (!HasParams && args.Length > ScriptParameterTypes.Length))
+				return false;
+
+			for (int i = 0; i < args.Length; i++)
+			{
+				Type paramType = HasParams && i >= ScriptParameterTypes.Length - 1
+					? ScriptParameterTypes[^1].GetElementType()!
+					: ScriptParameterTypes[i];
+
+				if (args[i] is not { } arg)
+				{
+					if (!paramType.IsClass && Nullable.GetUnderlyingType(paramType) == null)
+						return false;
+				}
+				else if (!paramType.IsAssignableFrom(arg.GetType()) &&
+					!ScriptService.IsObjectConvertible(arg, paramType, ref dependsOnValues))
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+	}
 }

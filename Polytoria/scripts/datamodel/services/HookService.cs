@@ -57,13 +57,13 @@ public sealed partial class HookService : Instance
 
 	private void OnFramePreDraw()
 	{
-		if (!GodotObject.IsInstanceValid(GDNode)) return;
+		if (!PreRendered.HasConnections || !GodotObject.IsInstanceValid(GDNode)) return;
 		PreRendered.Invoke(GDNode.GetProcessDeltaTime());
 	}
 
 	private void OnFramePostDraw()
 	{
-		if (!GodotObject.IsInstanceValid(GDNode)) return;
+		if (!PostRendered.HasConnections || !GodotObject.IsInstanceValid(GDNode)) return;
 		PostRendered.Invoke(GDNode.GetProcessDeltaTime());
 	}
 }

@@ -26,7 +26,7 @@ public partial class BuiltInAudioAsset : AudioAsset
 		}
 	}
 
-	private readonly Dictionary<BuiltInAudioPresetEnum, string> AudioMapping = new()
+	private static readonly Dictionary<BuiltInAudioPresetEnum, string> AudioMapping = new()
 	{
 		{ BuiltInAudioPresetEnum.Jump, "jump.ogg" },
 		{ BuiltInAudioPresetEnum.Explosion, "explosion.ogg" },

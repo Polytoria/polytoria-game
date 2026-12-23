@@ -17,6 +17,7 @@ using Polytoria.Shared;
 using Polytoria.Utils;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Linq;
 using Polytoria.Networking;
@@ -66,6 +67,7 @@ public sealed partial class World : Instance
 	private int _worldID = 0;
 	private bool _serverUnderLoad = false;
 	private readonly ConcurrentDictionary<string, List<TaskCompletionSource<NetworkedObject?>>> _pendingRequests = [];
+	internal int PendingNetObjectsCount => _pendingRequests.Count;
 	private readonly ConcurrentDictionary<string, List<TaskCompletionSource<NetworkedObject?>>> _pendingReadyRequests = [];
 
 	internal int WorldSessionID = 0;
@@ -81,7 +83,6 @@ public sealed partial class World : Instance
 
 	public SessionTypeEnum SessionType { get; set; } = SessionTypeEnum.Client;
 
-	// TODO: Server Vitals/world properties doesn't work yet, make it work
 	[ScriptProperty, SyncVar]
 	public bool IsLegacyWorld
 	{
@@ -105,6 +106,7 @@ public sealed partial class World : Instance
 	}
 
 	public bool IsLoaded { get; private set; }
+	internal bool ClientScriptsDispatched { get; private set; }
 
 	public event Action<Instance>? InstanceEnteredTree;
 	public event Action<Instance>? InstanceExitingTree;
@@ -112,38 +114,51 @@ public sealed partial class World : Instance
 	internal event Action<APIPlaceInfo>? WorldInfoReady;
 	internal event Action<APIPlaceMedia[]>? WorldMediaReady;
 
-	public Environment Environment => FindChild<Environment>("Environment")!;
-	public Players Players => FindChild<Players>("Players")!;
-	public Lighting Lighting => FindChild<Lighting>("Lighting")!;
-	public PlayerDefaults PlayerDefaults => FindChild<PlayerDefaults>("PlayerDefaults")!;
-	public ScriptService ScriptService => FindChild<ScriptService>("ScriptService")!;
-	public Hidden Hidden => FindChild<Hidden>("Hidden")!;
-	public ServerHidden ServerHidden => FindChild<ServerHidden>("ServerHidden")!;
-	public PlayerGUI PlayerGUI => FindChild<PlayerGUI>("PlayerGUI")!;
-	public ChatService Chat => FindChild<ChatService>("Chat")!;
-	public InputService Input => FindChild<InputService>("Input")!;
-	public FilterService Filter => FindChild<FilterService>("Filter")!;
-	public AssetsService Assets => FindChild<AssetsService>("Assets")!;
-	public AchievementsService Achievements => FindChild<AchievementsService>("Achievements")!;
-	public CoreUIService CoreUI => FindChild<CoreUIService>("CoreUI")!;
-	public Stats Stats => FindChild<Stats>("Stats")!;
-	public Teams Teams => FindChild<Teams>("Teams")!;
-	public DatastoreService Datastore => FindChild<DatastoreService>("Datastore")!;
-	public HttpService Http => FindChild<HttpService>("Http")!;
-	public InsertService Insert => FindChild<InsertService>("Insert")!;
-	public PurchasesService Purchases => FindChild<PurchasesService>("Purchases")!;
-	public TweenService Tween => FindChild<TweenService>("Tween")!;
-	public CaptureService Capture => FindChild<CaptureService>("Capture")!;
-	public PresenceService Presence => FindChild<PresenceService>("Presence")!;
-	public PreferencesService Preferences => FindChild<PreferencesService>("Preferences")!;
-	public IOService IO => FindChild<IOService>("IO")!;
-	public WorldsService Worlds => FindChild<WorldsService>("Worlds")!;
-	public SocialService Social => FindChild<SocialService>("Social")!;
-	public HookService Hooks => FindChild<HookService>("Hooks")!;
+	public Environment Environment => GetService(ref field, "Environment");
+	public Players Players => GetService(ref field, "Players");
+	public Lighting Lighting => GetService(ref field, "Lighting");
+	public PlayerDefaults PlayerDefaults => GetService(ref field, "PlayerDefaults");
+	public ScriptService ScriptService => GetService(ref field, "ScriptService");
+	public Hidden Hidden => GetService(ref field, "Hidden");
+	public ServerHidden ServerHidden => GetService(ref field, "ServerHidden");
+	public PlayerGUI PlayerGUI => GetService(ref field, "PlayerGUI");
+	public ChatService Chat => GetService(ref field, "Chat");
+	public InputService Input => GetService(ref field, "Input");
+	public FilterService Filter => GetService(ref field, "Filter");
+	public AssetsService Assets => GetService(ref field, "Assets");
+	public AchievementsService Achievements => GetService(ref field, "Achievements");
+	public CoreUIService CoreUI => GetService(ref field, "CoreUI");
+	public Stats Stats => GetService(ref field, "Stats");
+	public Teams Teams => GetService(ref field, "Teams");
+	public DatastoreService Datastore => GetService(ref field, "Datastore");
+	public HttpService Http => GetService(ref field, "Http");
+	public InsertService Insert => GetService(ref field, "Insert");
+	public PurchasesService Purchases => GetService(ref field, "Purchases");
+	public TweenService Tween => GetService(ref field, "Tween");
+	public CaptureService Capture => GetService(ref field, "Capture");
+	public PresenceService Presence => GetService(ref field, "Presence");
+	public PreferencesService Preferences => GetService(ref field, "Preferences");
+	public IOService IO => GetService(ref field, "IO");
+	public WorldsService Worlds => GetService(ref field, "Worlds");
+	public SocialService Social => GetService(ref field, "Social");
+	public HookService Hooks => GetService(ref field, "Hooks");
 #if CREATOR
-	public CreatorContextService CreatorContext => FindChild<CreatorContextService>("CreatorContext")!;
+	public CreatorContextService CreatorContext => GetService(ref field, "CreatorContext");
 #endif
-	public Temporary TemporaryContainer => FindChild<Temporary>("Temporary")!;
+	public Temporary TemporaryContainer => GetService(ref field, "Temporary");
+
+	/// <summary>
+	/// Keeps the last result, it is looked up again when it was renamed, moved or deleted
+	/// </summary>
+	private T GetService<T>(ref T? service, string name) where T : Instance
+	{
+		if (service == null || service.IsDeleted || service.NetworkParent != this || service.Name != name)
+		{
+			service = FindChild<T>(name);
+		}
+
+		return service!;
+	}
 
 	internal NetworkService Network { get; set; } = null!;
 	internal DatamodelBridge Bridge { get; set; } = null!;
@@ -194,6 +209,7 @@ public sealed partial class World : Instance
 			if (_worldID != 0)
 			{
 				FetchWorldInfo();
+				FetchWorldMedia();
 			}
 		}
 	}
@@ -475,6 +491,7 @@ public sealed partial class World : Instance
 		if (netObj is Instance instance)
 		{
 			InstanceEnteredTree?.Invoke(instance);
+			instance.CountedInTree = true;
 			InstanceCount++;
 		}
 	}
@@ -484,6 +501,10 @@ public sealed partial class World : Instance
 		if (netObj is Instance instance)
 		{
 			InstanceExitingTree?.Invoke(instance);
+
+			// Instances that never became ready were not counted
+			if (!instance.CountedInTree) return;
+			instance.CountedInTree = false;
 			InstanceCount--;
 		}
 	}
@@ -545,7 +566,9 @@ public sealed partial class World : Instance
 		List<TaskCompletionSource<NetworkedObject?>> waiters = pending.GetOrAdd(networkID, _ => []);
 		lock (waiters) waiters.Add(tcs);
 
-		await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs));
+		using CancellationTokenSource timeout = new();
+		await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs, timeout.Token));
+		timeout.Cancel();
 
 		lock (waiters)
 		{
@@ -606,6 +629,7 @@ public sealed partial class World : Instance
 		if (IsLoaded) return;
 		Callable.From(() =>
 		{
+			if (IsLoaded) return;
 			IsLoaded = true;
 			Loaded?.Invoke();
 		}).CallDeferred();
@@ -613,19 +637,40 @@ public sealed partial class World : Instance
 
 	private async void FetchWorldInfo()
 	{
-		WorldInfo = await PolyAPI.GetWorldFromID(WorldID);
-		if (WorldInfo.HasValue)
+		try
 		{
-			// Set Window title to game name
-			DisplayServer.WindowSetTitle($"{TitleEllipsis(WorldInfo.Value.Name, 50)} - Polytoria v{Globals.AppVersion}");
+			APIPlaceInfo info = await PolyAPI.WithRetry(this, () => PolyAPI.GetWorldFromID(WorldID));
+			if (IsDeleted) return;
+			WorldInfo = info;
 
-			WorldInfoReady?.Invoke(WorldInfo.Value);
+			// Set Window title to game name
+			DisplayServer.WindowSetTitle($"{TitleEllipsis(info.Name, 50)} - Polytoria v{Globals.AppVersion}");
+
+			WorldInfoReady?.Invoke(info);
 		}
-		WorldMedia = await PolyAPI.GetWorldMedia(WorldID);
-		if (WorldMedia != null && WorldMedia.Length != 0)
+		catch (Exception ex)
 		{
-			FirstWorldMedia = WorldMedia[0].Id;
-			WorldMediaReady?.Invoke(WorldMedia);
+			if (!IsDeleted) PT.PrintErrV("Failed to fetch world info: ", ex);
+		}
+	}
+
+	private async void FetchWorldMedia()
+	{
+		try
+		{
+			APIPlaceMedia[]? media = await PolyAPI.WithRetry(this, () => PolyAPI.GetWorldMedia(WorldID));
+			if (IsDeleted) return;
+			WorldMedia = media;
+
+			if (media != null && media.Length != 0)
+			{
+				FirstWorldMedia = media[0].Id;
+				WorldMediaReady?.Invoke(media);
+			}
+		}
+		catch (Exception ex)
+		{
+			if (!IsDeleted) PT.PrintErrV("Failed to fetch world media: ", ex);
 		}
 	}
 
@@ -636,6 +681,7 @@ public sealed partial class World : Instance
 	internal void DispatchClientScriptRun()
 	{
 		PT.Print("Dispatch Client run");
+		ClientScriptsDispatched = true;
 		ClientScriptRunDispatch?.Invoke();
 	}
 
@@ -990,7 +1036,7 @@ public sealed partial class World : Instance
 		{
 			Children[i].Index = i;
 #if CREATOR
-			Explorer.Move(Children[i], i);
+			Explorer.Move(Children[i]);
 #endif
 			if (Children[i].GDNode != null)
 			{

@@ -17,7 +17,8 @@ public partial class UILeaderboardUserOptions : Control
 	[Export] private Button _muteBtn = null!;
 	[Export] private Control _loaderView = null!;
 	public bool Active { get; private set; } = false;
-	public UILeaderboardUserItem? Target;
+	public Player? Target;
+	private UILeaderboard _leaderboard = null!;
 	private World _root = null!;
 	private int _lastReq = 0;
 
@@ -34,21 +35,21 @@ public partial class UILeaderboardUserOptions : Control
 	private void OnMute()
 	{
 		if (Target == null) return;
-		Target.TargetPlayer.IsMuted = !Target.TargetPlayer.IsMuted;
+		Target.IsMuted = !Target.IsMuted;
 		Disappear();
 	}
 
 	private void OnAddFriend()
 	{
 		if (Target == null) return;
-		_root.Social.LocalSendFriendshipRequest(Target.TargetPlayer, Datamodel.Services.SocialService.FriendshipRequestType.Friend);
+		_root.Social.LocalSendFriendshipRequest(Target, Datamodel.Services.SocialService.FriendshipRequestType.Friend);
 		Disappear();
 	}
 
 	private void OnRemoveFriend()
 	{
 		if (Target == null) return;
-		_root.Social.LocalSendFriendshipRequest(Target.TargetPlayer, Datamodel.Services.SocialService.FriendshipRequestType.Unfriend);
+		_root.Social.LocalSendFriendshipRequest(Target, Datamodel.Services.SocialService.FriendshipRequestType.Unfriend);
 		Disappear();
 	}
 
@@ -57,7 +58,7 @@ public partial class UILeaderboardUserOptions : Control
 		if (Target == null) return;
 
 		// Open profile on Polytoria
-		OS.ShellOpen($"https://polytoria.com/u/{Target.TargetPlayer.Name}");
+		OS.ShellOpen($"https://polytoria.com/u/{Target.Name}");
 
 		Disappear();
 	}
@@ -73,8 +74,9 @@ public partial class UILeaderboardUserOptions : Control
 		if (Active) return;
 		_lastReq++;
 		Active = true;
-		Target = item;
-		_root = Target.Leaderboard.CoreUI.Root;
+		Target = item.TargetPlayer;
+		_leaderboard = item.Leaderboard;
+		_root = _leaderboard.CoreUI.Root;
 
 		_muteBtn.Visible = !item.TargetPlayer.IsLocal;
 		_muteBtn.Text = item.TargetPlayer.IsMuted ? "Unmute" : "Mute";
@@ -115,7 +117,8 @@ public partial class UILeaderboardUserOptions : Control
 		{
 			if (!_optionsLayout.GetGlobalRect().HasPoint(btn.GlobalPosition))
 			{
-				if (Target != null && Target.GetGlobalRect().HasPoint(btn.GlobalPosition))
+				// The row is looked up each time, because a refresh replaces all rows
+				if (Target != null && _leaderboard.GetUserItem(Target)?.GetGlobalRect().HasPoint(btn.GlobalPosition) == true)
 				{
 					return; // Click was on the target item, ignore
 				}

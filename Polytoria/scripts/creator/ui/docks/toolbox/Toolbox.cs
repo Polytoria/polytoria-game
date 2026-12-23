@@ -6,6 +6,7 @@ using Godot;
 using Polytoria.Schemas.API;
 using Polytoria.Shared;
 using Polytoria.Utils;
+using System;
 
 namespace Polytoria.Creator.UI;
 
@@ -28,6 +29,9 @@ public sealed partial class Toolbox : Control
 	public int MaxPage = 1;
 	public string SearchQuery = "";
 	public ToolboxCard? SoundPreviewingCard;
+
+	private int _lastQueryId = 0;
+	private bool _queryFailed = false;
 
 	public override void _Ready()
 	{
@@ -70,7 +74,7 @@ public sealed partial class Toolbox : Control
 
 	private void OnSearch()
 	{
-		if (SearchQuery == _searchEdit.Text) return;
+		if (SearchQuery == _searchEdit.Text && !_queryFailed) return;
 		SearchQuery = _searchEdit.Text;
 		CurrentPage = 1;
 		Refresh();
@@ -115,23 +119,42 @@ public sealed partial class Toolbox : Control
 		_pagNavNext.Disabled = true;
 		_pagNavPrev.Disabled = true;
 
-		APILibraryResponse res = await PolyAPI.GetLibrary(QueryType, CurrentPage, SearchQuery);
-		MaxPage = res.Meta.LastPage;
+		int queryId = ++_lastQueryId;
+		LibraryQueryTypeEnum queryType = QueryType;
+		APILibraryItem[] items = [];
+		int maxPage = MaxPage;
+		bool failed = false;
+		try
+		{
+			APILibraryResponse res = await PolyAPI.GetLibrary(queryType, CurrentPage, SearchQuery);
+			items = res.Data;
+			maxPage = res.Meta.LastPage;
+			PT.Print("Query Complete!");
+		}
+		catch (Exception ex)
+		{
+			PT.PrintErr("Toolbox query failed: ", ex.Message);
+			failed = true;
+		}
+
+		// A newer query shows its own results
+		if (queryId != _lastQueryId || !IsInstanceValid(this)) return;
+
+		MaxPage = maxPage;
+		_queryFailed = failed;
 
 		_pagNavPrev.Disabled = CurrentPage == 1;
 		_pagNavNext.Disabled = CurrentPage >= MaxPage;
 
-		PT.Print("Query Complete!");
-
 		_loaderView.Visible = false;
 
-		_noResultView.Visible = res.Data.Length == 0;
+		_noResultView.Visible = items.Length == 0;
 
-		foreach (APILibraryItem item in res.Data)
+		foreach (APILibraryItem item in items)
 		{
 			ToolboxCard card = Globals.CreateInstanceFromScene<ToolboxCard>(ToolboxCardPath);
 			card.ItemData = item;
-			card.ItemType = QueryType;
+			card.ItemType = queryType;
 			card.ToolboxParent = this;
 			_resultsContainer.AddChild(card);
 		}

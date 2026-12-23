@@ -23,17 +23,10 @@ public sealed partial class Decal : Dynamic
 		get => _asset;
 		set
 		{
-			if (_asset != null && _asset != value)
-			{
-				_asset.ResourceLoaded -= OnResourceLoaded;
-				_asset.UnlinkFrom(this);
-			}
-			_asset = value;
+			ResourceAsset.Assign(ref _asset, value, this, OnResourceLoaded);
 			OnResourceLoaded(null);
 			if (_asset != null)
 			{
-				_asset.LinkTo(this);
-				_asset.ResourceLoaded += OnResourceLoaded;
 				if (_asset.IsResourceLoaded && _asset.Resource != null)
 				{
 					OnResourceLoaded(_asset.Resource);

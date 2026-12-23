@@ -4,7 +4,7 @@
 
 using Godot;
 using Polytoria.Datamodel;
-using Polytoria.Datamodel.Resources;
+using Polytoria.Shared.AssetLoaders;
 using Polytoria.Utils;
 
 namespace Polytoria.Client.UI;
@@ -24,9 +24,6 @@ public sealed partial class UIMenuOverview : UIMenuViewBase
 	[Export] private Button _respawnButton = null!;
 	[Export] private Button _leaveButton = null!;
 	[Export] private Button _reportButton = null!;
-
-	private PTImageAsset? _userAvatarImage;
-	private PTImageAsset? _placeThumbnailImage;
 
 	public override void _Ready()
 	{
@@ -83,11 +80,7 @@ public sealed partial class UIMenuOverview : UIMenuViewBase
 			_placeTypeLabel.Text = root.WorldInfo.Value.Genre.Capitalize();
 			_placeCreatorLabel.Text = "By " + root.WorldInfo.Value.Creator.Name;
 
-			_placeThumbnailImage = new();
-			_placeThumbnailImage.ResourceLoaded += OnWorldThumbnailLoaded;
-			_placeThumbnailImage.ImageType = ImageTypeEnum.WorldThumbnail;
-			_placeThumbnailImage.ImageID = (uint)root.FirstWorldMedia;
-			_placeThumbnailImage.LoadResource();
+			_placeThumbnailRect.LoadImageAsset(ResourceType.PlaceThumbnail, (uint)root.FirstWorldMedia);
 		}
 		else
 		{
@@ -104,15 +97,7 @@ public sealed partial class UIMenuOverview : UIMenuViewBase
 		}
 
 		_statPlayerNameLabel.Text = root.Players.LocalPlayer.Name;
-
-		if (_userAvatarImage == null)
-		{
-			_userAvatarImage = new();
-			_userAvatarImage.ResourceLoaded += OnAvatarImageLoaded;
-			_userAvatarImage.ImageType = ImageTypeEnum.UserAvatar;
-			_userAvatarImage.ImageID = (uint)root.Players.LocalPlayer.UserID;
-			_userAvatarImage.LoadResource();
-		}
+		_statPlayerImage.LoadImageAsset(ResourceType.UserThumbnail, (uint)root.Players.LocalPlayer.UserID);
 
 		if (Menu.CoreUI.Service.CanRespawn)
 		{
@@ -128,16 +113,6 @@ public sealed partial class UIMenuOverview : UIMenuViewBase
 		}
 
 		base.ShowView();
-	}
-
-	private void OnWorldThumbnailLoaded(Resource resource)
-	{
-		_placeThumbnailRect.Texture = (Texture2D)resource;
-	}
-
-	private void OnAvatarImageLoaded(Resource resource)
-	{
-		_statPlayerImage.Texture = (Texture2D)resource;
 	}
 
 	public override void _Process(double delta)

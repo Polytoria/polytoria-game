@@ -67,7 +67,8 @@ public sealed class PropSyncGenerator : IIncrementalGenerator
 		context.RegisterSourceOutput(syncVarProps.Combine(editableProps).Combine(dtoMatch), static (spc, data) =>
 		{
 			var ((syncVarEntries, editableEntries), dtoMatchResult) = data;
-			var (dtoMatchLookup, dtoConflicts) = dtoMatchResult;
+			var (dtoMatches, dtoConflicts) = dtoMatchResult;
+			var dtoMatchLookup = dtoMatches.ToDictionary(static m => m.SourceType, static m => (m.Dto, m.ConvertMethod), StringComparer.Ordinal);
 
 			foreach (var (sourceType, first, second) in dtoConflicts)
 				spc.ReportDiagnostic(Diagnostic.Create(_conflictingDtoRule, Location.None, sourceType, first, second));
@@ -196,7 +197,7 @@ public sealed class PropSyncGenerator : IIncrementalGenerator
 		bool arrayElementTypedSafe = type is IArrayTypeSymbol array && IsTypedSafeElement(array.ElementType);
 		bool valueTypeMemoryPackable = type.IsValueType && HasMemoryPackableAttribute(type);
 
-		return new PropTypeFacts(isObjectRef, isEnum, specialTypeEligible, isArray, arrayElementTypedSafe, valueTypeMemoryPackable);
+		return new PropTypeFacts(isObjectRef, isEnum, specialTypeEligible, isArray, arrayElementTypedSafe, valueTypeMemoryPackable, type.IsValueType);
 	}
 
 	private static PropKind ResolveKind(in PropEntry entry, IReadOnlyDictionary<string, (string Dto, string ConvertMethod)> dtoMatch)
@@ -221,13 +222,13 @@ public sealed class PropSyncGenerator : IIncrementalGenerator
 	private static bool HasMemoryPackableAttribute(ITypeSymbol type) =>
 		type.GetAttributes().Any(static a => a.AttributeClass?.Name == MemoryPackableAttributeFullName);
 
-	private static (ImmutableDictionary<string, (string Dto, string ConvertMethod)> Map, ImmutableArray<(string SourceType, string First, string Second)> Conflicts) BuildDtoMatch(Compilation compilation)
+	private static (EquatableArray<(string SourceType, string Dto, string ConvertMethod)> Matches, EquatableArray<(string SourceType, string First, string Second)> Conflicts) BuildDtoMatch(Compilation compilation)
 	{
-		var builder = ImmutableDictionary.CreateBuilder<string, (string Dto, string ConvertMethod)>(StringComparer.Ordinal);
+		var builder = new SortedDictionary<string, (string Dto, string ConvertMethod)>(StringComparer.Ordinal);
 		var conflicts = ImmutableArray.CreateBuilder<(string SourceType, string First, string Second)>();
 
 		if (FindNamespace(compilation.GlobalNamespace, DtoNamespace) is not { } dtoNamespace)
-			return (builder.ToImmutable(), conflicts.ToImmutable());
+			return (ImmutableArray<(string, string, string)>.Empty, conflicts.ToImmutable());
 
 		foreach (INamedTypeSymbol type in dtoNamespace.GetTypeMembers())
 		{
@@ -261,7 +262,7 @@ public sealed class PropSyncGenerator : IIncrementalGenerator
 			}
 		}
 
-		return (builder.ToImmutable(), conflicts.ToImmutable());
+		return (builder.Select(static m => (m.Key, m.Value.Dto, m.Value.ConvertMethod)).ToImmutableArray(), conflicts.ToImmutable());
 	}
 
 	private static INamespaceSymbol? FindNamespace(INamespaceSymbol root, string fullName)
@@ -355,9 +356,29 @@ public sealed class PropSyncGenerator : IIncrementalGenerator
 		writer.WriteLine($"GetValue = static o => (({entry.DeclaringTypeFullName})o).{entry.PropertyName},");
 		writer.WriteLine($"SetValue = static (o, v) => (({entry.DeclaringTypeFullName})o).{entry.PropertyName} = ({entry.PropertyTypeFullName})v!,");
 		writer.WriteLine($"Serialize = {serialize},");
+		writer.WriteLine($"SerializeFrom = {WriteSerializeFrom(entry, kind, dtoMatch)},");
 		writer.WriteLine($"Deserialize = {deserialize},");
 		writer.Indent--;
 		writer.WriteLine("},");
+	}
+
+	private static string WriteSerializeFrom(in PropEntry entry, PropKind kind,
+		IReadOnlyDictionary<string, (string Dto, string ConvertMethod)> dtoMatch)
+	{
+		string property = $"(({entry.DeclaringTypeFullName})o).{entry.PropertyName}";
+		string value = entry.Facts.IsValueType ? property : "value";
+
+		string serialize;
+		if (kind == PropKind.Dto)
+			serialize = $"SerializeUtils.Serialize(new {dtoMatch[entry.PropertyTypeFullName].Dto}({value}))";
+		else if (kind == PropKind.Typed)
+			serialize = $"SerializeUtils.Serialize({value})";
+		else
+			return "null";
+
+		return entry.Facts.IsValueType
+			? $"static o => {serialize}"
+			: $"static o => {property} is {{ }} value ? {serialize} : null";
 	}
 
 	private enum PropKind
@@ -377,9 +398,10 @@ public sealed class PropSyncGenerator : IIncrementalGenerator
 		public readonly bool IsArray;
 		public readonly bool ArrayElementTypedSafe;
 		public readonly bool ValueTypeMemoryPackable;
+		public readonly bool IsValueType;
 
 		public PropTypeFacts(bool isObjectRef, bool isEnum, bool specialTypeEligible, bool isArray,
-			bool arrayElementTypedSafe, bool valueTypeMemoryPackable)
+			bool arrayElementTypedSafe, bool valueTypeMemoryPackable, bool isValueType)
 		{
 			IsObjectRef = isObjectRef;
 			IsEnum = isEnum;
@@ -387,6 +409,7 @@ public sealed class PropSyncGenerator : IIncrementalGenerator
 			IsArray = isArray;
 			ArrayElementTypedSafe = arrayElementTypedSafe;
 			ValueTypeMemoryPackable = valueTypeMemoryPackable;
+			IsValueType = isValueType;
 		}
 	}
 

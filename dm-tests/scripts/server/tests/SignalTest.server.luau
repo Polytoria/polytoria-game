@@ -32,4 +32,18 @@ function Entry()
 	pass2 = false
 	testValue.Value += 1
 	assert(pass2 == false)
+
+	-- A pending :Once keeps its function when another signal disconnects it
+	local event: BindableEvent = BindableEvent.New(Environment)
+	local calls = 0
+	local function count()
+		calls += 1
+	end
+
+	event.Invoked:Once(count)
+	testValue.Changed:Connect(count)
+	testValue.Changed:Disconnect(count)
+	event:Invoke()
+	event:Invoke()
+	assert(calls == 1)
 end

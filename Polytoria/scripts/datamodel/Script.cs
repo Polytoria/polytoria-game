@@ -30,13 +30,18 @@ public partial class Script : Instance
 	internal bool LuauActive;
 	internal CancellationTokenSource? LuauCancellation;
 
+	/// <summary>
+	/// Cancelled when the script stops. Everything a script waits for has to end right then,
+	/// because its threads are released and the script can be started again.
+	/// </summary>
+	internal CancellationToken LuauStopToken => LuauCancellation?.Token ?? new(true);
+
 	[CloneInclude]
 	public byte[]? Bytecode { get; internal set; }
 
 	internal readonly Dictionary<object, int> LuauUserdataCache = [];
 	internal readonly HashSet<Scripting.Luau.LuaObject> LuauObjectCache = [];
-	internal readonly HashSet<IntPtr> LuauFunctionPointers = [];
-	internal readonly HashSet<int> LuauFunctionReferences = [];
+	internal readonly HashSet<LuauProvider.FunctionReference> LuauFunctionReferences = [];
 	internal readonly HashSet<int> LuauThreadReferences = [];
 	internal readonly Stack<(Scripting.Luau.LuaState Thread, int Ref)> LuauIdleThreads = [];
 	internal readonly HashSet<IntPtr> LuauRentedThreads = [];
@@ -93,6 +98,7 @@ public partial class Script : Instance
 #if CREATOR
 			Explorer.RefreshTreeItem(this);
 #endif
+			OnPropertyChanged();
 		}
 	}
 
@@ -102,12 +108,7 @@ public partial class Script : Instance
 		get => _linkedFile;
 		set
 		{
-			if (_linkedFile != null && _linkedFile != value)
-			{
-				_linkedFile.UnlinkFrom(this);
-			}
-			_linkedFile = value;
-			_linkedFile?.LinkTo(this);
+			BaseAsset.Assign(ref _linkedFile, value, this);
 		}
 	}
 

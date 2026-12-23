@@ -14,6 +14,7 @@ using Polytoria.Shared;
 using Polytoria.Utils;
 using Polytoria.Utils.DTOs;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 
 namespace Polytoria.Datamodel;
@@ -121,6 +122,7 @@ public partial class Dynamic : Instance
 			var oldN = NodeSize;
 			NodeSize = scale;
 			PropagateParentSizeChanged(oldN);
+			if (Root?.SessionType == World.SessionTypeEnum.Creator) QueueTransformUpdate();
 			OnPropertyChanged();
 		}
 	}
@@ -167,6 +169,7 @@ public partial class Dynamic : Instance
 			var oldN = NodeSize;
 			ApplyLocalSize(value);
 			PropagateParentSizeChanged(oldN);
+			if (Root?.SessionType == World.SessionTypeEnum.Creator) QueueTransformUpdate();
 			OnPropertyChanged();
 		}
 	}
@@ -290,6 +293,7 @@ public partial class Dynamic : Instance
 	public override void PreDelete()
 	{
 		_pendingTransforms.Remove(this);
+		Root?.Network?.TransformSync.FreeTransformIndex(NetworkedObjectID);
 		excludedBoundNodes.Clear();
 #if CREATOR
 		if (_boundArea3D != null)
@@ -321,6 +325,9 @@ public partial class Dynamic : Instance
 	/// <param name="to"></param>
 	private void SetPhysicsProcessWAuthor(bool to)
 	{
+		// No other Dynamic has a physics tick
+		if (this is not Physical) return;
+
 		if (Root != null && Root.Network != null)
 			if (NetTransformAuthority == Root.Network.LocalPeerID)
 			{
@@ -349,6 +356,7 @@ public partial class Dynamic : Instance
 
 	private Transform3D _lastNotifiedTransform;
 	private bool _hasNotifiedOnce;
+	private bool _isLastNotifiedStale;
 
 	/// <summary>
 	/// Set if netwwork transform will be update automatically once setter called
@@ -513,7 +521,7 @@ public partial class Dynamic : Instance
 
 		if (_currentTransform != old)
 		{
-			InvokeTransformChanged(old);
+			InvokeTransformChanged(old, _currentTransform);
 		}
 		if (!_isDirty && this is not NPC { IsSitting: true })
 		{
@@ -576,7 +584,7 @@ public partial class Dynamic : Instance
 		if (settled) _isDirty = false;
 
 		_isFirstUpdate = false;
-		_currentTransform = new Transform3D(new Basis(rotation).ScaledLocal(GetLocalTransform().Basis.Scale), position);
+		_currentTransform = new Transform3D(new Basis(rotation).ScaledLocal(NodeSize / GetParentScale()), position);
 
 		if (this is Part)
 		{
@@ -689,14 +697,15 @@ public partial class Dynamic : Instance
 		Transform3D current = GetLocalTransform();
 		bool teleport = _netTeleport;
 		_netTeleport = false;
-		bool stepped = _lastTickTransform is Transform3D lastTick && HasChangedForNetworkSync(lastTick, current, NetStillStep);
+		Transform3D? lastTick = _lastTickTransform;
 		_lastTickTransform = current;
 
 		if (_lastSentTransform is Transform3D lastSent)
 		{
 			if (!HasChangedForNetworkSync(lastSent, current))
 			{
-				if (netMotion != null && netMotion.IsMoving && Root.IsLoaded && !stepped &&
+				if (netMotion != null && netMotion.IsMoving && Root.IsLoaded &&
+					!(lastTick is Transform3D last && HasChangedForNetworkSync(last, current, NetStillStep)) &&
 					!(GetNetBodyVelocity().Linear.Length() > NetStillSpeed))
 				{
 					if (World.PhysicsClock - netMotion.LastMoveTime >= NetRestDelay)
@@ -1046,7 +1055,6 @@ public partial class Dynamic : Instance
 			if (item is Dynamic dyn)
 			{
 				dyn.PropagateUpdateCreatorBounds();
-				dyn.UpdateCreatorBounds();
 			}
 		}
 		UpdateCreatorBounds();
@@ -1065,6 +1073,16 @@ public partial class Dynamic : Instance
 			}
 		}
 #endif
+
+		if (_isLastNotifiedStale)
+		{
+			_isLastNotifiedStale = false;
+			if (previous is Transform3D skipped)
+			{
+				_lastNotifiedTransform = skipped;
+				_hasNotifiedOnce = true;
+			}
+		}
 
 		bool moved = true;
 		bool rotated = true;
@@ -1106,17 +1124,51 @@ public partial class Dynamic : Instance
 		}
 
 		TransformChanged?.Invoke();
-		if (Children.Count > 0)
+		NotifyChildrenMoved();
+		DestroyIfTooLow();
+	}
+
+	private void NotifyChildrenMoved()
+	{
+		int count = Children.Count;
+		if (count == 0) return;
+
+		// Copied because a notified child can be deleted or reparented
+		Instance[] children = ArrayPool<Instance>.Shared.Rent(count);
+		Children.CopyTo(children);
+		try
 		{
-			foreach (Instance item in GetChildren())
+			for (int i = 0; i < count; i++)
 			{
-				if (item is Dynamic dyn)
+				if (children[i] is Dynamic dyn)
 				{
-					dyn.InvokeTransformChanged();
+					dyn.NotifyParentMoved();
 				}
 			}
 		}
+		finally
+		{
+			ArrayPool<Instance>.Shared.Return(children, clearArray: true);
+		}
+	}
 
+	private void NotifyParentMoved()
+	{
+		bool hasListeners = HasPropertyListeners || TransformChanged != null;
+		if (hasListeners || Root?.SessionType == World.SessionTypeEnum.Creator)
+		{
+			InvokeTransformChanged();
+			return;
+		}
+
+		_isLastNotifiedStale = true;
+		if (this is Part part) Root?.Bridge?.MarkTransformDirty(part);
+		NotifyChildrenMoved();
+		DestroyIfTooLow();
+	}
+
+	private void DestroyIfTooLow()
+	{
 		// Destroy entity/rigidbodies under part destroy height
 		if (this is Physical { Anchored: false } && Root != null && Root.Environment != null)
 		{
@@ -1244,10 +1296,12 @@ public partial class Dynamic : Instance
 		).SanitizeNaN();
 
 		var oldN = NodeSize;
-		NodeSize = scale;
+		// A rotated basis carries rounding noise, which must not count as a new size
+		bool resized = !scale.IsEqualApprox(oldN);
+		if (resized) NodeSize = scale;
 
 		GDNode3D.GlobalTransform = new(to.Basis.Orthonormalized(), to.Origin.SanitizeNaN());
-		PropagateParentSizeChanged(oldN);
+		if (resized) PropagateParentSizeChanged(oldN);
 	}
 
 	internal void SetLocalTransformRaw(Transform3D to)
@@ -1262,13 +1316,14 @@ public partial class Dynamic : Instance
 			to.Basis.Column2.Length()
 		).SanitizeNaN();
 
+		scale *= GetParentScale();
+
 		var oldN = NodeSize;
-		NodeSize = scale * GetParentScale();
+		bool resized = !scale.IsEqualApprox(oldN);
+		if (resized) NodeSize = scale;
+
 		GDNode3D.Transform = new(to.Basis.Orthonormalized(), to.Origin.SanitizeNaN());
-		if (!oldN.IsEqualApprox(NodeSize))
-		{
-			PropagateParentSizeChanged(oldN);
-		}
+		if (resized) PropagateParentSizeChanged(oldN);
 	}
 
 	private Vector3 GetParentScale()
@@ -1319,6 +1374,7 @@ public partial class Dynamic : Instance
 		{
 			return true;
 		}
+		if (a.Basis == b.Basis) return false;
 
 		Quaternion aRot = a.Basis.GetRotationQuaternion().Normalized();
 		Quaternion bRot = b.Basis.GetRotationQuaternion().Normalized();
@@ -1356,96 +1412,61 @@ public partial class Dynamic : Instance
 	internal Aabb CalculateBounds()
 	{
 		Aabb? bounds = null;
-
-		Instance[] all = [this, .. GetDescendants()];
-
-		foreach (Instance item in all)
-		{
-			if (item is Part part)
-			{
-				Aabb pBounds = part.GetSelfBound();
-
-				if (bounds == null)
-				{
-					bounds = pBounds;
-				}
-				else
-				{
-					bounds = bounds.Value.Merge(pBounds);
-				}
-			}
-			else if (item is Light l)
-			{
-				Transform3D t = l.GetGlobalTransform();
-
-				Aabb pBounds = new(t.Origin - Vector3.One, Vector3.One * 2);
-
-				if (bounds == null)
-				{
-					bounds = pBounds;
-				}
-				else
-				{
-					bounds = bounds.Value.Merge(pBounds);
-				}
-			}
-			else if (item is Dynamic dyn)
-			{
-				Node[] scanNodes = [GDNode3D, .. GetNonInstanceDescendants(dyn.GDNode3D)];
-
-				foreach (Node n in scanNodes)
-				{
-#if CREATOR
-					if (n is ISpatial) continue;
-#endif
-					if (n is VisibleOnScreenNotifier3D) continue;
-					if (n is VisualInstance3D v3d)
-					{
-						if (!v3d.IsVisibleInTree())
-						{
-							continue;
-						}
-
-						bool shouldExclude = false;
-						foreach (Node3D excludedNode in excludedBoundNodes)
-						{
-							if (v3d == excludedNode || v3d.IsDescendantOf(excludedNode))
-							{
-								shouldExclude = true;
-								break;
-							}
-						}
-
-						if (shouldExclude)
-						{
-							continue;
-						}
-
-						if (!v3d.IsInsideTree())
-						{
-							continue;
-						}
-
-						Aabb vBounds = v3d.GlobalTransform * v3d.GetAabb();
-						if (vBounds.Size == Vector3.Zero)
-						{
-							continue;
-						}
-
-						if (bounds == null)
-						{
-							bounds = vBounds;
-						}
-						else
-						{
-							bounds = bounds.Value.Merge(vBounds);
-						}
-					}
-				}
-			}
-		}
+		AddInstanceBounds(this, null, ref bounds);
 
 		return bounds ?? new(GetGlobalPosition(), Vector3.One * 0.5f);
+	}
+
+	/// <param name="scannedNode">Closest node above whose visuals have all been added already</param>
+	private void AddInstanceBounds(Instance instance, Node3D? scannedNode, ref Aabb? bounds)
+	{
+		if (instance is Part part)
+		{
+			AddBounds(part.GetSelfBound(), ref bounds);
+		}
+		else if (instance is Light light)
+		{
+			AddBounds(new(light.GetGlobalTransform().Origin - Vector3.One, Vector3.One * 2), ref bounds);
+		}
+		else if (instance is Dynamic dyn && scannedNode?.IsAncestorOf(dyn.GDNode3D) != true)
+		{
+			AddVisualBounds(GDNode3D, ref bounds);
+			foreach (Node node in dyn.GDNode3D.FindChildren("", nameof(VisualInstance3D), true, false))
+			{
+				AddVisualBounds(node, ref bounds);
+			}
+			scannedNode = dyn.GDNode3D;
+		}
+
+		foreach (Instance child in instance.Children)
+		{
+			AddInstanceBounds(child, scannedNode, ref bounds);
+		}
+	}
+
+	private void AddVisualBounds(Node node, ref Aabb? bounds)
+	{
+#if CREATOR
+		if (node is ISpatial) return;
+#endif
+		if (node is not VisualInstance3D visual || visual is VisibleOnScreenNotifier3D) return;
+		if (!visual.IsVisibleInTree()) return;
+
+		foreach (Node3D excludedNode in excludedBoundNodes)
+		{
+			if (visual == excludedNode || excludedNode.IsAncestorOf(visual)) return;
+		}
+
+		Aabb visualBounds = visual.GlobalTransform * visual.GetAabb();
+		if (visualBounds.Size != Vector3.Zero)
+		{
+			AddBounds(visualBounds, ref bounds);
+		}
+	}
+
+	private static void AddBounds(Aabb added, ref Aabb? bounds)
+	{
+		bounds = bounds?.Merge(added) ?? added;
 	}
 
 	public virtual Aabb GetSelfBound() { return new(GetGlobalPosition(), Vector3.Zero); }

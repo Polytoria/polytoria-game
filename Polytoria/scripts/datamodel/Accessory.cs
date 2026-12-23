@@ -30,7 +30,7 @@ public partial class Accessory : Dynamic
 	{
 		if (_targetCharacter == null || !GDNode.IsInsideTree()) { return; }
 		remoteTransform?.QueueFree();
-		Dynamic attachment = _targetCharacter.GetAttachment(TargetAttachment);
+		Dynamic attachment = _targetCharacter.GetOrCreateAttachment(TargetAttachment);
 		remoteTransform = new()
 		{
 			UseGlobalCoordinates = true,

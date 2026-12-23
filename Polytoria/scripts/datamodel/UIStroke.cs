@@ -14,7 +14,9 @@ public partial class UIStroke : Instance
 	private UIScale _thickness;
 	private Color _color = new(0, 0, 0);
 	private Panel? _strokePanel;
+	private Control? _strokedContainer;
 	private StyleBoxFlat? _strokeStyleBox;
+	private (int Width, Color Color, UIField.CornerRadii Corners) _strokeStyle;
 
 	[Editable, ScriptProperty]
 	public UIScale Thickness
@@ -45,6 +47,7 @@ public partial class UIStroke : Instance
 		if (Parent is UIField field)
 		{
 			field.TransformChanged.Connect(OnParentTransformChanged);
+			field.PropertyChanged.Connect(OnParentPropertyChanged);
 			if (!IsHidden)
 				field.OnStrokeControllerEnter();
 		}
@@ -58,11 +61,12 @@ public partial class UIStroke : Instance
 		if (Parent is UIField field)
 		{
 			field.TransformChanged.Disconnect(OnParentTransformChanged);
+			field.PropertyChanged.Disconnect(OnParentPropertyChanged);
 			if (!IsHidden)
 				field.OnStrokeControllerExit();
 		}
 
-		CleanupStrokePanel();
+		CleanupStroke();
 		base.ExitTree();
 	}
 
@@ -73,7 +77,7 @@ public partial class UIStroke : Instance
 			if (to)
 			{
 				field.OnStrokeControllerExit();
-				CleanupStrokePanel();
+				CleanupStroke();
 			}
 			else
 			{
@@ -94,52 +98,82 @@ public partial class UIStroke : Instance
 		int width = Mathf.RoundToInt(Mathf.Max(0, _thickness.Compute(parentSize)));
 		field.InternalSetStroke(width, _color);
 
-		if (_strokeStyleBox != null)
-		{
-			var corners = field.InternalGetCorners();
-			_strokeStyleBox.CornerRadiusTopLeft = Mathf.RoundToInt(corners.TopLeft);
-			_strokeStyleBox.CornerRadiusTopRight = Mathf.RoundToInt(corners.TopRight);
-			_strokeStyleBox.CornerRadiusBottomLeft = Mathf.RoundToInt(corners.BottomLeft);
-			_strokeStyleBox.CornerRadiusBottomRight = Mathf.RoundToInt(corners.BottomRight);
-		}
-
+		// Panels draw the border themselves
 		if (field.NodeControl is not Panel)
-			EnsureStrokePanel(field);
+			ApplyStrokeStyle(field, width);
 	}
 
-	private void EnsureStrokePanel(UIField field)
+	private void ApplyStrokeStyle(UIField field, int width)
 	{
-		if (_strokePanel != null) return;
+		if (_strokeStyleBox == null)
+			_strokeStyleBox = CreateStroke(field);
+		else if (_strokeStyle == (width, _color, field.Corners))
+			return;
 
-		var corners = field.InternalGetCorners();
-		StyleBoxFlat sb = new()
+		_strokeStyle = (width, _color, field.Corners);
+		_strokeStyleBox.SetBorderWidthAll(width);
+		_strokeStyleBox.BorderColor = _color;
+		field.Corners.ApplyTo(_strokeStyleBox);
+		_strokedContainer?.QueueRedraw();
+	}
+
+	private StyleBoxFlat CreateStroke(UIField field)
+	{
+		StyleBoxFlat styleBox = new()
 		{
 			AntiAliasing = true,
 			AntiAliasingSize = 1,
 			CornerDetail = 20,
-			CornerRadiusTopLeft = Mathf.RoundToInt(corners.TopLeft),
-			CornerRadiusTopRight = Mathf.RoundToInt(corners.TopRight),
-			CornerRadiusBottomLeft = Mathf.RoundToInt(corners.BottomLeft),
-			CornerRadiusBottomRight = Mathf.RoundToInt(corners.BottomRight),
+			DrawCenter = false,
 		};
 
-		_strokeStyleBox = sb;
 		_strokePanel = UIField.CreateOverlayPanel();
-		_strokePanel.AddThemeStyleboxOverride("panel", sb);
+		_strokePanel.ShowBehindParent = false;
+
+		if (field is UIContainer)
+		{
+			// A container lays the panel out like a child, so it can't show the stroke. It stays because published UIs are laid out around it
+			_strokePanel.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
+			_strokedContainer = field.NodeControl;
+			_strokedContainer.Draw += DrawContainerStroke;
+		}
+		else
+		{
+			_strokePanel.AddThemeStyleboxOverride("panel", styleBox);
+		}
 
 		field.NodeControl.AddChild(_strokePanel);
 		field.NodeControl.MoveChild(_strokePanel, 0);
+		return styleBox;
 	}
 
-	private void CleanupStrokePanel()
+	private void DrawContainerStroke()
+	{
+		_strokedContainer!.DrawStyleBox(_strokeStyleBox, new Rect2(Vector2.Zero, _strokedContainer.Size));
+	}
+
+	private void CleanupStroke()
 	{
 		_strokePanel?.QueueFree();
 		_strokePanel = null;
 		_strokeStyleBox = null;
+
+		if (_strokedContainer != null && GodotObject.IsInstanceValid(_strokedContainer))
+		{
+			_strokedContainer.Draw -= DrawContainerStroke;
+			_strokedContainer.QueueRedraw();
+		}
+		_strokedContainer = null;
 	}
 
 	private void OnParentTransformChanged()
 	{
 		ApplyToParent();
+	}
+
+	private void OnParentPropertyChanged(string propertyName)
+	{
+		if (propertyName is "CornerRadius" && _strokeStyleBox != null && Parent is UIField field)
+			ApplyStrokeStyle(field, _strokeStyle.Width);
 	}
 }

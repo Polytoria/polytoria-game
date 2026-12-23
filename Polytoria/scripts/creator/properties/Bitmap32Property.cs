@@ -12,15 +12,9 @@ namespace Polytoria.Creator.Properties;
 
 public sealed partial class Bitmap32Property : FoldableContainer, IProperty<uint>
 {
-	private readonly StyleBoxFlat _onStyle = new()
-	{
-		BgColor = Color.FromHtml("0097FF")
-	};
-
-	private readonly StyleBoxFlat _offStyle = new()
-	{
-		BgColor = Color.FromHtml("00000099")
-	};
+	// Theme type for the buttons of set bits, one change is much cheaper than overriding each style of a button
+	private static readonly StringName _onVariation = "BitOn";
+	private static readonly StringName _offVariation = "";
 
 	private uint _value;
 
@@ -60,12 +54,7 @@ public sealed partial class Bitmap32Property : FoldableContainer, IProperty<uint
 		{
 			if (n is Button btn)
 			{
-				var style = BitmapUtils.Get(Value, i) ? _onStyle : _offStyle;
-
-				btn.AddThemeStyleboxOverride("normal", style);
-				btn.AddThemeStyleboxOverride("hover", style);
-				btn.AddThemeStyleboxOverride("pressed", style);
-
+				btn.ThemeTypeVariation = BitmapUtils.Get(Value, i) ? _onVariation : _offVariation;
 				i++;
 			}
 		}

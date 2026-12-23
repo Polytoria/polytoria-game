@@ -45,6 +45,8 @@ public sealed partial class Mesh : Entity
 	private static readonly ConditionalWeakTable<Godot.Mesh, Shape3D> _convexShapesCache = [];
 	private static readonly ConditionalWeakTable<Godot.Mesh, Shape3D> _concaveShapesCache = [];
 	private static readonly ConditionalWeakTable<StandardMaterial3D, (StringName Name, Variant Value)[]> _materialPropsCache = [];
+	private static readonly ConditionalWeakTable<Godot.Animation, LoopVariants> _loopVariantsCache = [];
+	private static readonly ConditionalWeakTable<Resource, Dictionary<string, Aabb>> _animationBoundsCache = [];
 
 	[Editable, ScriptProperty]
 	public MeshAsset? Asset
@@ -52,16 +54,8 @@ public sealed partial class Mesh : Entity
 		get => _asset;
 		set
 		{
-			if (_asset != null)
-			{
-				_asset.ResourceLoaded -= OnResourceLoaded;
-				_asset.PropertyChanged.Disconnect(UpdateColor);
-				if (_asset != value)
-				{
-					_asset.UnlinkFrom(this);
-				}
-			}
-			_asset = value;
+			_asset?.PropertyChanged.Disconnect(UpdateColor);
+			ResourceAsset.Assign(ref _asset, value, this, OnResourceLoaded);
 			if (_meshNode != null && Node.IsInstanceValid(_meshNode))
 			{
 				_meshNode.QueueFree();
@@ -77,8 +71,6 @@ public sealed partial class Mesh : Entity
 			if (_asset != null)
 			{
 				Loading = true;
-				_asset.LinkTo(this);
-				_asset.ResourceLoaded += OnResourceLoaded;
 				if (_asset.IsResourceLoaded && _asset.Resource != null)
 				{
 					OnResourceLoaded(_asset.Resource);
@@ -124,6 +116,7 @@ public sealed partial class Mesh : Entity
 		{
 			_includeOffset = value;
 			UpdateMeshOffset();
+			OnPropertyChanged();
 		}
 	}
 
@@ -331,7 +324,7 @@ public sealed partial class Mesh : Entity
 					AnimationLibrary newLib = new();
 					foreach (StringName animKey in lib.GetAnimationList())
 					{
-						newLib.AddAnimation(animKey, (Godot.Animation)lib.GetAnimation(animKey).Duplicate());
+						newLib.AddAnimation(animKey, lib.GetAnimation(animKey));
 					}
 					_animPlay.RemoveAnimationLibrary(libName);
 					_animPlay.AddAnimationLibrary(libName, newLib);
@@ -347,6 +340,7 @@ public sealed partial class Mesh : Entity
 				if (item is MeshInstance3D m3d)
 				{
 					_meshInstances.Add(m3d);
+					if (Globals.IsHeadless) continue;
 
 					Godot.Mesh mesh = m3d.Mesh;
 					int surfaceCount = mesh.GetSurfaceCount();
@@ -419,8 +413,12 @@ public sealed partial class Mesh : Entity
 	{
 		if (_animPlay == null) { return; }
 		if (!_animPlay.HasAnimation(animationName)) { return; }
-		Godot.Animation targetAnim = _animPlay.GetAnimation(animationName);
-		targetAnim.LoopMode = loop ? Godot.Animation.LoopModeEnum.Linear : Godot.Animation.LoopModeEnum.None;
+		Godot.Animation currentAnim = _animPlay.GetAnimation(animationName);
+		Godot.Animation targetAnim = GetLoopVariant(currentAnim, loop);
+		if (targetAnim != currentAnim)
+		{
+			ReplaceAnimation(animationName, targetAnim);
+		}
 		_animPlay.Play(animationName, -1, speed);
 
 		double pos = (ServerTime - startTime) * speed;
@@ -431,6 +429,48 @@ public sealed partial class Mesh : Entity
 		}
 		_animPausedAt = AnimationTime;
 		UpdateAnimationBounds();
+	}
+
+	/// <summary>
+	/// Get the version of an animation with the given loop mode. All instances of a mesh share its animations, so they can't be changed in place.
+	/// </summary>
+	private static Godot.Animation GetLoopVariant(Godot.Animation animation, bool loop)
+	{
+		Godot.Animation.LoopModeEnum loopMode = loop ? Godot.Animation.LoopModeEnum.Linear : Godot.Animation.LoopModeEnum.None;
+		if (animation.LoopMode == loopMode) return animation;
+
+		LoopVariants variants = _loopVariantsCache.GetValue(animation, static source => new(source));
+		ref Godot.Animation? variant = ref loop ? ref variants.Looping : ref variants.Once;
+		if (variant == null)
+		{
+			variant = (Godot.Animation)animation.Duplicate();
+			variant.LoopMode = loopMode;
+			_loopVariantsCache.Add(variant, variants);
+		}
+		return variant;
+	}
+
+	/// <summary>
+	/// Replace an animation in this instance's own library, a running one continues from the same position
+	/// </summary>
+	private void ReplaceAnimation(string animationName, Godot.Animation animation)
+	{
+		if (_animPlay == null) return;
+		double position = _animPlay.CurrentAnimation == animationName ? _animPlay.CurrentAnimationPosition : 0;
+
+		// The player keeps a reference to the entry it is playing
+		_animPlay.Stop(true);
+
+		// Names are "library/animation", or only "animation" in the default library
+		int separator = animationName.IndexOf('/');
+		string libraryName = separator < 0 ? "" : animationName[..separator];
+		_animPlay.GetAnimationLibrary(libraryName).AddAnimation(animationName[(separator + 1)..], animation);
+
+		if (position > 0)
+		{
+			_animPlay.Play(animationName);
+			_animPlay.Seek(position);
+		}
 	}
 
 	private void SetupAnimationCulling(Node3D meshNode)
@@ -450,25 +490,62 @@ public sealed partial class Mesh : Entity
 	{
 		if (_animPlay == null || _animNotifier == null || !GodotObject.IsInstanceValid(_animNotifier)) return;
 
-		Transform3D toLocal = _animNotifier.GetParentNode3D().GlobalTransform.AffineInverse();
-		bool playing = _animPlay.IsPlaying();
-		double length = playing ? _animPlay.CurrentAnimationLength : 0;
-		double pos = playing ? _animPlay.CurrentAnimationPosition : 0;
-		Aabb bounds = new();
+		Aabb bounds = GetMeshBounds();
+		if (_animPlay.IsPlaying())
+		{
+			bounds = bounds.Merge(GetAnimationBounds());
+		}
+		_animNotifier.Aabb = bounds.Grow(bounds.Size.Length() * 0.1f);
+	}
 
+	/// <summary>
+	/// Get the bounds covered by the current animation, sampled once per mesh asset
+	/// </summary>
+	private Aabb GetAnimationBounds()
+	{
+		Dictionary<string, Aabb> boundsByAnimation = _animationBoundsCache.GetValue(_prevResource!, static _ => []);
+		string animationName = _animPlay!.CurrentAnimation;
+		if (boundsByAnimation.TryGetValue(animationName, out Aabb bounds)) return bounds;
+
+		double length = _animPlay.CurrentAnimationLength;
+		double pos = _animPlay.CurrentAnimationPosition;
+		float speed = _animPlay.GetPlayingSpeed();
 		for (int i = 0; i < 8; i++)
 		{
-			if (playing) _animPlay.Seek(length * i / 8, true);
-			foreach (MeshInstance3D m3d in _meshInstances)
-			{
-				Aabb meshBounds = toLocal * m3d.GlobalTransform * m3d.GetAabb();
-				bounds = bounds.Size == Vector3.Zero ? meshBounds : bounds.Merge(meshBounds);
-			}
-			if (!playing) break;
+			_animPlay.Seek(length * i / 8, true);
+			bounds = i == 0 ? GetMeshBounds() : bounds.Merge(GetMeshBounds());
 		}
+		_animPlay.Seek(pos, true);
 
-		if (playing) _animPlay.Seek(pos, true);
-		_animNotifier.Aabb = bounds.Grow(bounds.Size.Length() * 0.1f);
+		// Sampling the start ends a clip that plays backwards without looping
+		if (!_animPlay.IsPlaying()) _animPlay.Play(animationName, -1, speed);
+
+		boundsByAnimation[animationName] = bounds;
+		return bounds;
+	}
+
+	private Aabb GetMeshBounds()
+	{
+		Aabb bounds = new();
+		foreach (MeshInstance3D m3d in _meshInstances)
+		{
+			Aabb meshBounds = GetTransformInMesh(m3d) * m3d.GetAabb();
+			bounds = bounds.Size == Vector3.Zero ? meshBounds : bounds.Merge(meshBounds);
+		}
+		return bounds;
+	}
+
+	/// <summary>
+	/// Get the transform relative to the mesh node, independent of where this instance is and whether it's in the tree
+	/// </summary>
+	private Transform3D GetTransformInMesh(MeshInstance3D m3d)
+	{
+		Transform3D transform = Transform3D.Identity;
+		for (Node? node = m3d; node != null && node != _meshNode; node = node.GetParent())
+		{
+			if (node is Node3D node3D) transform = node3D.Transform * transform;
+		}
+		return transform;
 	}
 
 	private void CreateCollisionAnchors(Node3D meshNode)
@@ -476,13 +553,7 @@ public sealed partial class Mesh : Entity
 		if (_animPlay == null) return;
 		foreach (MeshInstance3D m3d in _meshInstances)
 		{
-			Transform3D transform = Transform3D.Identity;
-			for (Node? node = m3d; node != null && node != meshNode; node = node.GetParent())
-			{
-				if (node is Node3D node3D) transform = node3D.Transform * transform;
-			}
-
-			Node3D anchor = new() { Transform = transform };
+			Node3D anchor = new() { Transform = GetTransformInMesh(m3d) };
 			meshNode.AddChild(anchor, @internal: Node.InternalMode.Back);
 			_collisionAnchors[m3d] = anchor;
 		}
@@ -809,11 +880,18 @@ public sealed partial class Mesh : Entity
 
 	private readonly record struct MaterialState(Color Color, Texture2D? Texture, BaseMaterial3D.TransparencyEnum Transparency, BaseMaterial3D.TextureFilterEnum TextureFilter);
 
+	private sealed class LoopVariants(Godot.Animation source)
+	{
+		public Godot.Animation? Looping = source.LoopMode == Godot.Animation.LoopModeEnum.Linear ? source : null;
+		public Godot.Animation? Once = source.LoopMode == Godot.Animation.LoopModeEnum.None ? source : null;
+	}
+
 	private sealed class SurfaceMaterial
 	{
 		private readonly MeshInstance3D _meshInstance;
 		private readonly int _surface;
-		private readonly StandardMaterial3D _material;
+		private readonly StandardMaterial3D _source;
+		private StandardMaterial3D? _material;
 		private MaterialState _state;
 		private bool _isOverridden;
 
@@ -821,7 +899,7 @@ public sealed partial class Mesh : Entity
 		{
 			_meshInstance = meshInstance;
 			_surface = surface;
-			_material = DuplicateMaterial(source);
+			_source = source;
 			OriginalState = new(source.AlbedoColor, source.AlbedoTexture, source.Transparency, source.TextureFilter);
 			_state = OriginalState;
 		}
@@ -840,6 +918,7 @@ public sealed partial class Mesh : Entity
 				return;
 			}
 
+			_material ??= DuplicateMaterial(_source);
 			if (state.Texture != _state.Texture) _material.AlbedoTexture = state.Texture;
 			if (state.Color != _state.Color) _material.AlbedoColor = state.Color;
 			if (state.Transparency != _state.Transparency) _material.Transparency = state.Transparency;

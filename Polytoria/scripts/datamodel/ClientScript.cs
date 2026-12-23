@@ -11,6 +11,11 @@ public sealed partial class ClientScript : Script
 {
 	private bool _listeningReady = false;
 
+	/// <summary>
+	/// True while the script has to hold off until the client is ready
+	/// </summary>
+	internal bool IsWaitingForDispatch => _listeningReady;
+
 	public override void EnterTree()
 	{
 		CheckSource();
@@ -31,18 +36,12 @@ public sealed partial class ClientScript : Script
 	{
 		if (!Root.Network.IsServer)
 		{
-			if (!Root.IsLoaded)
+			if (!Root.ClientScriptsDispatched && !_listeningReady)
 			{
-				if (!_listeningReady)
-				{
-					_listeningReady = true;
-					Root.ClientScriptRunDispatch += OnRunDispatch;
-				}
+				_listeningReady = true;
+				Root.ClientScriptRunDispatch += OnRunDispatch;
 			}
-			else if (Source == "")
-			{
-				RequestSource();
-			}
+			RequestSource();
 		}
 	}
 

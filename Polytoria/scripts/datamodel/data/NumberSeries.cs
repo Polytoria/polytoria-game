@@ -132,6 +132,15 @@ public readonly struct NumberSeries : IScriptObject, IData
 		SortPoints();
 	}
 
+	/// <summary>
+	/// Change the offset of an existing point, unlike <see cref="SetOffset"/> which inserts a new point at index 0
+	/// </summary>
+	public readonly void MovePoint(int point, float offset)
+	{
+		points[point] = points[point] with { Offset = offset };
+		SortPoints();
+	}
+
 	[ScriptMethod]
 	public readonly float GetValue(int point)
 	{
@@ -185,7 +194,10 @@ public readonly struct NumberSeries : IScriptObject, IData
 
 			if (t >= a.Offset && t <= b.Offset)
 			{
-				float localT = (t - a.Offset) / (b.Offset - a.Offset);
+				float span = b.Offset - a.Offset;
+				if (span <= 0) return a.Value;
+
+				float localT = (t - a.Offset) / span;
 				return Mathf.Lerp(a.Value, b.Value, localT);
 			}
 		}

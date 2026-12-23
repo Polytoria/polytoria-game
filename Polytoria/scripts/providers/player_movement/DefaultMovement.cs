@@ -1,5 +1,6 @@
 using Godot;
 using Polytoria.Datamodel;
+using Polytoria.Shared.Misc;
 using Polytoria.Utils;
 
 namespace Polytoria.Providers.PlayerMovement;
@@ -25,8 +26,8 @@ public class DefaultMovement : IPlayerMovement
 			Basis facingRot = cam.Camera3D.GlobalBasis;
 			camRotation = facingRot.Orthonormalized().GetRotationQuaternion();
 
-			float forwardStrength = Input.GetActionStrength("forward");
-			float backwardStrength = Input.GetActionStrength("backward");
+			float forwardStrength = Input.GetActionStrength(InputActions.Forward);
+			float backwardStrength = Input.GetActionStrength(InputActions.Backward);
 			forwardInput = forwardStrength - backwardStrength;
 
 			Vector3 vertical = Target.Vertical;
@@ -34,17 +35,17 @@ public class DefaultMovement : IPlayerMovement
 			Quaternion verticalize = new(facingRot.Y, vertical);
 			moveDirection = (verticalize * (
 				(facingRot.Z * -forwardInput) +
-				(facingRot.X * (Input.GetActionStrength("rightward") - Input.GetActionStrength("leftward")))
+				(facingRot.X * (Input.GetActionStrength(InputActions.Rightward) - Input.GetActionStrength(InputActions.Leftward)))
 			)).Slide(vertical).LimitLength(1);
 
 			bool initialSprintOverride = Target.SprintOverride;
-			jump = Input.IsActionPressed("jump");
-			sprint = Input.IsActionPressed("sprint") || initialSprintOverride;
+			jump = Input.IsActionPressed(InputActions.Jump);
+			sprint = Input.IsActionPressed(InputActions.Sprint) || initialSprintOverride;
 
 			if (Target.SprintHoldAgain)
 			{
 				sprint = Target.SprintOverride = false;
-				if (Input.IsActionJustReleased("sprint") || initialSprintOverride)
+				if (Input.IsActionJustReleased(InputActions.Sprint) || initialSprintOverride)
 				{
 					Target.SprintHoldAgain = false;
 				}
@@ -91,16 +92,21 @@ public class DefaultMovement : IPlayerMovement
 		Vector3 externalVelocity = Target.ExternalVelocity;
 		bool hasExternalVelocity = externalVelocity.Slide(vertical) != Vector3.Zero;
 
+		// The input event of this key press has already made the player jump
+		bool jumpHandled = Target.JumpInputHandled;
+		Target.JumpInputHandled = false;
+
 		if (Target.CanMove && !Target.IsDead)
 		{
 			float gdWalkSpeed = Target.WalkSpeed;
+			float animSpeed = 1;
 			bool sprinting = snapshot.Sprint;
 
 			Vector3 moveDirection = snapshot.MoveDirection;
 			float forwardInput = snapshot.ForwardInput;
 
 			// Handle jump
-			if (snapshot.Jump)
+			if (snapshot.Jump && !jumpHandled)
 			{
 				Target.Jump();
 			}
@@ -133,7 +139,7 @@ public class DefaultMovement : IPlayerMovement
 				Target.CharacterVelocity = vertical * climbSpeed;
 
 				finalState = CharacterModel.CharacterModelStateEnum.Climbing;
-				Target.Character?.SetAnimSpeed(climbSpeed / 8);
+				animSpeed = climbSpeed / 8;
 			}
 			else if (Target.JustFinishedClimbing)
 			{
@@ -173,12 +179,12 @@ public class DefaultMovement : IPlayerMovement
 				if (sprinting && Target.SprintSpeed != Target.WalkSpeed)
 				{
 					finalState = CharacterModel.CharacterModelStateEnum.Running;
-					Target.Character?.SetAnimSpeed(gdWalkSpeed / 20 * animMoveAmount);
+					animSpeed = gdWalkSpeed / 20 * animMoveAmount;
 				}
 				else
 				{
 					finalState = CharacterModel.CharacterModelStateEnum.Walking;
-					Target.Character?.SetAnimSpeed(gdWalkSpeed / 8 * animMoveAmount);
+					animSpeed = gdWalkSpeed / 8 * animMoveAmount;
 				}
 			}
 			else if (!Target.IsClimbing)
@@ -194,14 +200,14 @@ public class DefaultMovement : IPlayerMovement
 					// Stop horizontal movement when no input
 					Target.CharacterVelocity = Target.CharacterVelocity.Slide(vertical).MoveToward(Vector3.Zero, gdWalkSpeed) + Target.CharacterVelocity.Project(vertical);
 				}
-				Target.Character?.SetAnimSpeed(1);
 			}
 
 			if (!isOnFloor && !Target.IsClimbing)
 			{
-				Target.Character?.SetAnimSpeed(1);
+				animSpeed = 1;
 				finalState = CharacterModel.CharacterModelStateEnum.Jumping;
 			}
+			Target.Character?.SetAnimSpeed(animSpeed);
 
 			// Remove debounce if touched the ground
 			if (Target.ClimbDebounce && isOnFloor)
@@ -216,7 +222,9 @@ public class DefaultMovement : IPlayerMovement
 		}
 		else
 		{
+			Target.IsMoving = false;
 			Target.CharacterVelocity = Target.CharacterVelocity.Project(vertical);
+			Target.Character?.SetAnimSpeed(1);
 		}
 
 		Target.Character?.SetState(finalState);

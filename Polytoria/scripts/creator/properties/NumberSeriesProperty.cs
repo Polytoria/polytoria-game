@@ -42,7 +42,9 @@ public sealed partial class NumberSeriesProperty : Control, IProperty<NumberSeri
 
 	public void SetValue(object? value)
 	{
-		Value = (NumberSeries)value!;
+		NumberSeries series = (NumberSeries)value!;
+		// The points are edited in place, which must not change the value the target has
+		Value = series.Points == null ? series : (NumberSeries)series.Clone();
 	}
 
 	public void Refresh()
@@ -86,7 +88,7 @@ public sealed partial class NumberSeriesProperty : Control, IProperty<NumberSeri
 			ps.OffsetValue = p.Offset;
 			ps.OffsetChanged += (val) =>
 			{
-				_value.SetOffset(myI, val);
+				_value.MovePoint(myI, val);
 				NotifyValueChange();
 				Refresh();
 			};

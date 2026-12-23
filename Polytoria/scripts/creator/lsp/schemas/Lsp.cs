@@ -136,7 +136,13 @@ public class LspGeneralCapabilities
 public class LspInitializeResult
 {
 	[JsonPropertyName("capabilities")]
-	public object? Capabilities { get; set; }
+	public LspServerCapabilities? Capabilities { get; set; }
+}
+
+public class LspServerCapabilities
+{
+	[JsonPropertyName("positionEncoding")]
+	public string? PositionEncoding { get; set; }
 }
 
 public class LspTextDocumentItem

@@ -18,6 +18,9 @@ namespace Polytoria.Client.Debugger;
 
 public class DebugAgent
 {
+	// Longer than the creator waits for a new server, it has to pack the project first
+	private static readonly TimeSpan NewServerTimeout = TimeSpan.FromMinutes(2);
+
 	public bool ClientStarted { get; private set; } = false;
 	private TcpClient _client = null!;
 	private NetworkStream _stream = null!;
@@ -113,13 +116,13 @@ public class DebugAgent
 		}
 		else if (msg is MessageNewServerResponse ns)
 		{
-			foreach (var pair in _pendingServerInstance.ToArray())
+			// Each request for the same world gets a server of its own
+			int index = _pendingServerInstance.FindIndex(pair => pair.Key == ns.WorldPath);
+			if (index != -1)
 			{
-				if (pair.Key == ns.WorldPath)
-				{
-					pair.Value.SetResult(ns);
-					_pendingServerInstance.Remove(pair);
-				}
+				TaskCompletionSource<MessageNewServerResponse> pending = _pendingServerInstance[index].Value;
+				_pendingServerInstance.RemoveAt(index);
+				pending.TrySetResult(ns);
 			}
 		}
 		else if (msg is MessageObjPropChange pc)
@@ -176,9 +179,20 @@ public class DebugAgent
 
 	public async Task<MessageNewServerResponse> CreateServerInstance(string toPath)
 	{
-		TaskCompletionSource<MessageNewServerResponse> restsk = new();
-		_pendingServerInstance.Add(new(toPath, restsk));
-		await SendMessage(new MessageNewServerRequest() { WorldPath = toPath });
-		return await restsk.Task;
+		KeyValuePair<string, TaskCompletionSource<MessageNewServerResponse>> pending = new(toPath, new());
+		_pendingServerInstance.Add(pending);
+		try
+		{
+			await SendMessage(new MessageNewServerRequest() { WorldPath = toPath });
+			return await pending.Value.Task.WaitAsync(NewServerTimeout);
+		}
+		catch (TimeoutException)
+		{
+			throw new TimeoutException($"No server started for world {toPath}");
+		}
+		finally
+		{
+			_pendingServerInstance.Remove(pending);
+		}
 	}
 }

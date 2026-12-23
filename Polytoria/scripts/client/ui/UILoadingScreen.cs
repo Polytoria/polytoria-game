@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Godot;
-using Polytoria.Datamodel.Resources;
 using Polytoria.Schemas.API;
+using Polytoria.Shared.AssetLoaders;
 
 namespace Polytoria.Client.UI;
 
@@ -21,13 +21,10 @@ public partial class UILoadingScreen : Control
 	[Export] private AnimationPlayer _animPlay = null!;
 	[Export] private AnimationPlayer _bgAnimPlay = null!;
 
-	private PTImageAsset _gameThumbnailImage = null!;
-	private PTImageAsset _gameIconImage = null!;
-
 	private bool _infoReady = false;
-	private bool _iconReady = false;
 	private bool _iconAppeared = false;
 	private bool _bgAppeared = false;
+	private (int Current, int Max)? _pendingProgress;
 
 	private ClientEntry _entry = null!;
 
@@ -36,10 +33,9 @@ public partial class UILoadingScreen : Control
 		if (GetNodeOrNull("../../") is not ClientEntry)
 		{
 			Visible = false;
+			SetProcess(false);
 			return;
 		}
-		_gameThumbnailImage = new();
-		_gameIconImage = new();
 
 		_entry = GetNode<ClientEntry>("../../");
 		if (_entry.IsNetEssentialsReady)
@@ -53,22 +49,27 @@ public partial class UILoadingScreen : Control
 
 		_gameDetailsContainer.Visible = false;
 
-		_gameThumbnailImage.ResourceLoaded += OnGameThumbnailLoaded;
-		_gameIconImage.ResourceLoaded += OnGameIconLoaded;
-
 		SetStatusText("Waiting for server...");
 		Visible = true;
 	}
 
-	private void OnGameIconLoaded(Resource resource)
+	public override void _Process(double delta)
 	{
-		_gameIconRect.Texture = (Texture2D)resource;
-		_iconReady = true;
+		ShowPendingProgress();
+		base._Process(delta);
+	}
+
+	public override void _ExitTree()
+	{
+		// The world info can arrive after the loading screen is gone
+		_entry?.Root?.WorldInfoReady -= OnWorldInfoReady;
+		_entry?.Root?.WorldMediaReady -= OnWorldMediaReady;
+		base._ExitTree();
 	}
 
 	private void OnGameThumbnailLoaded(Resource resource)
 	{
-		if (_bgAppeared) return;
+		if (!IsInstanceValid(this) || _bgAppeared) return;
 		_bgAppeared = true;
 
 		_gameThumbnailRect.Texture = (Texture2D)resource;
@@ -77,6 +78,7 @@ public partial class UILoadingScreen : Control
 
 	private void SetStatusText(string text)
 	{
+		ShowPendingProgress();
 		_statusLabel.Text = text;
 	}
 
@@ -120,11 +122,7 @@ public partial class UILoadingScreen : Control
 
 	private void OnWorldInfoReady(APIPlaceInfo info)
 	{
-		_gameIconImage.ImageType = ImageTypeEnum.PlaceIcon;
-		_gameIconImage.ImageID = (uint)info.Id;
-
-		// This has to be call manually to force resource load, usual load is queued in frame
-		_gameIconImage.LoadResource();
+		_gameIconRect.LoadImageAsset(ResourceType.PlaceIcon, (uint)info.Id);
 
 		_gameTitleLabel.Text = info.Name;
 		_gameCreatorLabel.Text = "By " + info.Creator.Name;
@@ -133,7 +131,8 @@ public partial class UILoadingScreen : Control
 
 	private void AppearInfo()
 	{
-		if (_iconAppeared) return;
+		// Late info must not replace the fade-out, which removes this screen when it ends
+		if (_iconAppeared || _animPlay.CurrentAnimation == "load_ready") return;
 		_iconAppeared = true;
 		_animPlay.Play("info_appear");
 		_gameDetailsContainer.Visible = true;
@@ -141,18 +140,26 @@ public partial class UILoadingScreen : Control
 
 	private void OnWorldMediaReady(APIPlaceMedia[] _)
 	{
-		_gameThumbnailImage.ImageType = ImageTypeEnum.WorldThumbnail;
-		_gameThumbnailImage.ImageID = (uint)_entry.Root.FirstWorldMedia;
-		_gameThumbnailImage.LoadResource();
+		uint mediaID = (uint)_entry.Root.FirstWorldMedia;
+		if (mediaID == 0) return;
+		AssetLoader.Singleton.GetResource(new() { Type = ResourceType.PlaceThumbnail, ID = mediaID }, OnGameThumbnailLoaded);
 	}
 
 	private void InstanceLoadedProgress(int current, int max)
 	{
 		Loader?.QueueFree();
 		Loader = null;
-		_statusProgressbar.Value = current;
+		_pendingProgress = (current, max);
+	}
+
+	// Many instances load in one frame, so the progress is shown once per frame
+	private void ShowPendingProgress()
+	{
+		if (_pendingProgress is not (int current, int max)) return;
+		_pendingProgress = null;
 		_statusProgressbar.MaxValue = max;
-		SetStatusText($"Constructing ({current}/{max})...");
+		_statusProgressbar.Value = current;
+		_statusLabel.Text = $"Constructing ({current}/{max})...";
 	}
 
 	private void OnWorldReady()
@@ -174,8 +181,9 @@ public partial class UILoadingScreen : Control
 	{
 		SetStatusText("Ready!");
 		_animPlay.Play("load_ready");
+		SetProcess(false);
 
-		_gameThumbnailImage.ResourceLoaded -= OnGameThumbnailLoaded;
-		_gameIconImage.ResourceLoaded -= OnGameIconLoaded;
+		// A thumbnail that arrives from now on is too late to fade in
+		_bgAppeared = true;
 	}
 }

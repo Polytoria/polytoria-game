@@ -53,7 +53,7 @@ public partial class BuiltInFontAsset : FontAsset
 		}
 	}
 
-	private readonly Dictionary<(BuiltInTextFontPresetEnum, FontStyleEnum), string> VariantFontMapping = new()
+	private static readonly Dictionary<(BuiltInTextFontPresetEnum, FontStyleEnum), string> VariantFontMapping = new()
 	{
 		// SourceSans3
 		{ (BuiltInTextFontPresetEnum.SourceSans, FontStyleEnum.Normal), "SourceSans3-VariableFont_wght.ttf" },
@@ -95,7 +95,7 @@ public partial class BuiltInFontAsset : FontAsset
 		{ (BuiltInTextFontPresetEnum.IMFellEnglish, FontStyleEnum.Italic), "IMFellEnglish/IMFellEnglish-Italic.ttf" },
 	};
 
-	private readonly Dictionary<(BuiltInTextFontPresetEnum, FontWeightEnum, FontStyleEnum), string> StaticFontMapping = new()
+	private static readonly Dictionary<(BuiltInTextFontPresetEnum, FontWeightEnum, FontStyleEnum), string> StaticFontMapping = new()
 	{
 		// PressStart2P (only regular)
 		{ (BuiltInTextFontPresetEnum.PressStart2P, FontWeightEnum.Regular, FontStyleEnum.Normal), "PressStart2P-Regular.ttf" },
@@ -158,7 +158,7 @@ public partial class BuiltInFontAsset : FontAsset
 
 	};
 
-	private readonly Dictionary<BuiltInTextFontPresetEnum, string> DefaultFontFiles = new()
+	private static readonly Dictionary<BuiltInTextFontPresetEnum, string> DefaultFontFiles = new()
 	{
 		{ BuiltInTextFontPresetEnum.SourceSans, "SourceSans3-VariableFont_wght.ttf" },
 		{ BuiltInTextFontPresetEnum.PressStart2P, "PressStart2P-Regular.ttf" },
@@ -184,6 +184,8 @@ public partial class BuiltInFontAsset : FontAsset
 		{ BuiltInTextFontPresetEnum.Sora, "Sora.ttf" },
 	};
 
+	private static readonly Dictionary<(string File, FontWeightEnum Weight), FontVariation> _fontCache = [];
+
 	public override void LoadResource()
 	{
 		// Try Specific Weight/Style mapping
@@ -200,15 +202,18 @@ public partial class BuiltInFontAsset : FontAsset
 			}
 		}
 
-		InvokeResourceLoaded(LoadFont(fontFile));
+		InvokeResourceLoaded(LoadFont(fontFile, _fontWeight));
 	}
 
-	private FontVariation LoadFont(string fontFile)
+	private static FontVariation LoadFont(string fontFile, FontWeightEnum weight)
 	{
+		if (_fontCache.TryGetValue((fontFile, weight), out FontVariation? cached)) return cached;
+
 		var font = GD.Load<Font>(Globals.BuiltInFontLocation.PathJoin(fontFile));
 		FontVariation fv = new() { BaseFont = font };
 
-		SetFontVariation(fv, _fontWeight);
+		SetFontVariation(fv, weight);
+		_fontCache[(fontFile, weight)] = fv;
 		return fv;
 	}
 

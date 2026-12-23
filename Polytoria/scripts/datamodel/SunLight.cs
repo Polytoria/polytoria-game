@@ -4,6 +4,7 @@
 
 using Godot;
 using Polytoria.Attributes;
+using Polytoria.Shared.Settings;
 #if CREATOR
 using Polytoria.Creator.Spatial;
 #endif
@@ -32,6 +33,12 @@ public sealed partial class SunLight : Light
 		base.Init();
 
 		DirectionalLight3D directionLight = (DirectionalLight3D)GDLight;
+
+		// Graphics settings are applied before the world exists
+		if (GetSettings() is ISettingsContext settings)
+		{
+			directionLight.DirectionalShadowMaxDistance = settings.Get<float>(SharedSettingKeys.Graphics.ShadowDistance);
+		}
 
 #if GODOT_MOBILE
 		directionLight.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal;

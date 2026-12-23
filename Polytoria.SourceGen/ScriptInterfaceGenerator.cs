@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 using System;
 using System.CodeDom.Compiler;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
@@ -20,6 +21,7 @@ public sealed class ScriptInterfaceGenerator : IIncrementalGenerator
 	private const string ScriptPropertyAttributeFullName = "Polytoria.Attributes.ScriptPropertyAttribute";
 	private const string ScriptMethodAttributeFullName = "Polytoria.Attributes.ScriptMethodAttribute";
 	private const string ScriptMetamethodAttributeFullName = "Polytoria.Attributes.ScriptMetamethodAttribute";
+	private const string ObjectAccessor = "ObjectPropertyAccessor";
 
 	private static readonly DiagnosticDescriptor _unsupportedMemberRule = new(
 #pragma warning disable RS2008 // Enable analyzer release tracking
@@ -71,7 +73,8 @@ public sealed class ScriptInterfaceGenerator : IIncrementalGenerator
 				[.. methodEntries.Concat(metamethodEntries)
 					.Where(static e => e.Diagnostic is null)
 					.GroupBy(static e => (e.ContainingTypeFullName, e.MethodName, string.Join(",", e.ParameterTypeFullNames)))
-					.Select(static g => g.First())]), Encoding.UTF8));
+					.Select(static g => g.First())],
+				[.. metamethodEntries.Where(static e => e.Diagnostic is null)]), Encoding.UTF8));
 		});
 	}
 
@@ -127,8 +130,15 @@ public sealed class ScriptInterfaceGenerator : IIncrementalGenerator
 		return new MethodEntry(containingType, method.Name, method.IsStatic, method.ContainingType.IsValueType, method.ReturnsVoid, parameterTypes);
 	}
 
-	private static string GenerateSource(ImmutableArray<PropertyEntry> properties, ImmutableArray<MethodEntry> methods)
+	private static string GenerateSource(ImmutableArray<PropertyEntry> properties, ImmutableArray<MethodEntry> methods, ImmutableArray<MethodEntry> metamethods)
 	{
+		string[] declaringTypes = [.. properties.Select(static e => e.ContainingTypeFullName)
+			.Concat(methods.Select(static e => e.ContainingTypeFullName))
+			.Distinct()
+			.OrderBy(static e => e, StringComparer.Ordinal)];
+		ILookup<string, PropertyEntry> propertiesByType = properties.ToLookup(static e => e.ContainingTypeFullName);
+		ILookup<string, MethodEntry> methodsByType = methods.ToLookup(static e => e.ContainingTypeFullName);
+
 		var sb = new StringBuilder();
 		using var stringWriter = new StringWriter(sb);
 		using var writer = new IndentedTextWriter(stringWriter);
@@ -142,61 +152,112 @@ public sealed class ScriptInterfaceGenerator : IIncrementalGenerator
 		writer.WriteLine("internal static partial class ScriptInterfaceInvokers");
 		writer.WriteLine("{");
 		writer.Indent++;
+
+		WriteArray(writer, "string[] _memberNames", properties.Select(static e => $"\"{e.PropertyName}\"")
+			.Concat(methods.Select(static e => $"\"{e.MethodName}\"")));
+		WriteArray(writer, "Type[] _metamethodTypes", metamethods.Select(static e => $"typeof({e.ContainingTypeFullName})"));
+
 		writer.WriteLine("internal static void RegisterGenerated()");
 		writer.WriteLine("{");
 		writer.Indent++;
-
-		foreach (PropertyEntry p in properties
-			.OrderBy(static e => e.ContainingTypeFullName, StringComparer.Ordinal)
-			.ThenBy(static e => e.PropertyName, StringComparer.Ordinal))
+		for (int i = 0; i < declaringTypes.Length; i++)
 		{
-			string getter = p.IsStatic
-				? $"static _ => {p.ContainingTypeFullName}.{p.PropertyName}"
-				: $"static t => (({p.ContainingTypeFullName})t).{p.PropertyName}";
-
-			string setter = "null";
-			if (p.HasPublicSetter)
-			{
-				setter = p.IsStatic
-					? $"static (_, v) => {p.ContainingTypeFullName}.{p.PropertyName} = ({p.PropertyTypeFullName})v!"
-					: p.IsValueType
-						? $"static (t, v) => System.Runtime.CompilerServices.Unsafe.Unbox<{p.ContainingTypeFullName}>(t).{p.PropertyName} = ({p.PropertyTypeFullName})v!"
-						: $"static (t, v) => (({p.ContainingTypeFullName})t).{p.PropertyName} = ({p.PropertyTypeFullName})v!";
-			}
-
-			writer.WriteLine($"RegisterProperty(typeof({p.ContainingTypeFullName}).GetProperty(\"{p.PropertyName}\", MemberFlags)!, {getter}, {setter});");
+			writer.WriteLine($"_unregisteredTypes.Add(typeof({declaringTypes[i]}), RegisterMembers{i});");
 		}
-
-		writer.WriteLine();
-
-		foreach (MethodEntry m in methods
-			.OrderBy(static e => e.ContainingTypeFullName, StringComparer.Ordinal)
-			.ThenBy(static e => e.MethodName, StringComparer.Ordinal))
-		{
-			string typesArray = m.ParameterTypeFullNames.Length == 0
-				? "Type.EmptyTypes"
-				: "new Type[] { " + string.Join(", ", m.ParameterTypeFullNames.Select(static t => $"typeof({t})")) + " }";
-
-			string args = string.Join(", ", m.ParameterTypeFullNames.Select(static (t, i) => $"({t})args[{i}]!"));
-
-			string call = m.IsStatic
-				? $"{m.ContainingTypeFullName}.{m.MethodName}({args})"
-				: m.IsValueType
-					? $"System.Runtime.CompilerServices.Unsafe.Unbox<{m.ContainingTypeFullName}>(t!).{m.MethodName}({args})"
-					: $"(({m.ContainingTypeFullName})t!).{m.MethodName}({args})";
-
-			string body = m.ReturnsVoid ? $"{{ {call}; return null; }}" : call;
-
-			writer.WriteLine($"RegisterMethod(typeof({m.ContainingTypeFullName}).GetMethod(\"{m.MethodName}\", 0, MemberFlags, null, {typesArray}, null)!, static (t, args) => {body});");
-		}
-
 		writer.Indent--;
 		writer.WriteLine("}");
+
+		for (int i = 0; i < declaringTypes.Length; i++)
+		{
+			writer.WriteLine();
+			writer.WriteLine($"private static void RegisterMembers{i}()");
+			writer.WriteLine("{");
+			writer.Indent++;
+			writer.WriteLine($"Type type = typeof({declaringTypes[i]});");
+			foreach (PropertyEntry p in propertiesByType[declaringTypes[i]].OrderBy(static e => e.PropertyName, StringComparer.Ordinal))
+			{
+				WriteProperty(writer, p);
+			}
+			foreach (MethodEntry m in methodsByType[declaringTypes[i]].OrderBy(static e => e.MethodName, StringComparer.Ordinal))
+			{
+				WriteMethod(writer, m);
+			}
+			writer.Indent--;
+			writer.WriteLine("}");
+		}
+
 		writer.Indent--;
 		writer.WriteLine("}");
 
 		return sb.ToString();
 	}
+
+	private static void WriteArray(IndentedTextWriter writer, string declaration, IEnumerable<string> elements)
+	{
+		writer.WriteLine($"private static readonly {declaration} =");
+		writer.WriteLine("[");
+		writer.Indent++;
+		foreach (string element in elements.Distinct().OrderBy(static e => e, StringComparer.Ordinal))
+		{
+			writer.WriteLine($"{element},");
+		}
+		writer.Indent--;
+		writer.WriteLine("];");
+		writer.WriteLine();
+	}
+
+	private static void WriteProperty(IndentedTextWriter writer, PropertyEntry p)
+	{
+		string accessor = GetAccessorType(p.PropertyTypeFullName);
+
+		string getter = p.IsStatic
+			? $"static _ => {p.ContainingTypeFullName}.{p.PropertyName}"
+			: $"static t => (({p.ContainingTypeFullName})t).{p.PropertyName}";
+
+		string setter = "null";
+		if (p.HasPublicSetter)
+		{
+			string value = accessor == ObjectAccessor ? $"({p.PropertyTypeFullName})v!" : "v!";
+			setter = p.IsStatic
+				? $"static (_, v) => {p.ContainingTypeFullName}.{p.PropertyName} = {value}"
+				: p.IsValueType
+					? $"static (t, v) => System.Runtime.CompilerServices.Unsafe.Unbox<{p.ContainingTypeFullName}>(t).{p.PropertyName} = {value}"
+					: $"static (t, v) => (({p.ContainingTypeFullName})t).{p.PropertyName} = {value}";
+		}
+
+		writer.WriteLine($"RegisterProperty(type, \"{p.PropertyName}\", new {accessor}({getter}, {setter}));");
+	}
+
+	private static void WriteMethod(IndentedTextWriter writer, MethodEntry m)
+	{
+		string types = string.Join(", ", m.ParameterTypeFullNames.Select(static t => $"typeof({t})"));
+
+		string args = string.Join(", ", m.ParameterTypeFullNames.Select(static (t, i) => $"({t})args[{i}]!"));
+
+		string call = m.IsStatic
+			? $"{m.ContainingTypeFullName}.{m.MethodName}({args})"
+			: m.IsValueType
+				? $"System.Runtime.CompilerServices.Unsafe.Unbox<{m.ContainingTypeFullName}>(t!).{m.MethodName}({args})"
+				: $"(({m.ContainingTypeFullName})t!).{m.MethodName}({args})";
+
+		string body = m.ReturnsVoid ? $"{{ {call}; return null; }}" : call;
+
+		writer.WriteLine($"RegisterMethod(type, \"{m.MethodName}\", [{types}], static (t, args) => {body});");
+	}
+
+	private static string GetAccessorType(string propertyType) => propertyType switch
+	{
+		"bool" => "BooleanPropertyAccessor",
+		"float" => "SinglePropertyAccessor",
+		"double" => "DoublePropertyAccessor",
+		"int" => "Int32PropertyAccessor",
+		"string" => "StringPropertyAccessor",
+		"global::Godot.Vector2" => "Vector2PropertyAccessor",
+		"global::Godot.Vector3" => "Vector3PropertyAccessor",
+		"global::Godot.Color" => "ColorPropertyAccessor",
+		"global::Godot.Quaternion" => "QuaternionPropertyAccessor",
+		_ => ObjectAccessor,
+	};
 
 	private readonly struct PropertyEntry
 	{
@@ -238,7 +299,7 @@ public sealed class ScriptInterfaceGenerator : IIncrementalGenerator
 		public readonly bool IsStatic;
 		public readonly bool IsValueType;
 		public readonly bool ReturnsVoid;
-		public readonly ImmutableArray<string> ParameterTypeFullNames;
+		public readonly EquatableArray<string> ParameterTypeFullNames;
 		public readonly Diagnostic? Diagnostic;
 
 		public MethodEntry(string containingTypeFullName, string methodName, bool isStatic, bool isValueType, bool returnsVoid, ImmutableArray<string> parameterTypeFullNames)
@@ -259,7 +320,7 @@ public sealed class ScriptInterfaceGenerator : IIncrementalGenerator
 			IsStatic = false;
 			IsValueType = false;
 			ReturnsVoid = false;
-			ParameterTypeFullNames = [];
+			ParameterTypeFullNames = ImmutableArray<string>.Empty;
 			Diagnostic = diagnostic;
 		}
 	}

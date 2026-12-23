@@ -63,12 +63,12 @@ public sealed partial class Players : Instance
 	public PTSignal<Player> PlayerRemoved { get; private set; } = new();
 
 	[ScriptProperty]
-	public int PlayersCount => GetChildren().Count(c => c is Player plr && plr.IsReady);
+	public int PlayersCount => Children.Count(c => c is Player plr && plr.IsReady);
 
 	/// <summary>
 	/// Get current player count including connecting
 	/// </summary>
-	public int AbsolutePlayersCount => GetChildren().Count(c => c is Player plr);
+	public int AbsolutePlayersCount => Children.Count(c => c is Player plr);
 
 	internal readonly Dictionary<int, Player> PeerIDToPlayer = [];
 	public readonly Dictionary<int, Player> _idToPlayer = [];
@@ -88,7 +88,7 @@ public sealed partial class Players : Instance
 	{
 		List<int> ids = [];
 
-		foreach (Instance n in GetChildren())
+		foreach (Instance n in Children)
 		{
 			if (n is Player plr)
 			{
@@ -104,7 +104,7 @@ public sealed partial class Players : Instance
 	{
 		List<Player> plrs = [];
 
-		foreach (Instance n in GetChildren())
+		foreach (Instance n in Children)
 		{
 			if (n is Player plr && plr.IsReady)
 			{
@@ -124,7 +124,13 @@ public sealed partial class Players : Instance
 	[ScriptMethod]
 	public Player? GetPlayerByID(int userID)
 	{
-		if (_idToPlayer.TryGetValue(userID, out Player? player)) return player;
+		if (_idToPlayer.TryGetValue(userID, out Player? player))
+		{
+			if (!player.IsDeleted) return player;
+
+			// Was looked up while the player was leaving
+			_idToPlayer.Remove(userID);
+		}
 
 		// fallback: Find from each players
 		foreach (Player plr in GetPlayers())
@@ -156,8 +162,9 @@ public sealed partial class Players : Instance
 
 		if (plr != null)
 		{
-			PeerIDToPlayer.TryAdd(plr.PeerID, plr);
-			_idToPlayer.Add(plr.UserID, plr);
+			PeerIDToPlayer[plr.PeerID] = plr;
+			// GetPlayerByID may have cached the player already
+			_idToPlayer[plr.UserID] = plr;
 			PlayerAdded.Invoke(plr);
 		}
 	}
@@ -170,7 +177,7 @@ public sealed partial class Players : Instance
 		if (plr != null)
 		{
 			PeerIDToPlayer.Remove(plr.PeerID);
-			_idToPlayer.Remove(plr.UserID);
+			if (_idToPlayer.TryGetValue(plr.UserID, out Player? cached) && cached == plr) _idToPlayer.Remove(plr.UserID);
 			Root.RemoveNetTimeline(plr.PeerID);
 			PlayerRemoved.Invoke(plr);
 		}

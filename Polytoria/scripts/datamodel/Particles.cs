@@ -7,6 +7,7 @@ using Polytoria.Attributes;
 using Polytoria.Datamodel.Data;
 using Polytoria.Datamodel.Resources;
 using Polytoria.Enums;
+using Polytoria.Shared;
 using System;
 
 #if CREATOR
@@ -18,11 +19,16 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public sealed partial class Particles : Dynamic
 {
-	private const double AabbUpdateIntervalSec = 3;
+	private const float UnboundedExtent = 1000000;
+
+	// Particles only play while this box is on screen, so make it large enough to always be
+	private static readonly Aabb _unboundedAabb = new Aabb().Grow(UnboundedExtent);
+
 	private GpuParticles3D _particles = null!;
 	private ParticleProcessMaterial _particle = null!;
 
-	private double _aabbUpdateTimer = Random.Shared.NextDouble() * AabbUpdateIntervalSec;
+	private double _settledTime;
+	private bool _hasUnboundedAabb;
 
 	private ImageAsset? _asset;
 	private TextureFilterEnum _textureFilter;
@@ -100,6 +106,8 @@ public sealed partial class Particles : Dynamic
 		get => _speedScale;
 		set
 		{
+			// Faster particles move in larger steps, which takes them further
+			if (value > _speedScale) ResetVisibilityAabb();
 			_speedScale = value;
 			_particles.SpeedScale = value;
 			OnPropertyChanged();
@@ -112,17 +120,10 @@ public sealed partial class Particles : Dynamic
 		get => _asset;
 		set
 		{
-			if (_asset != null && _asset != value)
-			{
-				_asset.ResourceLoaded -= OnResourceLoaded;
-				_asset.UnlinkFrom(this);
-			}
-			_asset = value;
+			ResourceAsset.Assign(ref _asset, value, this, OnResourceLoaded);
 			_material.AlbedoTexture = null;
 			if (_asset != null)
 			{
-				_asset.LinkTo(this);
-				_asset.ResourceLoaded += OnResourceLoaded;
 				if (_asset.IsResourceLoaded && _asset.Resource != null)
 				{
 					OnResourceLoaded(_asset.Resource);
@@ -182,6 +183,7 @@ public sealed partial class Particles : Dynamic
 			// half the total spread
 			_particle.LifetimeRandomness = (_lifetime.Max - _lifetime.Min) / 2f;
 
+			ResetVisibilityAabb();
 			OnPropertyChanged();
 		}
 	}
@@ -219,6 +221,7 @@ public sealed partial class Particles : Dynamic
 			_gravity = value;
 			_particle.Gravity = _gravity;
 
+			ResetVisibilityAabb();
 			OnPropertyChanged();
 		}
 	}
@@ -248,6 +251,7 @@ public sealed partial class Particles : Dynamic
 			_particle.InitialVelocityMin = _initialVelocity.Min;
 			_particle.InitialVelocityMax = _initialVelocity.Max;
 
+			ResetVisibilityAabb();
 			OnPropertyChanged();
 		}
 	}
@@ -305,6 +309,7 @@ public sealed partial class Particles : Dynamic
 			_particle.LinearAccelMin = _linearAcceleration.Min;
 			_particle.LinearAccelMax = _linearAcceleration.Max;
 
+			ResetVisibilityAabb();
 			OnPropertyChanged();
 		}
 	}
@@ -332,6 +337,7 @@ public sealed partial class Particles : Dynamic
 			_particle.RadialAccelMin = _radialAcceleration.Min;
 			_particle.RadialAccelMax = _radialAcceleration.Max;
 
+			ResetVisibilityAabb();
 			OnPropertyChanged();
 		}
 	}
@@ -359,6 +365,7 @@ public sealed partial class Particles : Dynamic
 			_particle.TangentialAccelMin = _tangentialAcceleration.Min;
 			_particle.TangentialAccelMax = _tangentialAcceleration.Max;
 
+			ResetVisibilityAabb();
 			OnPropertyChanged();
 		}
 	}
@@ -386,6 +393,7 @@ public sealed partial class Particles : Dynamic
 			_particle.OrbitVelocityMin = _orbitalVelocity.Min;
 			_particle.OrbitVelocityMax = _orbitalVelocity.Max;
 
+			ResetVisibilityAabb();
 			OnPropertyChanged();
 		}
 	}
@@ -472,6 +480,7 @@ public sealed partial class Particles : Dynamic
 		{
 			_turbulenceEnabled = value;
 			_particle.TurbulenceEnabled = _turbulenceEnabled;
+			ResetVisibilityAabb();
 			OnPropertyChanged();
 		}
 	}
@@ -578,6 +587,7 @@ public sealed partial class Particles : Dynamic
 			_particle.ScaleMin = _scale.Min;
 			_particle.ScaleMax = _scale.Max;
 
+			ResetVisibilityAabb();
 			OnPropertyChanged();
 		}
 	}
@@ -665,6 +675,7 @@ public sealed partial class Particles : Dynamic
 				_ => ParticleProcessMaterial.EmissionShapeEnum.Point,
 			};
 
+			ResetVisibilityAabb();
 			OnPropertyChanged();
 		}
 	}
@@ -678,6 +689,7 @@ public sealed partial class Particles : Dynamic
 			_emissionShapeScale = value;
 			_particle.EmissionShapeScale = _emissionShapeScale;
 
+			ResetVisibilityAabb();
 			OnPropertyChanged();
 		}
 	}
@@ -690,6 +702,7 @@ public sealed partial class Particles : Dynamic
 		{
 			_simulationSpace = value;
 			_particles.LocalCoords = _simulationSpace == ParticleSimulationSpaceEnum.Local;
+			ResetVisibilityAabb();
 			OnPropertyChanged();
 		}
 	}
@@ -743,14 +756,14 @@ public sealed partial class Particles : Dynamic
 		_particles.MaterialOverride = _material;
 		_particles.DrawPass1 = _quadMesh ??= new();
 
-		// Workaround for triggering particles to play even if they're not visible
-		_particles.VisibilityAabb = new Aabb().Grow(1000000);
+		ResetVisibilityAabb();
 		SetProcess(true);
 	}
 
 	internal override void OnNodeSizeChanged(Vector3 newSize)
 	{
 		_particles.Scale = newSize;
+		ResetVisibilityAabb();
 		base.OnNodeSizeChanged(newSize);
 	}
 
@@ -780,31 +793,85 @@ public sealed partial class Particles : Dynamic
 
 	public override void Process(double delta)
 	{
-		_aabbUpdateTimer += delta;
-		if (_aabbUpdateTimer >= AabbUpdateIntervalSec)
-		{
-			_aabbUpdateTimer = 0;
-			UpdateVisibilityAabb();
-		}
 		base.Process(delta);
+
+		if (Globals.IsHeadless || !_particles.Emitting)
+		{
+			SetProcess(false);
+			return;
+		}
+		if (IsHidden || !_particles.IsVisibleInTree()) return;
+
+		_settledTime += delta * _speedScale;
+		if (_settledTime < _particles.Lifetime) return;
+
+		_particles.VisibilityAabb = GetVisibilityAabb();
+		_hasUnboundedAabb = false;
+		SetProcess(false);
 	}
 
-	private void UpdateVisibilityAabb()
+	/// <summary>
+	/// Don't cull the particles until every one of them was emitted with the current settings
+	/// </summary>
+	private void ResetVisibilityAabb()
 	{
-		if (RenderingServer.GetCurrentRenderingMethod() == "gl_compatibility") return;
-		if (IsHidden || !_particles.Emitting || !_particles.IsVisibleInTree()) return;
-		Aabb captured = _particles.CaptureAabb();
-		if (captured.Size != Vector3.Zero)
-			// Double the size
-			_particles.VisibilityAabb = new Aabb(captured.Position - captured.Size * 0.5f, captured.Size * 2f);
+		_settledTime = 0;
+		if (Globals.IsHeadless) return;
+
+		if (!_hasUnboundedAabb)
+		{
+			_particles.VisibilityAabb = _unboundedAabb;
+			_hasUnboundedAabb = true;
+		}
+		SetProcess(true);
 	}
+
+	private Aabb GetVisibilityAabb()
+	{
+		// A moving emitter leaves its particles behind in world space, orbits and turbulence can speed them up without a limit
+		if (!_particles.LocalCoords || _particle.TurbulenceEnabled || GetPeak(_particle.OrbitVelocityMin, _particle.OrbitVelocityMax) > 0)
+		{
+			return _unboundedAabb;
+		}
+
+		// The curves over lifetime are left out, their values are limited to 1 so they can only scale these down.
+		// For the emission shape, the corner of the box is the furthest any shape reaches.
+		float emissionRadius = _particle.EmissionShape == ParticleProcessMaterial.EmissionShapeEnum.Point ? 0 : _particle.EmissionShapeScale.Length();
+
+		float speed = GetPeak(_particle.InitialVelocityMin, _particle.InitialVelocityMax);
+		float acceleration = _particle.Gravity.Length()
+			+ GetPeak(_particle.LinearAccelMin, _particle.LinearAccelMax)
+			+ GetPeak(_particle.RadialAccelMin, _particle.RadialAccelMax)
+			+ GetPeak(_particle.TangentialAccelMin, _particle.TangentialAccelMax);
+		float stepSec = Mathf.Max(1, _speedScale) / _particles.FixedFps;
+		float travel = GetMaxTravel(speed, acceleration, (float)_particles.Lifetime, stepSec);
+
+		// Particles turn towards the camera, so the longest side of the emitter can point in any direction
+		float stretch = NodeSize[(int)NodeSize.MaxAxisIndex()] / NodeSize[(int)NodeSize.MinAxisIndex()];
+		float particleRadius = Mathf.Sqrt(0.5f) * stretch * GetPeak(_particle.ScaleMin, _particle.ScaleMax);
+
+		float extent = (emissionRadius + travel + particleRadius) * 1.25f;
+		return extent < UnboundedExtent ? new Aabb().Grow(extent) : _unboundedAabb;
+	}
+
+	/// <summary>
+	/// Get the furthest a particle can move during its lifetime, when its velocity and position are updated every <paramref name="stepSec"/>
+	/// </summary>
+	public static float GetMaxTravel(float speed, float acceleration, float lifetime, float stepSec)
+	{
+		// Ages are summed up step by step, so rounding can add another one
+		float time = (Mathf.Ceil(lifetime / stepSec) + 1) * stepSec;
+		return time * (speed + acceleration * (time + stepSec) / 2);
+	}
+
+	private static float GetPeak(float min, float max) => Mathf.Max(Mathf.Abs(min), Mathf.Abs(max));
 
 	[ScriptMethod]
 	public void Play()
 	{
-		_paused = false;
-		SpeedScale = _previousSpeedScale <= 0 ? 1f : _previousSpeedScale;
+		RestoreSpeedScale();
 		_particles.Emitting = true;
+		ResetVisibilityAabb();
 		OnPropertyChanged(nameof(Playing));
 	}
 
@@ -821,10 +888,15 @@ public sealed partial class Particles : Dynamic
 	[ScriptMethod]
 	public void Stop()
 	{
-		_paused = false;
-		SpeedScale = _previousSpeedScale <= 0 ? 1f : _previousSpeedScale;
+		RestoreSpeedScale();
 		_particles.Emitting = false;
 		OnPropertyChanged(nameof(Playing));
+	}
+
+	private void RestoreSpeedScale()
+	{
+		_paused = false;
+		SpeedScale = _previousSpeedScale <= 0 ? 1f : _previousSpeedScale;
 	}
 
 	[ScriptMethod]
@@ -844,6 +916,8 @@ public sealed partial class Particles : Dynamic
 	[NetRpc(Networking.AuthorityMode.Authority, CallLocal = true, TransferMode = Networking.TransferMode.Reliable)]
 	private void NetEmit(int count)
 	{
+		if (Globals.IsHeadless) return;
+
 		GpuParticles3D temp = (GpuParticles3D)_particles.Duplicate();
 		GDNode.AddChild(temp, @internal: Node.InternalMode.Back);
 		temp.Amount = count;

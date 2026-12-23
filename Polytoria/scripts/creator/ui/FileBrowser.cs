@@ -36,4 +36,10 @@ public sealed partial class FileBrowser : TabContainer
 		SessionToBrowserTab[session] = browserTab;
 		return browserTab;
 	}
+
+	public void Remove(CreatorSession session)
+	{
+		if (CurrentSession == session) SwitchTo(null);
+		if (SessionToBrowserTab.Remove(session, out FileBrowserTab? browserTab)) browserTab.QueueFree();
+	}
 }

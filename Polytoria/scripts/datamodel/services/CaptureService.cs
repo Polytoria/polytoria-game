@@ -8,6 +8,7 @@ using Polytoria.Client.UI;
 using Polytoria.Client.UI.Notification;
 using Polytoria.Providers.CapturePublish;
 using Polytoria.Shared;
+using Polytoria.Shared.Misc;
 using Polytoria.Utils;
 using System;
 using System.Threading.Tasks;
@@ -22,12 +23,24 @@ public sealed partial class CaptureService : Instance
 
 	private Vector2 _photoSizeLimit = new(2000, 2000);
 	private bool _debounce = false;
+	private bool _canCapture = true;
 
 	public ImageTexture? CurrentPhoto = null;
 	public string? CurrentPhotoPath = null;
 
 	[ScriptProperty] public bool OnCooldown => _debounce;
-	[Editable, ScriptProperty] public bool CanCapture { get; set; } = true;
+
+	[Editable, ScriptProperty]
+	public bool CanCapture
+	{
+		get => _canCapture;
+		set
+		{
+			_canCapture = value;
+			OnPropertyChanged();
+		}
+	}
+
 	[ScriptProperty] public UIField? DefaultCaptureOverlay { get; set; } = null;
 	[ScriptProperty] public Dynamic? SpectatorAttach { get; set; } = null;
 	internal static ICapturePublisher? CapturePublisher { get; set; }
@@ -62,6 +75,7 @@ public sealed partial class CaptureService : Instance
 		if (Root.Environment.CurrentCamera == null) return;
 		_debounce = false;
 		await TakePhotoAtDynamic(Root.Environment.CurrentCamera);
+		if (IsDeleted) return;
 		// Override debounce
 		_debounce = false;
 		SaveCurrentPhoto();
@@ -123,7 +137,7 @@ public sealed partial class CaptureService : Instance
 	{
 		if (CurrentPhoto == null) return;
 		DateTime time = DateTime.Now;
-		string formattedTime = time.ToString("yyyyMMdd-hhmmss");
+		string formattedTime = time.ToString("yyyyMMdd-HHmmss");
 		string filename = "PolytoriaScreenshot-" + formattedTime + ".png";
 		string baseFolder = System.Environment.GetFolderPath(System.Environment.SpecialFolder.MyPictures).PathJoin("Polytoria");
 		if (!DirAccess.DirExistsAbsolute(baseFolder))
@@ -171,6 +185,9 @@ public sealed partial class CaptureService : Instance
 			Root.CoreUI.CoreUI.NotificationCenter.FireMessage("Capture is disabled at this time");
 			return;
 		}
+
+		Camera3D activeCam = GDNode.GetViewport().GetCamera3D() ?? throw new Exception("There is no active camera");
+
 		_debounce = true;
 		PrePhotoTake();
 
@@ -178,79 +195,85 @@ public sealed partial class CaptureService : Instance
 
 		CurrentPhotoPath = null;
 		SubViewport subview = new();
-		Node3D pivot = new();
-		Camera3D cam = new();
-
-		Camera3D activeCam = GDNode.GetViewport().GetCamera3D();
-
-		cam.Fov = activeCam.Fov;
-		cam.Projection = activeCam.Projection;
-
-		pivot.AddChild(cam);
-		subview.AddChild(pivot);
-		GDNode.AddChild(subview, @internal: Node.InternalMode.Back);
-
 		GUI? guiOverlay = null;
+		bool taken = false;
 
-		if (overlay != null)
+		try
 		{
-			guiOverlay = New<GUI>();
-			UIField clone = (UIField)overlay.Clone();
-			clone.Visible = true;
-			clone.Parent = guiOverlay;
-			guiOverlay.Parent = this;
+			Node3D pivot = new();
+			Camera3D cam = new();
 
-			// Wait one frame for all node control to init
-			await Globals.Singleton.WaitFrame();
+			cam.Fov = activeCam.Fov;
+			cam.Projection = activeCam.Projection;
 
-			// Override parent check for visible
-			foreach (Instance des in guiOverlay.GetDescendants())
+			pivot.AddChild(cam);
+			subview.AddChild(pivot);
+			GDNode.AddChild(subview, @internal: Node.InternalMode.Back);
+
+			if (overlay != null)
 			{
-				if (des is UIField field)
+				guiOverlay = New<GUI>();
+				UIField clone = (UIField)overlay.Clone();
+				clone.Visible = true;
+				clone.Parent = guiOverlay;
+				guiOverlay.Parent = this;
+
+				// Wait one frame for all node control to init
+				await Globals.Singleton.WaitFrame();
+				if (IsDeleted) return;
+
+				// Override parent check for visible
+				foreach (Instance des in guiOverlay.GetDescendants())
 				{
-					field.OverrideParentCheck = true;
-					field.RecomputeVisible();
+					if (des is UIField field)
+					{
+						field.OverrideParentCheck = true;
+						field.RecomputeVisible();
+					}
 				}
+
+				guiOverlay.GDNode.Reparent(subview);
 			}
 
-			guiOverlay.GDNode.Reparent(subview);
-		}
+			pivot.GlobalPosition = pos;
+			pivot.GlobalRotationDegrees = rot;
+			cam.RotationDegrees = new Vector3(0, 0, 0);
+			if (photoSize != null && photoSize != Vector2.Zero)
+			{
+				subview.Size = (Vector2I)photoSize.Value.Clamp(new Vector2(32, 32), _photoSizeLimit);
+			}
+			else
+			{
+				subview.Size = Globals.Singleton.GetWindow().Size;
+			}
 
-		pivot.GlobalPosition = pos;
-		pivot.GlobalRotationDegrees = rot;
-		cam.RotationDegrees = new Vector3(0, 0, 0);
-		if (photoSize != null && photoSize != Vector2.Zero)
+			subview.RenderTargetClearMode = SubViewport.ClearMode.Once;
+			subview.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+
+			await Globals.Singleton.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+			if (IsDeleted) return;
+
+			using Image img = subview.GetTexture().GetImage();
+			img.FixAlphaEdges();
+			img.GenerateMipmaps();
+
+			CurrentPhoto?.Dispose();
+			CurrentPhoto = ImageTexture.CreateFromImage(img);
+			taken = true;
+		}
+		finally
 		{
-			subview.Size = (Vector2I)photoSize.Value.Clamp(new Vector2(32, 32), _photoSizeLimit);
+			guiOverlay?.Delete();
+			if (GodotObject.IsInstanceValid(subview)) subview.QueueFree();
+			if (!taken) _debounce = false;
 		}
-		else
-		{
-			subview.Size = Globals.Singleton.GetWindow().Size;
-		}
-
-		subview.RenderTargetClearMode = SubViewport.ClearMode.Once;
-		subview.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-
-		await Globals.Singleton.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-
-		guiOverlay?.Delete();
-
-		Image img = subview.GetTexture().GetImage();
-		img.FixAlphaEdges();
-		img.GenerateMipmaps();
-
-
-		CurrentPhoto?.Dispose();
-		CurrentPhoto = ImageTexture.CreateFromImage(img);
-
-		subview.QueueFree();
 
 		PostPhotoTaken();
 	}
 
 	private async void PostPhotoTaken()
 	{
-		Root.CoreUI.CoreUI.NotificationCenter.FireNotification(
+		Root.CoreUI.CoreUI?.NotificationCenter.FireNotification(
 			UINotification.NotificationType.Screenshot,
 			new UIScreenshotNotification.ScreenshotNotifyPayload()
 			{
@@ -269,7 +292,7 @@ public sealed partial class CaptureService : Instance
 
 	public void OnInput(InputEvent @event)
 	{
-		if (@event.IsActionPressed("screenshot"))
+		if (@event.IsActionPressed(InputActions.Screenshot))
 		{
 			TakePhoto();
 		}

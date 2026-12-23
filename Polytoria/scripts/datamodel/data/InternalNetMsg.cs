@@ -11,6 +11,7 @@ using Polytoria.Shared;
 #endif
 using Polytoria.Utils;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
@@ -20,6 +21,11 @@ namespace Polytoria.Datamodel.Data;
 [Internal]
 public partial class InternalNetMsg : IScriptObject
 {
+	private const int MaxKeptRpcBuffer = 1024 * 1024;
+
+	[ThreadStatic]
+	private static ArrayBufferWriter<byte>? _rpcBuffer;
+
 	public bool BroadcastAll = false;
 	public int OriginSender = 0;
 	public string Target = "";
@@ -75,6 +81,43 @@ public partial class InternalNetMsg : IScriptObject
 		};
 
 		return SerializeUtils.Serialize(payload);
+	}
+
+	/// <summary>
+	/// Writes the same bytes as serializing an <see cref="InternalNetMsgPayload"/>, without a copy of each argument in between
+	/// </summary>
+	public static byte[] SerializeRpc(bool broadcastAll, string target, int targetMethod, ReadOnlySpan<object?> args, string stackTrace = "")
+	{
+		ArrayBufferWriter<byte> buffer = _rpcBuffer ??= new();
+		buffer.ResetWrittenCount();
+
+		using MemoryPackWriterOptionalState state = MemoryPackWriterOptionalStatePool.Rent(null);
+		MemoryPackWriter<ArrayBufferWriter<byte>> writer = new(ref buffer, state);
+
+		writer.WriteObjectHeader(6);
+		writer.WriteUnmanaged(broadcastAll, 0);
+		writer.WriteString(target);
+		writer.WriteUnmanaged(targetMethod);
+		writer.WriteCollectionHeader(args.Length);
+		foreach (object? arg in args)
+		{
+			if (arg is byte[] blob)
+			{
+				// The argument is a serialized array itself, so there are two lengths
+				writer.WriteUnmanaged(sizeof(int) + blob.Length, blob.Length);
+				writer.WriteSpanWithoutLengthHeader<byte>(blob);
+			}
+			else
+			{
+				writer.WriteUnmanagedArray(NetworkPropSync.SerializePropValue(arg));
+			}
+		}
+		writer.WriteString(stackTrace);
+		writer.Flush();
+
+		byte[] packet = buffer.WrittenSpan.ToArray();
+		if (buffer.Capacity > MaxKeptRpcBuffer) _rpcBuffer = null;
+		return packet;
 	}
 
 	public static async Task<InternalNetMsg> DeserializeAsync(byte[] rawdata)

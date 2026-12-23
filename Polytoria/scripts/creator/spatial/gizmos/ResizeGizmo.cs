@@ -16,7 +16,16 @@ public partial class ResizeGizmo : Node, IGizmo
 	private Vector3 _nivec = new(-1f, -1f, 0f);
 
 	public List<Dynamic> Targets { get; set; } = [];
-	public bool Visible { get; set; }
+	public bool Visible
+	{
+		get;
+		set
+		{
+			if (field == value) return;
+			field = value;
+			SetVisiblity();
+		}
+	}
 	public Gizmos? RootGizmos { get; set; }
 
 	private SphereMesh[] _resizeGizmo = new SphereMesh[6];
@@ -123,7 +132,6 @@ public partial class ResizeGizmo : Node, IGizmo
 			_isMouseDragging = false;
 		}
 
-		SetVisiblity();
 		RedrawGizmo();
 	}
 
@@ -227,7 +235,7 @@ public partial class ResizeGizmo : Node, IGizmo
 
 	private void UpdateAxis(Vector3 rayOrigin, Vector3 rayNormal)
 	{
-		Transform3D pivot = Gizmos.GetCenterPivot([.. Targets]);
+		Transform3D pivot = RootGizmos!.GetShownPivot();
 		_gizmoScale = pivot.Origin.DistanceTo(GDCamera.GlobalPosition) * 0.12f;
 
 		float colD = 1e20f;

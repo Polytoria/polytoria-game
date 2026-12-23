@@ -11,6 +11,7 @@ using System.IO;
 using Polytoria.Datamodel;
 using Polytoria.Datamodel.Resources;
 using Polytoria.Scripting.Luau;
+using Polytoria.Shared.Misc;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -23,6 +24,7 @@ using Mesh = Godot.Mesh;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection.Metadata;
 using Polytoria.Extensions;
+using Polytoria.Shared.AssetLoaders;
 
 namespace Polytoria.Shared;
 
@@ -69,10 +71,14 @@ public sealed partial class Globals : Node
 	private static readonly Dictionary<string, Material> _skyboxesCache = [];
 
 	private static readonly Dictionary<(Part.PartMaterialEnum, bool), Material> _materialCache = [];
-	private static readonly HashSet<string> _missingResources = [];
+	private static readonly List<ShaderMaterial> _normalMappedMaterials = [];
+	private static bool _normalMapsEnabled = true;
+	private static readonly HashSet<(string Directory, string Key)> _missingResources = [];
 	private readonly PriorityQueue<ScheduledWait, (ulong Target, ulong Order)> _waitQueue = new();
 	private ulong _nextWaitOrder;
 	private bool _processingWaits;
+	private List<ScheduledWait> _physicsWaits = [];
+	private List<ScheduledWait> _duePhysicsWaits = [];
 	private static bool _isExiting = false;
 	private static int _backgroundTasks;
 
@@ -136,6 +142,9 @@ public sealed partial class Globals : Node
 	public static event Action<double>? GodotPhysicsProcess;
 	public static event Action<int>? GodotNotification;
 
+	internal static readonly ProcessList ObjectProcess = new();
+	internal static readonly ProcessList ObjectPhysicsProcess = new();
+
 	private readonly static ConcurrentDictionary<string, Type> _typesCache = [];
 
 	static Globals()
@@ -171,11 +180,12 @@ public sealed partial class Globals : Node
 		PT.Print("-- System Info --");
 		PT.Print("OS Name: ", OS.GetName() + " " + OS.GetVersionAlias());
 		PT.Print("Architecture: ", OS.GetProcessorName(), " cores: ", OS.GetProcessorCount());
-		PT.Print("Video adapter: ", OS.GetVideoAdapterDriverInfo().Join(", "));
+		PT.Print("Video adapter: ", RenderingServer.GetVideoAdapterName(), " ", RenderingServer.GetVideoAdapterApiVersion());
 		PT.Print("----");
 
 		GetTree().AutoAcceptQuit = false;
 		GetTree().QuitOnGoBack = false;
+		GetTree().PhysicsFrame += ProcessPhysicsWaits;
 
 		// Link with Polytoria's Private API Components
 		// NOTE: If you wanted to implement your own, search for "MissingComponentException" to see which part requires it.
@@ -209,7 +219,9 @@ public sealed partial class Globals : Node
 	{
 		if (_isExiting) return;
 		GodotProcess?.Invoke(delta);
+		ObjectProcess.Run(delta);
 		Dynamic.FlushTransformUpdates();
+		UIField.FlushLayoutUpdates();
 		base._Process(delta);
 	}
 
@@ -217,6 +229,7 @@ public sealed partial class Globals : Node
 	{
 		if (_isExiting) return;
 		GodotPhysicsProcess?.Invoke(delta);
+		ObjectPhysicsProcess.Run(delta);
 		base._PhysicsProcess(delta);
 	}
 
@@ -290,7 +303,7 @@ public sealed partial class Globals : Node
 
 	public static Node? LoadNetworkedObjectScene(string className)
 	{
-		PackedScene? packedScene = LoadCachedResource(_scenesCache, className, $"{DatamodelScenesPath}{className}.tscn");
+		PackedScene? packedScene = LoadCachedResource(_scenesCache, className, DatamodelScenesPath, ".tscn");
 		Node? scene = packedScene?.Instantiate<Node>();
 		scene?.SceneFilePath = "";
 		return scene;
@@ -314,14 +327,14 @@ public sealed partial class Globals : Node
 		else
 			cacheToLoad = type.Name;
 
-		PackedScene packedScene = ForceLoadResource(_propertiesCache, cacheToLoad, $"{PropertiesPath}{cacheToLoad}Property.tscn");
+		PackedScene packedScene = ForceLoadResource(_propertiesCache, cacheToLoad, PropertiesPath, "Property.tscn");
 		return packedScene.Instantiate<IProperty>();
 	}
 
 	public static IPropertySubview? LoadSubviewProperty(Type type)
 	{
 		string cacheToLoad = type.Name;
-		PackedScene? packedScene = LoadCachedResource(_subViewPropertiesCache, cacheToLoad, $"{SubViewPropertiesPath}{cacheToLoad}Subview.tscn");
+		PackedScene? packedScene = LoadCachedResource(_subViewPropertiesCache, cacheToLoad, SubViewPropertiesPath, "Subview.tscn");
 		return packedScene?.Instantiate<IPropertySubview>();
 	}
 #endif
@@ -348,6 +361,7 @@ public sealed partial class Globals : Node
 		string path = $"{ShapesMeshesPath}{shapeName}.tres";
 		Mesh mesh = ResourceLoader.Load<Mesh>(path, cacheMode: ResourceLoader.CacheMode.IgnoreDeep) ?? throw new KeyNotFoundException($"Shape '{shapeName}' was not found at '{path}'.");
 		Shape3D shape = CreateShape(mesh, shapeName);
+		SimplifyMesh(mesh);
 		(Mesh, Shape3D) loadedShape = (mesh, shape);
 		_shapesCache[shapeName] = loadedShape;
 		return loadedShape;
@@ -367,41 +381,46 @@ public sealed partial class Globals : Node
 		{
 			shadMat.Shader = ResourceLoader.Load<Shader>("res://resources/shaders/part/part_transparent.gdshader");
 		}
+		if (mat is ShaderMaterial normalMat && normalMat.GetShaderParameter("use_normal_texture").AsBool())
+		{
+			_normalMappedMaterials.Add(normalMat);
+			normalMat.SetShaderParameter("use_normal_texture", _normalMapsEnabled);
+		}
 		_materialCache[(material, isOpaque)] = mat;
 		return mat;
 	}
 
 	public static void SetNormalMapsEnabled(bool enabled)
 	{
-		foreach (var mat in _materialCache.Values)
+		_normalMapsEnabled = enabled;
+
+		foreach (ShaderMaterial mat in _normalMappedMaterials)
 		{
-			if (mat is ShaderMaterial shaderMat)
-			{
-				shaderMat.SetShaderParameter("use_normal_texture", enabled);
-			}
+			mat.SetShaderParameter("use_normal_texture", enabled);
 		}
 	}
 
 	public static Material LoadSkybox(string materialName)
 	{
-		return ForceLoadResource(_skyboxesCache, materialName, $"{SkyboxesPath}{materialName}.tres");
+		return ForceLoadResource(_skyboxesCache, materialName, SkyboxesPath, ".tres");
 	}
 
-	private static TResource? LoadCachedResource<TResource>(Dictionary<string, TResource> cache, string key, string path) where TResource : Resource
+	private static TResource? LoadCachedResource<TResource>(Dictionary<string, TResource> cache, string key, string directory, string suffix) where TResource : Resource
 	{
 		if (cache.TryGetValue(key, out TResource? cachedResource))
 		{
 			return cachedResource;
 		}
 
-		if (_missingResources.Contains(path))
+		if (_missingResources.Contains((directory, key)))
 		{
 			return null;
 		}
 
+		string path = $"{directory}{key}{suffix}";
 		if (!ResourceLoader.Exists(path))
 		{
-			_missingResources.Add(path);
+			_missingResources.Add((directory, key));
 			return null;
 		}
 
@@ -410,9 +429,9 @@ public sealed partial class Globals : Node
 		return resource;
 	}
 
-	private static TResource ForceLoadResource<TResource>(Dictionary<string, TResource> cache, string key, string path) where TResource : Resource
+	private static TResource ForceLoadResource<TResource>(Dictionary<string, TResource> cache, string key, string directory, string suffix) where TResource : Resource
 	{
-		return LoadCachedResource(cache, key, path) ?? throw new KeyNotFoundException($"Resource '{key}' was not found at '{path}'.");
+		return LoadCachedResource(cache, key, directory, suffix) ?? throw new KeyNotFoundException($"Resource '{key}' was not found at '{directory}{key}{suffix}'.");
 	}
 
 	private static Texture2D LoadCachedTexture(Dictionary<string, Texture2D> cache, string key, string directoryPath, string fallbackKey)
@@ -474,6 +493,22 @@ public sealed partial class Globals : Node
 		return mesh.CreateConvexShape();
 	}
 
+	/// <summary>
+	/// Removes triangles that add little to the look of a shape. Must run after the collision shape has been created from the mesh
+	/// </summary>
+	private static void SimplifyMesh(Mesh mesh)
+	{
+		if (mesh is SphereMesh sphere)
+		{
+			// Same angle between vertices along the height as around it
+			sphere.Rings = sphere.RadialSegments / 2 - 1;
+		}
+		else if (mesh is CylinderMesh cylinder && cylinder.TopRadius == cylinder.BottomRadius)
+		{
+			cylinder.Rings = 0;
+		}
+	}
+
 	public static Dictionary<string, string> ReadCmdArgs()
 	{
 		Dictionary<string, string> result = [];
@@ -515,21 +550,27 @@ public sealed partial class Globals : Node
 	public Task WaitAsync(float time, CancellationToken cancellationToken = default)
 	{
 		ulong start = Time.GetTicksUsec();
-		ulong target = start + (ulong)(time * 1_000_000.0);
+		ulong target = GetWaitTarget(start, time);
 		if (target <= start)
 			return cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) : Task.CompletedTask;
 
-		ScheduledWait waiter = new();
-		if (cancellationToken.CanBeCanceled)
-		{
-			waiter.CancellationRegistration = cancellationToken.Register(
-				static state => ((ScheduledWait)state!).TrySetCanceled(), waiter);
-		}
+		ScheduledWait waiter = new(cancellationToken);
 		_waitQueue.Enqueue(waiter, (target, _nextWaitOrder++));
 		if (!_processingWaits)
 			_ = ProcessWaits();
 
 		return waiter.Task;
+	}
+
+	/// <summary>
+	/// Get the time in microseconds at which a wait ends. Equals <paramref name="start"/> if there is nothing to wait for.
+	/// </summary>
+	public static ulong GetWaitTarget(ulong start, double seconds)
+	{
+		if (!(seconds > 0)) return start;
+
+		double duration = Math.Max(1, seconds * 1_000_000.0);
+		return duration >= ulong.MaxValue - start ? ulong.MaxValue : start + (ulong)duration;
 	}
 
 	private async Task ProcessWaits()
@@ -541,12 +582,13 @@ public sealed partial class Globals : Node
 			{
 				await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
+				// Resumed scripts can wait again right away. Those waits must not become due in this loop, or it may never end
+				ulong now = Time.GetTicksUsec();
 				while (_waitQueue.TryPeek(out ScheduledWait? waiter, out var priority) &&
-					(waiter.Task.IsCompleted || priority.Target <= Time.GetTicksUsec()))
+					(waiter.Task.IsCompleted || priority.Target <= now))
 				{
 					_waitQueue.Dequeue();
-					waiter.CancellationRegistration.Dispose();
-					waiter.TrySetResult(true);
+					waiter.Complete();
 				}
 			}
 		}
@@ -565,9 +607,32 @@ public sealed partial class Globals : Node
 		}
 	}
 
+	private void ProcessPhysicsWaits()
+	{
+		// Waits added by resumed scripts belong to the next physics frame
+		(_physicsWaits, _duePhysicsWaits) = (_duePhysicsWaits, _physicsWaits);
+
+		foreach (ScheduledWait waiter in _duePhysicsWaits)
+			waiter.Complete();
+
+		_duePhysicsWaits.Clear();
+	}
+
 	private sealed class ScheduledWait : TaskCompletionSource<bool>
 	{
 		public CancellationTokenRegistration CancellationRegistration;
+
+		public ScheduledWait(CancellationToken cancellationToken)
+		{
+			CancellationRegistration = cancellationToken.UnsafeRegister(
+				static state => ((ScheduledWait)state!).TrySetCanceled(), this);
+		}
+
+		public void Complete()
+		{
+			CancellationRegistration.Dispose();
+			TrySetResult(true);
+		}
 	}
 
 	public async Task WaitFrame()
@@ -575,9 +640,11 @@ public sealed partial class Globals : Node
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 	}
 
-	public async Task WaitPhysicsFrame()
+	public Task WaitPhysicsFrame(CancellationToken cancellationToken = default)
 	{
-		await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+		ScheduledWait waiter = new(cancellationToken);
+		_physicsWaits.Add(waiter);
+		return waiter.Task;
 	}
 
 	public static Task<T> RunInBackground<T>(Func<T> work)
@@ -648,6 +715,8 @@ public sealed partial class Globals : Node
 	{
 		PT.Print("Switching entry to: ", appEntry);
 		CurrentAppEntryNode?.QueueFree();
+		AssetLoader.Singleton.ReleaseCache();
+		WebAssetLoader.Singleton.ReleaseCache();
 		CurrentAppEntry = appEntry;
 		Node node = LoadEntry(appEntry);
 		CurrentAppEntryNode = node;

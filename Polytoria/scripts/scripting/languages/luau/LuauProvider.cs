@@ -41,9 +41,13 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 	private const int QuaternionTag = 4;
 	private const int BoundsTag = 5;
 
-	private static readonly Dictionary<IntPtr, PTCallbackData> _ptrToCallback = [];
-	private static readonly Dictionary<PTCallback, IntPtr> _callbackToPtr = [];
-	private static readonly LuaUserdataDestructor _userdataDtor = GarbageCollect;
+	// Tables with a larger index and only few entries are converted to a dictionary instead of an array
+	private const int MaxSparseArrayLength = 1 << 24;
+
+	// A module with an endless loop at its top level never returns, scripts that require it have to go on at some point
+	private static readonly TimeSpan _moduleLoadTimeout = TimeSpan.FromSeconds(10);
+
+	private static readonly Dictionary<IntPtr, FunctionReference> _ptrToCallback = [];
 
 	private static readonly ConditionalWeakTable<object, object> _objectIDS = new();
 	private static int _nextObjectID;
@@ -52,12 +56,15 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 	private static Script? _lastScript;
 
 	private readonly Dictionary<Type, int> _metatableRefs = [];
-	private readonly int[] _inlineMetatableRefs = new int[BoundsTag + 1];
+	private readonly bool[] _inlineMetatables = new bool[BoundsTag + 1];
 	private readonly Dictionary<Type, int> _enumMetatableRefs = [];
 	private int _weakCacheRef;
+	private int? _environmentRef;
+	private int? _compatibilityEnvironmentRef;
 
 	private int _allocsSinceLastGC;
 	private int _releasedThreadsSinceLastGC;
+	private int _lastFunctionSweepCollection;
 	private readonly HashSet<Script> _activeScripts = [];
 	private bool _disposed;
 
@@ -65,6 +72,11 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 	private static readonly IntPtr _internalScriptPtr = 0x61;
 	private static readonly IntPtr _loggerPtr = 0x67;
+
+	/// <summary>
+	/// Data of threads that called an async function since a script last resumed them and don't wait for one right now.
+	/// </summary>
+	private static readonly IntPtr _calledAsyncMarker = 1;
 
 	public static readonly Dictionary<string, Type> LuaLibraries = new()
 	{
@@ -149,11 +161,8 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 	private static readonly IntPtr _mutableGlobals = AllocStringArray([.. _mutableGlobalNames]);
 
-	public static LuauProvider Singleton { get; private set; } = null!;
-
 	public LuauProvider()
 	{
-		Singleton = this;
 		LuaState state = new();
 		GlobalLuaState = state;
 		state.InstallCallbacks(ScriptInterfaceInvokers.MemberNames());
@@ -207,7 +216,6 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 	public void Run(Script script)
 	{
-		PT.Print("Running script: ", script.LuaPath);
 		LuaState state;
 		try
 		{
@@ -275,11 +283,99 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		script.LuauCancellation = new();
 		_activeScripts.Add(script);
 
-		state.SandboxGlobals();
+		PushEnvironment(state, script.Compatibility);
+		state.Replace(LuaState.LUA_GLOBALSINDEX);
+		state.SetSafeEnv(LuaState.LUA_GLOBALSINDEX, 1);
 
 		// Internal script
 		SetGlobalTablePtr(state, _internalScriptPtr, script);
 		SetGlobalTablePtr(state, _loggerPtr, script.Root.ScriptService.Logger);
+
+		// Randomize on start
+		GD.Randomize();
+		state.GetGlobal("math");
+		state.GetField(-1, "randomseed");
+		state.PushInteger((long)(GD.Randf() * 100000));
+		state.Call(1, 0);
+		state.Pop(1);
+
+		Dictionary<string, IScriptObject?> staticObjects = ScriptService.GetStaticObjects(script.Root, script);
+
+		foreach ((string key, IScriptObject? instance) in staticObjects)
+		{
+#if DEBUG
+			if (!_mutableGlobalNames.Contains(key))
+				PT.PrintErr($"{key} is missing from _mutableGlobalNames");
+#endif
+			PushValueToLua(state, instance);
+			state.SetGlobal(key);
+		}
+
+		PushValueToLua(state, script);
+		state.SetGlobal("script");
+
+		PushValueToLua(state, script.Root);
+		state.SetGlobal("game");
+
+		PushValueToLua(state, script.Root);
+		state.SetGlobal("world");
+
+		state.PushBoolean(script.Root.WorldID == 0);
+		state.SetGlobal("_LOCALTEST");
+
+		var mainThread = NewThread(state);
+		script.LuauMainThreadRef = state.Ref();
+		script.LuauMainThread = mainThread;
+
+		return mainThread;
+	}
+
+	/// <summary>
+	/// Push a new globals table with everything that does not depend on the script.
+	/// </summary>
+	private void PushEnvironment(LuaState state, bool compatibility)
+	{
+		ref int? environmentRef = ref compatibility ? ref _compatibilityEnvironmentRef : ref _environmentRef;
+		environmentRef ??= CreateEnvironment(compatibility);
+
+		state.GetRef(environmentRef.Value);
+		state.CloneTable(-1);
+		state.Remove(-2);
+
+		// Scripts can write to the enum tables, so each one needs its own copies
+		if (compatibility)
+		{
+			CloneInnerTables(state);
+		}
+		else
+		{
+			state.GetField(-1, "Enums");
+			state.CloneTable(-1);
+			CloneInnerTables(state);
+			state.SetField(-3, "Enums");
+			state.Pop(1);
+		}
+	}
+
+	private static void CloneInnerTables(LuaState state)
+	{
+		state.PushNil();
+		while (state.Next(-2))
+		{
+			if (state.IsTable(-1))
+			{
+				state.PushValue(-2);
+				state.CloneTable(-2);
+				state.RawSet(-5);
+			}
+			state.Pop(1);
+		}
+	}
+
+	private int CreateEnvironment(bool compatibility)
+	{
+		LuaState state = NewThread(GlobalLuaState);
+		state.SandboxGlobals();
 
 		state.Register("print", LuaPrint);
 		state.Register("warn", LuaWarn);
@@ -297,14 +393,6 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			state.Register("quit", LuaDMTestQuit);
 		}
 #endif
-
-		// Randomize on start
-		GD.Randomize();
-		state.GetGlobal("math");
-		state.GetField(-1, "randomseed");
-		state.PushInteger((long)(GD.Randf() * 100000));
-		state.Call(1, 0);
-		state.Pop(1);
 
 		foreach ((string name, Type lib) in LuaLibraries)
 		{
@@ -333,31 +421,10 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			state.SetGlobal(name);
 		}
 
-		Dictionary<string, IScriptObject?> staticObjects = ScriptService.GetStaticObjects(script.Root, script);
-
-		foreach ((string key, IScriptObject? instance) in staticObjects)
-		{
-#if DEBUG
-			if (!_mutableGlobalNames.Contains(key))
-				PT.PrintErr($"{key} is missing from _mutableGlobalNames");
-#endif
-			PushValueToLua(state, instance);
-			state.SetGlobal(key);
-		}
-
-		PushValueToLua(state, script);
-		state.SetGlobal("script");
-
-		PushValueToLua(state, script.Root);
-		state.SetGlobal("game");
-
-		PushValueToLua(state, script.Root);
-		state.SetGlobal("world");
-
 		PushCSClass(state, typeof(Instance));
 		state.SetGlobal("Instance");
 
-		if (!script.Compatibility)
+		if (!compatibility)
 		{
 			state.NewTable();
 		}
@@ -365,7 +432,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		foreach ((string name, Type e) in ScriptService.EnumMap)
 		{
 			PushEnumTable(state, e);
-			if (script.Compatibility)
+			if (compatibility)
 			{
 				state.SetGlobal(name);
 			}
@@ -375,13 +442,13 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			}
 		}
 
-		if (!script.Compatibility)
+		if (!compatibility)
 		{
 			state.SetGlobal("Enums");
 		}
 
 		// Extra enum compatibility map
-		if (script.Compatibility)
+		if (compatibility)
 		{
 			foreach ((string name, Type e) in EnumMapCompatibility)
 			{
@@ -390,14 +457,10 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			}
 		}
 
-		state.PushBoolean(script.Root.WorldID == 0);
-		state.SetGlobal("_LOCALTEST");
-
-		var mainThread = NewThread(state);
-		script.LuauMainThreadRef = state.Ref();
-		script.LuauMainThread = mainThread;
-
-		return mainThread;
+		state.PushValue(LuaState.LUA_GLOBALSINDEX);
+		int environmentRef = state.Ref();
+		GlobalLuaState.Pop(1);
+		return environmentRef;
 	}
 
 	public async Task CallAsync(Script script, string funcName, object?[]? args)
@@ -408,36 +471,31 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		}
 
 		LuaState mainThread = script.LuauMainThread;
-		LuaState co;
-		int coRef;
+		if (RentGlobalFunction(script, mainThread, funcName) is not (LuaState co, int coRef))
+			return;
 
+		int narg = args?.Length ?? 0;
+		co.CheckStack(narg);
+		for (int i = 0; i < narg; i++)
+			PushValueToLua(co, args![i]);
+
+		await RunRentedThread(script, co, coRef, mainThread, narg);
+	}
+
+	private static (LuaState Thread, int Ref)? RentGlobalFunction(Script script, LuaState mainThread, string name)
+	{
 		lock (mainThread)
 		{
-			mainThread.GetGlobal(funcName);
+			mainThread.GetGlobal(name);
 			if (!mainThread.IsFunction(-1))
 			{
 				mainThread.Pop(1);
-				return;
+				return null;
 			}
 
-			(co, coRef) = RentThread(script, mainThread);
-
+			(LuaState co, int coRef) = RentThread(script, mainThread);
 			mainThread.XMove(co, 1);
-
-			if (args != null)
-			{
-				foreach (object? arg in args)
-					PushValueToLua(co, arg);
-			}
-		}
-
-		try
-		{
-			await ResumeThread(co, mainThread, args?.Length ?? 0, threadIsRooted: true);
-		}
-		finally
-		{
-			ReturnThread(script, co, coRef);
+			return (co, coRef);
 		}
 	}
 
@@ -457,20 +515,13 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		script.LuauUpdateTask = null;
 		script.LuauFixedUpdateTask = null;
 
-		// Free function pointer references
-		foreach (IntPtr funcPtr in script.LuauFunctionPointers.ToArray())
+		foreach (FunctionReference function in script.LuauFunctionReferences)
 		{
-			if (_ptrToCallback.TryGetValue(funcPtr, out PTCallbackData func))
-			{
-				func.Released = true;
-				if (func.State.IsAlive)
-					func.State.Unref(func.RefID);
-				func.Callback.Dispose();
-				_callbackToPtr.Remove(func.Callback);
-			}
-			_ptrToCallback.Remove(funcPtr);
+			ReleaseFunctionReference(function);
+			if (function.Owner.TryGetTarget(out object? owner) && owner is PTCallback callback)
+				callback.Dispose();
 		}
-		script.LuauFunctionPointers.Clear();
+		script.LuauFunctionReferences.Clear();
 
 		PTSignal.CleanupScript(script);
 
@@ -480,14 +531,17 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			_lastScriptGlobals = IntPtr.Zero;
 		}
 
-		foreach (int reference in script.LuauFunctionReferences)
-			state.Unref(reference);
-		script.LuauFunctionReferences.Clear();
-
-		if (script is ModuleScript module && module.CachedLuauResultRef.HasValue)
+		if (script is ModuleScript module)
 		{
-			state.Unref(module.CachedLuauResultRef.Value);
-			module.CachedLuauResultRef = null;
+			if (module.CachedLuauResultRef.HasValue)
+			{
+				state.Unref(module.CachedLuauResultRef.Value);
+				module.CachedLuauResultRef = null;
+			}
+
+			module.LuauLoading = null;
+			module.LuauLoadError = null;
+			module.LuauWaitingFor.Clear();
 		}
 
 		if (script.LuauMainThreadRef.HasValue)
@@ -507,28 +561,23 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 	public void CallUpdate(Script script, double delta)
 	{
-		if (script.LuauMainThread == null || !script.LuauMainThread.IsAlive || script.LuauUpdateTask is { IsCompleted: false }) return;
-		string updateKeyword = "_Update";
-
-		if (script.Compatibility)
-		{
-			updateKeyword = "_update";
-		}
-
-		script.LuauUpdateTask = CallAsync(script, updateKeyword, [delta]);
+		if (script.LuauUpdateTask is { IsCompleted: false }) return;
+		script.LuauUpdateTask = CallDeltaFunction(script, script.Compatibility ? "_update" : "_Update", delta);
 	}
 
 	public void CallFixedUpdate(Script script, double delta)
 	{
-		if (script.LuauMainThread == null || !script.LuauMainThread.IsAlive || script.LuauFixedUpdateTask is { IsCompleted: false }) return;
-		string updateKeyword = "_FixedUpdate";
+		if (script.LuauFixedUpdateTask is { IsCompleted: false }) return;
+		script.LuauFixedUpdateTask = CallDeltaFunction(script, script.Compatibility ? "_fixed_update" : "_FixedUpdate", delta);
+	}
 
-		if (script.Compatibility)
-		{
-			updateKeyword = "_fixed_update";
-		}
+	private static Task? CallDeltaFunction(Script script, string name, double delta)
+	{
+		if (script.LuauMainThread is not { IsAlive: true } mainThread) return null;
+		if (RentGlobalFunction(script, mainThread, name) is not (LuaState co, int coRef)) return null;
 
-		script.LuauFixedUpdateTask = CallAsync(script, updateKeyword, [delta]);
+		co.PushNumber(delta);
+		return RunRentedThread(script, co, coRef, mainThread, 1);
 	}
 
 	private void RegisterLuaExtensions(LuaState state)
@@ -673,7 +722,112 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			GlobalLuaState.Unref(reference);
 	}
 
-	public static async Task ResumeThread(LuaState thread, LuaState? from, int narg = 0, bool throwError = false, bool isMainThread = false, bool threadIsRooted = false)
+	private static async Task RunRentedThread(Script script, LuaState co, int coRef, LuaState? from, int narg)
+	{
+		try
+		{
+			await ResumeThread(co, from, narg, threadIsRooted: true);
+		}
+		finally
+		{
+			ReturnThread(script, co, coRef);
+		}
+	}
+
+	/// <summary>
+	/// Resume a thread until it ends, yields with coroutine.yield or its script stops.
+	/// </summary>
+	/// <returns>The last status of the thread. If it is an error, the error value is on top of the thread's stack.</returns>
+	private static ValueTask<LuaStatus> RunThread(Script script, LuaState thread, LuaState? from, int narg)
+	{
+		LuaStatus status = thread.Resume(from, narg);
+		Task<int>? task = GetAwaitedTask(script, thread, status);
+		return task == null ? new(status) : RunThreadAsync(script, thread, from, task);
+	}
+
+	private static async ValueTask<LuaStatus> RunThreadAsync(Script script, LuaState thread, LuaState? from, Task<int>? task)
+	{
+		LuaStatus status = LuaStatus.Yield;
+
+		while (task != null)
+		{
+			bool sameRun = task.IsCompleted;
+			int narg = 0;
+			string? error = null;
+
+			try
+			{
+				narg = await task;
+			}
+			catch (Exception e)
+			{
+				error = (e.InnerException ?? e).Message;
+			}
+
+			if (!sameRun)
+			{
+				if (!CanResume(script, thread))
+					return LuaStatus.Break;
+				from = null;
+			}
+
+			if (error == null)
+			{
+				status = thread.Resume(from, narg, sameRun);
+			}
+			else
+			{
+				thread.PushString(error);
+				status = thread.ResumeError(from, sameRun);
+			}
+
+			task = GetAwaitedTask(script, thread, status);
+		}
+
+		return status;
+	}
+
+	private static Task<int>? GetAwaitedTask(Script script, LuaState thread, LuaStatus status)
+	{
+		return status == LuaStatus.Yield && script.ShouldContinue ? TakeYieldTask(thread) : null;
+	}
+
+	/// <summary>
+	/// Determine if a thread that yielded for an async function can still take its result.
+	/// It can't if the script stopped, or if another thread resumed it and it ended.
+	/// </summary>
+	internal static bool CanResume(Script script, LuaState thread)
+	{
+		return script.ShouldContinue && thread.IsAlive && !thread.IsThreadReset();
+	}
+
+	/// <summary>
+	/// End a function called from Lua with the results of a task, which pushes them and returns their count.
+	/// Yields if the task isn't done yet or failed.
+	/// </summary>
+	internal static int ReturnAsync(Script script, LuaState state, Task<int> task)
+	{
+		// Nothing after this call may run once the script stopped, so it yields without anything to resume it
+		if (script.ShouldContinue)
+		{
+			if (task.IsCompletedSuccessfully)
+			{
+				state.SetThreadData(_calledAsyncMarker);
+				return task.Result;
+			}
+
+			SetYieldTask(state, task);
+		}
+
+		return state.Yield(0);
+	}
+
+	private static bool IsError([NotNullWhen(true)] LuaStatus? status)
+	{
+		return status is not (null or LuaStatus.OK or LuaStatus.Yield or LuaStatus.Break);
+	}
+
+	public static async Task ResumeThread(LuaState thread, LuaState? from, int narg = 0, bool throwError = false, bool isMainThread = false, bool threadIsRooted = false, ValueTask<LuaStatus>? run = null)
 	{
 		Script script = GetScriptInstance(thread);
 		int? ownedThreadRef = null;
@@ -690,54 +844,32 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 		try
 		{
+			// Callbacks run without a parent thread, so Luau's own nesting limit does not stop a signal that triggers itself
+			RuntimeHelpers.EnsureSufficientExecutionStack();
+
 			if (script == null)
 			{
 				PT.PrintErr("Script not present in registry");
 				return;
 			}
 
-			bool sameRun = false;
-			while (true)
+			if (run == null)
 			{
 				if (!script.ShouldContinue) return;
 
 				if (!thread.IsAlive)
 				{
 					PT.PrintErr("Pointer's null");
-					break;
+					return;
 				}
 
-				LuaStatus status = thread.Resume(from, narg, sameRun);
-
-				if (!script.ShouldContinue) return;
-
-				if (status == LuaStatus.OK || status == LuaStatus.Break)
-				{
-					break;
-				}
-				else if (status == LuaStatus.Yield)
-				{
-					ThreadData? threadData = GetThreadData(thread);
-					if (threadData.HasValue)
-					{
-						// called via built-in function, wait
-						Task<int> tsk = threadData.Value.Task;
-						sameRun = tsk.IsCompleted;
-						narg = await tsk;
-						from = null;
-						continue;
-					}
-					else
-					{
-						// called via coroutine.yield(), break here
-						break;
-					}
-				}
-				else
-				{
-					throw new Exception(thread.ToString(-1));
-				}
+				run = RunThread(script, thread, from, narg);
 			}
+
+			LuaStatus status = await run.Value;
+
+			if (script.ShouldContinue && IsError(status))
+				throw new Exception(thread.ToString(-1));
 		}
 		catch (Exception e)
 		{
@@ -827,45 +959,24 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		LuaState lua = LuaState.FromIntPtr(L);
 		Script script = GetScriptInstance(lua);
 
-		double n = lua.IsNumber(1) ? lua.ToNumber(1) : 0;
+		float seconds = lua.IsNumber(1) ? (float)lua.ToNumber(1) : 0;
 
-		TaskCompletionSource<int> tcs = new();
+		return ReturnAsync(script, lua, WaitAsync(script, lua, seconds));
+	}
 
-		SetYieldTask(lua, tcs.Task);
+	private static async Task<int> WaitAsync(Script script, LuaState lua, float seconds)
+	{
+		long start = Stopwatch.GetTimestamp();
+		Task task = seconds > 0
+			? Globals.Singleton.WaitAsync(seconds, script.LuauStopToken)
+			: Globals.Singleton.WaitPhysicsFrame(script.LuauStopToken);
+		await task.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
 
-		async void RunAsync()
-		{
-			CancellationToken cancellationToken = script.LuauCancellation?.Token ?? CancellationToken.None;
-			Task task = n > 0
-				? Globals.Singleton.WaitAsync((float)n, cancellationToken)
-				: Globals.Singleton.WaitPhysicsFrame();
-			Stopwatch sw = Stopwatch.StartNew();
-			try
-			{
-				if (n > 0)
-					await task;
-				else
-					await task.WaitAsync(cancellationToken);
-			}
-			catch (OperationCanceledException)
-			{
-				tcs.TrySetResult(0);
-				return;
-			}
+		if (!CanResume(script, lua))
+			return 0;
 
-			if (!script.ShouldContinue || lua.IsThreadReset())
-			{
-				tcs.TrySetResult(0);
-				return;
-			}
-
-			lua.PushNumber(sw.Elapsed.TotalSeconds);
-			tcs.TrySetResult(1);
-		}
-
-		RunAsync();
-
-		return lua.Yield(0);
+		lua.PushNumber(Stopwatch.GetElapsedTime(start).TotalSeconds);
+		return 1;
 	}
 
 	public int LuaTime(IntPtr L)
@@ -900,6 +1011,8 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			return 0;
 		}
 
+		Script script = GetScriptInstance(state);
+
 		// Return existing if already required
 		if (ms.LuauState != null)
 		{
@@ -908,10 +1021,16 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 				state.GetRef(ms.CachedLuauResultRef.Value);
 				return 1;
 			}
-			return 0;
-		}
 
-		Script script = GetScriptInstance(state);
+			if (ms.LuauLoadError != null)
+				GetLogger(state).LogWarning(script, ms.LuauLoadError);
+
+			// Modules that require each other would wait forever, the last one gets nothing instead
+			if (ms.LuauLoading == null || IsWaitingFor(ms, script))
+				return 0;
+
+			return ReturnAsync(script, state, WaitForModuleAsync(script, state, ms, ms.LuauLoading.Task));
+		}
 
 		LuaState co;
 		try
@@ -976,54 +1095,82 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		}
 
 		TaskCompletionSource<int> tcs = new();
-		SetYieldTask(state, tcs.Task);
 
 		_ = HandleRequireAsync(co, state, coRef, chunkName, tcs, ms, script);
 
-		return state.Yield(1);
+		return ReturnAsync(script, state, tcs.Task.WaitAsync(script.LuauStopToken));
 	}
 
 	private static async Task HandleRequireAsync(LuaState co, LuaState state, int coRef, string chunkName, TaskCompletionSource<int> tcs, ModuleScript ms, Script caller)
 	{
+		CancellationToken callerStopToken = caller.LuauStopToken;
+		ModuleScript? callerModule = caller as ModuleScript;
+		TaskCompletionSource loading = new();
+		ms.LuauLoading = loading;
+		callerModule?.LuauWaitingFor.Add(ms);
+
+		int nresults = 0;
 		try
 		{
 			await ResumeThread(co, state, 0, true, threadIsRooted: true);
-			if (!ms.ShouldContinue)
-			{
-				tcs.TrySetResult(0);
-				return;
-			}
 
-			int top = co.GetTop();
-			if (top > 0)
+			if (ms.ShouldContinue && co.GetTop() > 0)
 			{
 				co.PushValue(1);
 				ms.CachedLuauResultRef = co.Ref();
-			}
 
-			if (!caller.ShouldContinue || !state.IsAlive)
-			{
-				tcs.TrySetResult(0);
-				return;
+				if (!callerStopToken.IsCancellationRequested && CanResume(caller, state))
+				{
+					int count = co.GetTop();
+					co.XMove(state, count);
+					nresults = count;
+				}
 			}
-
-			if (top > 0)
-			{
-				co.CheckStack(top);
-				for (int i = 1; i <= top; i++)
-					co.PushValue(i);
-				co.XMove(state, top);
-			}
-			tcs.TrySetResult(top);
 		}
 		catch (Exception ex)
 		{
-			tcs.TrySetException(new Exception($"Failure when requiring {chunkName}: {ex.Message}"));
+			ms.LuauLoadError = $"Failure when requiring {chunkName}: {ex.Message}";
 		}
-		finally
-		{
-			ReleaseThreadReference(ms, coRef);
-		}
+
+		ms.LuauLoading = null;
+		callerModule?.LuauWaitingFor.Remove(ms);
+
+		ReleaseThreadReference(ms, coRef);
+
+		if (ms.LuauLoadError == null)
+			tcs.TrySetResult(nresults);
+		else
+			tcs.TrySetException(new Exception(ms.LuauLoadError));
+
+		// The first script that required the module continues before the ones that waited for it
+		loading.TrySetResult();
+	}
+
+	private static async Task<int> WaitForModuleAsync(Script script, LuaState state, ModuleScript ms, Task loading)
+	{
+		ModuleScript? module = script as ModuleScript;
+		module?.LuauWaitingFor.Add(ms);
+		await loading.WaitAsync(_moduleLoadTimeout, script.LuauStopToken).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+		module?.LuauWaitingFor.Remove(ms);
+
+		if (!CanResume(script, state))
+			return 0;
+
+		if (!loading.IsCompleted)
+			GetLogger(state).LogWarning(script, $"Module '{ms.Name}' has not returned yet, so require gives nil");
+		else if (ms.LuauLoadError != null)
+			GetLogger(state).LogWarning(script, ms.LuauLoadError);
+
+		if (!ms.CachedLuauResultRef.HasValue)
+			return 0;
+
+		state.GetRef(ms.CachedLuauResultRef.Value);
+		return 1;
+	}
+
+	private static bool IsWaitingFor(ModuleScript ms, Script script)
+	{
+		return ms == script || ms.LuauWaitingFor.Any(module => IsWaitingFor(module, script));
 	}
 
 	public static int LuaSpawn(IntPtr L)
@@ -1037,41 +1184,11 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			return 0;
 		}
 
-		int argCount = state.GetTop();
-		int numArgs = argCount - 1;
-
-		state.PushValue(1);
-		int funcRef = state.Ref();
-
+		int numArgs = state.GetTop() - 1;
 		(LuaState co, int coRef) = RentThread(script, state);
+		state.XMove(co, numArgs + 1);
 
-		state.GetRef(funcRef);
-		state.XMove(co, 1);
-
-		// Move arguments to the new thread
-		if (numArgs > 0)
-		{
-			state.CheckStack(numArgs);
-			for (int i = 2; i <= argCount; i++)
-				state.PushValue(i);
-			state.XMove(co, numArgs);
-		}
-
-		state.Unref(funcRef);
-
-		async void run()
-		{
-			try
-			{
-				await ResumeThread(co, null, numArgs, threadIsRooted: true);
-			}
-			finally
-			{
-				ReturnThread(script, co, coRef);
-			}
-		}
-
-		run();
+		_ = RunRentedThread(script, co, coRef, null, numArgs);
 
 		return 0;
 	}
@@ -1087,62 +1204,38 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			return 0;
 		}
 
+		if (!script.ShouldContinue)
+			return state.Yield(0);
+
 		int nargs = state.GetTop() - 1;
-
-		state.PushValue(1);
-		int funcRef = state.Ref();
-		TrackThreadReference(script, funcRef);
 		(LuaState co, int coRef) = RentThread(script, state);
+		state.XMove(co, nargs + 1);
 
-		state.GetRef(funcRef);
-		state.XMove(co, 1);
-
-		// Move arguments onto the coroutine stack
-		if (nargs > 0)
-		{
-			state.CheckStack(nargs);
-			for (int i = 2; i <= nargs + 1; i++)
-			{
-				state.PushValue(i);
-			}
-			state.XMove(co, nargs);
-		}
-
-		TaskCompletionSource<int> tcs = new();
-		SetYieldTask(state, tcs.Task);
-
-		_ = HandlePCallAsync(co, state, funcRef, coRef, nargs, tcs, script);
-
-		return state.Yield(2);
+		return ReturnAsync(script, state, PCallAsync(script, state, co, coRef, nargs));
 	}
 
-	private async Task HandlePCallAsync(LuaState co, LuaState state, int funcRef, int coRef, int nargs, TaskCompletionSource<int> tcs, Script script)
+	private static async Task<int> PCallAsync(Script script, LuaState state, LuaState co, int coRef, int nargs)
 	{
 		try
 		{
-			await ResumeThread(co, state, nargs, true, threadIsRooted: true);
-			if (!script.ShouldContinue)
-			{
-				tcs.TrySetResult(0);
-				return;
-			}
-			int nresults = co.GetTop();
-			PushValueToLua(state, true);
-			if (nresults > 0)
-			{
-				co.XMove(state, nresults);
-			}
-			tcs.TrySetResult(1 + nresults);
+			LuaStatus status = await RunThread(script, co, state, nargs);
+			if (!CanResume(script, state))
+				return 0;
+
+			// Threads that yielded with coroutine.yield count as completed
+			int nresults = IsError(status) ? 1 : co.GetTop();
+			state.PushBoolean(!IsError(status));
+			co.XMove(state, nresults);
+			return 1 + nresults;
 		}
 		catch (Exception ex)
 		{
-			PushValueToLua(state, false);
-			PushValueToLua(state, ex.InnerException?.Message ?? ex.Message);
-			tcs.TrySetResult(2);
+			state.PushBoolean(false);
+			state.PushString(ex.InnerException?.Message ?? ex.Message);
+			return 2;
 		}
 		finally
 		{
-			ReleaseThreadReference(script, funcRef);
 			ReturnThread(script, co, coRef);
 		}
 	}
@@ -1163,57 +1256,64 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			return lua.Error("coroutine.resume requires a thread");
 		}
 
-		LuaState thread = lua.ToThread(1);
-		int narg = lua.GetTop() - 1;
-		lua.XMove(thread, narg);
+		LuaState thread = lua.ToThread(1, allowDead: true);
+		LuaStatus? status = ResumeCoroutine(lua, thread, 1, lua.GetTop() - 1);
 
-		LuaStatus status = ResumeThreadDirect(thread, lua, narg, out ThreadData? threadData);
-
-		if (status == LuaStatus.OK || status == LuaStatus.Break)
+		if (IsError(status))
 		{
-			lua.PushBoolean(true);
-
-			int nresults = thread.GetTop();
-			if (nresults > 0)
-			{
-				thread.XMove(lua, nresults);
-			}
-
-			return 1 + nresults;
-		}
-		else if (status == LuaStatus.Yield)
-		{
-			if (threadData.HasValue)
-			{
-				Script script = GetScriptInstance(lua);
-				lua.PushValue(1);
-				int threadRef = lua.Ref();
-				TrackThreadReference(script, threadRef);
-				_ = HandleYieldTaskAsync(thread, threadData.Value.Task, threadRef, script);
-				lua.PushBoolean(true);
-				return 1;
-			}
-			else
-			{
-				lua.PushBoolean(true);
-
-				int nresults = thread.GetTop();
-				if (nresults > 0)
-				{
-					thread.XMove(lua, nresults);
-				}
-
-				return 1 + nresults;
-			}
-		}
-		else
-		{
-			string errorMessage = thread.ToString(-1)!;
+			// The error is already in place if the coroutine tried to resume itself
+			thread.XMove(lua, 1);
 			lua.PushBoolean(false);
-			lua.PushString(errorMessage);
-
+			lua.Insert(-2);
 			return 2;
 		}
+
+		lua.PushBoolean(true);
+		return 1 + MoveCoroutineResults(lua, thread, status);
+	}
+
+	/// <summary>
+	/// Resume a coroutine created by a script.
+	/// </summary>
+	/// <returns>The status of the coroutine, or null if it continues in the background because it waits for an async function.</returns>
+	private static LuaStatus? ResumeCoroutine(LuaState lua, LuaState thread, int threadIndex, int narg)
+	{
+		// A coroutine stops with the script that created it, such as a module, and not with the one that resumes it
+		Script script = GetScriptInstance(thread);
+		lua.XMove(thread, narg);
+		if (thread.GetThreadData() == _calledAsyncMarker)
+			thread.SetThreadData(IntPtr.Zero);
+
+		ValueTask<LuaStatus> run = RunThread(script, thread, lua, narg);
+		if (run.IsCompleted)
+			return run.GetAwaiter().GetResult();
+
+		lua.PushValue(threadIndex);
+		int threadRef = lua.Ref();
+		TrackThreadReference(script, threadRef);
+		_ = FinishCoroutineAsync(script, thread, threadRef, run);
+		return null;
+	}
+
+	private static async Task FinishCoroutineAsync(Script script, LuaState thread, int threadRef, ValueTask<LuaStatus> run)
+	{
+		try
+		{
+			await ResumeThread(thread, null, threadIsRooted: true, run: run);
+		}
+		finally
+		{
+			ReleaseThreadReference(script, threadRef);
+		}
+	}
+
+	private static int MoveCoroutineResults(LuaState lua, LuaState thread, LuaStatus? status)
+	{
+		if (status == null) return 0;
+
+		int nresults = thread.GetTop();
+		thread.XMove(lua, nresults);
+		return nresults;
 	}
 
 	public static int LuaCoroutineRunning(IntPtr L)
@@ -1249,82 +1349,25 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 	{
 		LuaState lua = LuaState.FromIntPtr(L);
 
-		LuaState thread = lua.ToThread(LuaState.UpValIndex(1));
-		int narg = lua.GetTop();
-		lua.XMove(thread, narg);
+		LuaState thread = lua.ToThread(LuaState.UpValIndex(1), allowDead: true);
+		LuaStatus? status = ResumeCoroutine(lua, thread, LuaState.UpValIndex(1), lua.GetTop());
 
-		LuaStatus status = ResumeThreadDirect(thread, lua, narg, out ThreadData? threadData);
+		if (!IsError(status))
+			return MoveCoroutineResults(lua, thread, status);
 
-		if (status == LuaStatus.OK || status == LuaStatus.Break)
+		// Scripts use wrap to run functions in the background. An error after an async function is only logged
+		// and doesn't end the caller, no matter if the function had to wait
+		if (thread.GetThreadData() == _calledAsyncMarker)
 		{
-			int nresults = thread.GetTop();
-			if (nresults > 0)
-			{
-				thread.XMove(lua, nresults);
-			}
-
-			return nresults;
-		}
-		else if (status == LuaStatus.Yield)
-		{
-			if (threadData.HasValue)
-			{
-				Script script = GetScriptInstance(lua);
-				lua.PushValue(LuaState.UpValIndex(1));
-				int threadRef = lua.Ref();
-				TrackThreadReference(script, threadRef);
-				_ = HandleYieldTaskAsync(thread, threadData.Value.Task, threadRef, script);
-				return 0;
-			}
-			else
-			{
-				int nresults = thread.GetTop();
-				if (nresults > 0)
-				{
-					thread.XMove(lua, nresults);
-				}
-
-				return nresults;
-			}
-		}
-		else
-		{
-			if (thread.IsString(-1))
-				return lua.Error(thread.ToString(-1)!);
-
-			thread.XMove(lua, 1);
-			return lua.Error();
-		}
-	}
-
-	private static LuaStatus ResumeThreadDirect(LuaState thread, LuaState from, int narg, out ThreadData? threadData)
-	{
-		LuaStatus status = thread.Resume(from, narg);
-
-		if (status == LuaStatus.Yield)
-		{
-			threadData = GetThreadData(thread);
-		}
-		else
-		{
-			threadData = null;
+			_ = ResumeThread(thread, null, threadIsRooted: true, run: new(status.Value));
+			return 0;
 		}
 
-		return status;
-	}
+		if (thread.IsString(-1))
+			return lua.Error(thread.ToString(-1)!);
 
-	private static async Task HandleYieldTaskAsync(LuaState thread, Task<int> initialTask, int threadRef, Script script)
-	{
-		try
-		{
-			int narg = await initialTask;
-			if (script.ShouldContinue && !thread.IsThreadReset())
-				await ResumeThread(thread, null, narg, false, threadIsRooted: true);
-		}
-		finally
-		{
-			ReleaseThreadReference(script, threadRef);
-		}
+		thread.XMove(lua, 1);
+		return lua.Error();
 	}
 
 #if DEBUG
@@ -1344,49 +1387,25 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 #endif
 
+	/// <summary>
+	/// Set the task that resumes the thread after it yields. The result is the number of values pushed to the thread.
+	/// </summary>
 	public static void SetYieldTask(LuaState state, Task<int> tsk)
 	{
-		ThreadData thread = GetThreadData(state, true) ?? new();
-		thread.Task = tsk;
-		SetThreadData(state, thread);
+		TakeYieldTask(state);
+		state.SetThreadData(GCHandle.ToIntPtr(GCHandle.Alloc(tsk)));
 	}
 
-	public static void SetYieldTaskSource(LuaState state, TaskCompletionSource<int> tsk)
-	{
-		ThreadData thread = GetThreadData(state, true) ?? new();
-		thread.TaskSource = tsk;
-		thread.Task = tsk.Task;
-		SetThreadData(state, thread);
-	}
-
-	public static TaskCompletionSource<int>? GetYieldTaskSource(LuaState state)
-	{
-		ThreadData? thread = GetThreadData(state, false);
-		if (thread == null) return null;
-		return thread.Value.TaskSource;
-	}
-
-	private static void SetThreadData(LuaState state, ThreadData threadData)
-	{
-		GCHandle handle = GCHandle.Alloc(threadData);
-		IntPtr ptr = GCHandle.ToIntPtr(handle);
-		state.SetThreadData(ptr);
-	}
-
-	private static ThreadData? GetThreadData(LuaState state, bool freeHandle = true)
+	private static Task<int>? TakeYieldTask(LuaState state)
 	{
 		IntPtr ptr = state.GetThreadData();
-		if (ptr == IntPtr.Zero)
+		if (ptr == IntPtr.Zero || ptr == _calledAsyncMarker)
 			return null;
 
 		GCHandle handle = GCHandle.FromIntPtr(ptr);
-		ThreadData task = (ThreadData)handle.Target!;
-		if (freeHandle)
-		{
-			handle.Free();
-		}
-
-		state.SetThreadData(IntPtr.Zero);
+		Task<int> task = (Task<int>)handle.Target!;
+		handle.Free();
+		state.SetThreadData(_calledAsyncMarker);
 
 		return task;
 	}
@@ -1399,14 +1418,14 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			return;
 		}
 
-		if (TryPushValueType(state, value))
+		if (value is NetworkedObject networkedObject)
 		{
+			PushCSClass(state, networkedObject);
 			return;
 		}
 
-		if (value.GetType().IsEnum) // Handle enums
+		if (TryPushValueType(state, value))
 		{
-			PushEnum(state, value.GetType(), Convert.ToInt32(value));
 			return;
 		}
 
@@ -1465,6 +1484,15 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 					state.SetTable(-3);
 				}
 				break;
+			case IDictionary otherDict:
+				state.NewTable(0, otherDict.Count);
+				foreach (DictionaryEntry entry in otherDict)
+				{
+					PushValueToLua(state, entry.Key);
+					PushValueToLua(state, entry.Value);
+					state.SetTable(-3);
+				}
+				break;
 			case IList list:
 				state.NewTable(list.Count);
 				for (int i = 0; i < list.Count; i++)
@@ -1485,6 +1513,9 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			case LuaState thread:
 				thread.PushThread();
 				thread.XMove(state, 1);
+				break;
+			case Enum enumVal:
+				PushEnum(state, enumVal.GetType(), Convert.ToInt32(enumVal));
 				break;
 			default:
 				GD.PushError("PushValueToLua Unsupported type: ", value.GetType());
@@ -1518,7 +1549,16 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		return LuaToObjectInternal(state, index, convertToGD, getAsFunction);
 	}
 
-	internal object? LuaToObjectInternal(LuaState state, int index, bool convertToGD = true, bool getAsFunction = false, HashSet<IntPtr> visitedTables = null!)
+	/// <summary>
+	/// Convert an argument for a method of <see cref="PTSignal"/>. Signals count their connections,
+	/// so a function that was never passed to anything else is freed with its last connection.
+	/// </summary>
+	internal object? LuaToSignalArgument(LuaState state, int index)
+	{
+		return LuaToObjectInternal(state, index, forSignal: true);
+	}
+
+	private object? LuaToObjectInternal(LuaState state, int index, bool convertToGD = true, bool getAsFunction = false, ConvertedTable? parent = null, bool forSignal = false)
 	{
 		LuaType type = state.Type(index);
 		if (type == LuaType.Number) return state.ToNumber(index);
@@ -1582,11 +1622,10 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		{
 			Script script = GetScriptInstance(state);
 
-			state.PushValue(index);
-			int funcRef = state.Ref();
-			script.LuauFunctionReferences.Add(funcRef);
-
 			LuaState mainState = script.LuauState ?? throw new Exception("INTERNAL BUG: No main thread");
+
+			FunctionReference function = AddFunctionReference(script, state, index);
+			int funcRef = function.RefID;
 
 			PTFunction del = new(async (args) =>
 			{
@@ -1608,10 +1647,11 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 					}
 				}
 
-				await ResumeThread(co, null, args.Length, true, threadIsRooted: true);
-
 				try
 				{
+					await ResumeThread(co, null, args.Length, true, threadIsRooted: true);
+					if (!script.ShouldContinue) return [];
+
 					int top = co.GetTop();
 					List<object?> returnArgs = [];
 
@@ -1624,46 +1664,41 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 					}
 					return [.. returnArgs];
 				}
-				catch
-				{
-					throw;
-				}
 				finally
 				{
 					ReturnThread(script, co, coRef);
 				}
 			})
 			{
-				LangProvider = this
+				LangProvider = this,
+				FromScript = script
 			};
+
+			function.Owner = new(del);
 
 			return del;
 		}
 		else if (type == LuaType.Function && !getAsFunction) // PTCallback
 		{
 			IntPtr funcPtr = state.ToPointer(index);
-			if (_ptrToCallback.TryGetValue(funcPtr, out PTCallbackData cached))
+			if (_ptrToCallback.TryGetValue(funcPtr, out FunctionReference? cached) && cached.Owner.TryGetTarget(out object? owner))
 			{
-				return cached.Callback;
+				cached.UsedOutsideSignals |= !forSignal;
+				return owner;
 			}
 
 			Script script = GetScriptInstance(state);
 
-			state.PushValue(index);
-			int funcRef = state.Ref();
-
 			LuaState mainState = script.LuauState ?? throw new Exception("INTERNAL BUG: No main thread");
 
-			PTCallbackData data = new()
-			{
-				RefID = funcRef,
-				FuncPtr = funcPtr,
-				State = mainState
-			};
+			FunctionReference function = AddFunctionReference(script, state, index);
+			function.FuncPtr = funcPtr;
+			function.UsedOutsideSignals = !forSignal;
+			int funcRef = function.RefID;
 
 			PTCallback del = new(async (args) =>
 			{
-				if (data.Released || !mainState.IsAlive) return;
+				if (function.Released || !mainState.IsAlive) return;
 
 				LuaState co;
 				int coRef;
@@ -1692,118 +1727,19 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			})
 			{
 				LangProvider = this,
-				FromScript = script
+				FromScript = script,
+				LuauFunction = function
 			}
 		;
 
-			data.Callback = del;
-
-			_ptrToCallback[funcPtr] = data;
-			_callbackToPtr[del] = funcPtr;
-			script.LuauFunctionPointers.Add(funcPtr);
+			function.Owner = new(del);
+			_ptrToCallback[funcPtr] = function;
 
 			return del;
 		}
-		else if (type == LuaType.Table) // Tables
+		else if (type == LuaType.Table)
 		{
-			visitedTables ??= [];
-			IntPtr tablePtr = state.ToPointer(index);
-
-			if (!visitedTables.Add(tablePtr))
-			{
-				// Circular reference, return null
-				return null;
-			}
-
-			try
-			{
-				int absindex = state.AbsIndex(index);
-				int startTop = state.GetTop();
-
-				Dictionary<int, object?> intKeyed = [];
-				Dictionary<object, object?> otherKeyed = [];
-				int maxIndex = 0;
-				state.PushNil(); // first key
-				try
-				{
-					while (state.Next(absindex))
-					{
-						try
-						{
-							if (state.IsNumber(-2))
-							{
-								double n = state.ToNumber(-2);
-								int intKey = (int)n;
-								if (intKey >= 1 && Math.Abs(n - intKey) < 1e-10)
-								{
-									intKeyed[intKey] = LuaToObjectInternal(state, -1, convertToGD, false, visitedTables);
-									if (intKey > maxIndex) maxIndex = intKey;
-								}
-								else
-								{
-									otherKeyed[LuaToObjectInternal(state, -2, convertToGD, false, visitedTables) ?? ""]
-										= LuaToObjectInternal(state, -1, convertToGD, false, visitedTables);
-								}
-							}
-							else
-							{
-								otherKeyed[LuaToObjectInternal(state, -2, convertToGD, false, visitedTables) ?? ""]
-									= LuaToObjectInternal(state, -1, convertToGD, false, visitedTables);
-							}
-						}
-						finally
-						{
-							state.Pop(1);
-						}
-					}
-				}
-				catch
-				{
-					// Clean up stack on error
-					state.SetTop(startTop);
-					throw;
-				}
-
-				// Finalize if it's array or dictionary
-				if (otherKeyed.Count == 0 && intKeyed.Count > 0)
-				{
-					object?[] array = new object?[maxIndex];
-					foreach ((int key, object? val) in intKeyed)
-					{
-						array[key - 1] = val;
-					}
-					return array;
-				}
-				else
-				{
-					if (intKeyed.Count == 0)
-						return otherKeyed;
-					if (otherKeyed.Count == 0)
-					{
-						Dictionary<object, object?> result = new(intKeyed.Count);
-						foreach ((int key, object? val) in intKeyed)
-						{
-							result[key] = val;
-						}
-						return result;
-					}
-					Dictionary<object, object?> dict = new(intKeyed.Count + otherKeyed.Count);
-					foreach ((int key, object? val) in intKeyed)
-					{
-						dict[key] = val;
-					}
-					foreach ((object key, object? val) in otherKeyed)
-					{
-						dict[key] = val;
-					}
-					return dict;
-				}
-			}
-			finally
-			{
-				// Allow this table to be visited again via a different path
-				visitedTables.Remove(tablePtr);
-			}
+			return TableToObject(state, index, convertToGD, parent);
 		}
 		else if (type == LuaType.Buffer)
 		{
@@ -1814,6 +1750,97 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			return state.ToThread(index);
 		}
 		return null;
+	}
+
+	/// <summary>
+	/// Convert a table to an array if it only has positive integer keys, otherwise to a dictionary.
+	/// </summary>
+	private object? TableToObject(LuaState state, int index, bool convertToGD, ConvertedTable? parent)
+	{
+		ConvertedTable table = new(state.ToPointer(index), parent);
+		if (table.IsCircular())
+			return null;
+
+		RuntimeHelpers.EnsureSufficientExecutionStack();
+		int absindex = state.AbsIndex(index);
+		int startTop = state.GetTop();
+		state.CheckStack(3);
+
+		// Most tables are sequences, their keys arrive in order
+		object?[] sequence = new object?[state.ObjLen(absindex)];
+		int sequenceLength = 0;
+		Dictionary<int, object?>? intKeyed = null;
+		Dictionary<object, object?>? otherKeyed = null;
+
+		try
+		{
+			state.PushNil(); // first key
+			while (state.Next(absindex))
+			{
+				double n = state.IsNumber(-2) ? state.ToNumber(-2) : 0;
+				int intKey = (int)n;
+				if (intKey < 1 || Math.Abs(n - intKey) >= 1e-10)
+				{
+					otherKeyed ??= [];
+					otherKeyed[LuaToObjectInternal(state, -2, convertToGD, false, table) ?? ""]
+						= LuaToObjectInternal(state, -1, convertToGD, false, table);
+				}
+				else if (intKeyed == null && intKey == sequenceLength + 1 && intKey <= sequence.Length)
+				{
+					sequence[sequenceLength++] = LuaToObjectInternal(state, -1, convertToGD, false, table);
+				}
+				else
+				{
+					intKeyed ??= [];
+					intKeyed[intKey] = LuaToObjectInternal(state, -1, convertToGD, false, table);
+				}
+				state.Pop(1);
+			}
+		}
+		finally
+		{
+			// Clean up stack on error
+			state.SetTop(startTop);
+		}
+
+		if (intKeyed == null)
+		{
+			if (sequenceLength == 0)
+				return otherKeyed ?? [];
+			if (otherKeyed == null)
+				return sequence;
+		}
+
+		int intCount = sequenceLength + (intKeyed?.Count ?? 0);
+
+		if (otherKeyed == null)
+		{
+			int maxIndex = intKeyed!.Keys.Max();
+			if (maxIndex <= MaxSparseArrayLength || maxIndex <= intCount * 4L)
+			{
+				Array.Resize(ref sequence, Math.Max(maxIndex, sequenceLength));
+				foreach ((int key, object? val) in intKeyed)
+				{
+					sequence[key - 1] = val;
+				}
+				return sequence;
+			}
+		}
+
+		Dictionary<object, object?> dict = new(intCount + (otherKeyed?.Count ?? 0));
+		for (int i = 0; i < sequenceLength; i++)
+		{
+			dict[i + 1] = sequence[i];
+		}
+		foreach ((int key, object? val) in intKeyed ?? [])
+		{
+			dict[key] = val;
+		}
+		foreach ((object key, object? val) in otherKeyed ?? [])
+		{
+			dict[key] = val;
+		}
+		return dict;
 	}
 
 	public void PushCSClass(LuaState lua, IScriptObject obj)
@@ -1837,16 +1864,6 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			PushEnum(lua, specifyType, v);
 			lua.SetField(-2, item);
 		}
-	}
-
-	private static void GarbageCollect(IntPtr ud)
-	{
-		IntPtr handlePtr = Marshal.ReadIntPtr(ud);
-		if (handlePtr == IntPtr.Zero) return;
-
-		GCHandle handle = GCHandle.FromIntPtr(handlePtr);
-		if (handle.IsAllocated)
-			handle.Free();
 	}
 
 	private void PushEnumMetatable(LuaState lua, Type type)
@@ -1918,7 +1935,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		{
 			lua.Pop(1); // pop nil
 
-			PushNewUserdata(lua, value);
+			lua.PushObject<object>(value);
 			lua.PushValue(-2); // copy metatable
 			lua.SetMetaTable(-2); // pop copy of metatable
 
@@ -1965,14 +1982,14 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			if (GetFromWeakCache(lua, regKey))
 				return;
 
-			PushNewUserdata(lua, objKey);
+			lua.PushObject(objKey);
 			ApplyMetatable(lua, type);
 			SetInWeakCache(lua, regKey);
 		}
 		else
 		{
 			// Value types, push fresh userdata but reuse metatable
-			PushNewUserdata(lua, objKey);
+			lua.PushObject(objKey);
 			ApplyMetatable(lua, type);
 		}
 
@@ -2025,24 +2042,39 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 	private unsafe void PushInline<T>(LuaState lua, int tag, T value, [DynamicallyAccessedMembers(DynamicallyAccessedTypes)] Type type) where T : unmanaged
 	{
-		*(T*)lua.NewUserDataTagged((UIntPtr)sizeof(T), tag) = value;
-
-		int metatableRef = _inlineMetatableRefs[tag];
-		if (metatableRef == 0)
+		if (!_inlineMetatables[tag])
 		{
-			ApplyMetatable(lua, type);
-			_inlineMetatableRefs[tag] = _metatableRefs[type];
-			return;
+			PushMetatable(lua, type);
+			lua.SetUserDataMetaTable(tag);
+			_inlineMetatables[tag] = true;
 		}
 
-		lua.GetRef(metatableRef);
-		lua.SetMetaTable(-2);
+		*(T*)lua.NewUserDataTaggedWithMetaTable((UIntPtr)sizeof(T), tag) = value;
 	}
+
+	internal void PushVector2(LuaState lua, Vector2 value) => PushInline(lua, Vector2Tag, value, typeof(PTVector2));
+
+	internal void PushColor(LuaState lua, Color value) => PushInline(lua, ColorTag, value, typeof(PTColor));
+
+	internal void PushQuaternion(LuaState lua, Quaternion value) => PushInline(lua, QuaternionTag, value, typeof(PTQuaternion));
 
 	private static unsafe T ReadInline<T>(IntPtr ptr) where T : unmanaged
 	{
 		return *(T*)ptr;
 	}
+
+	private static bool TryReadInline<T>(LuaState lua, int index, int tag, out T value) where T : unmanaged
+	{
+		IntPtr ptr = lua.ToUserDataTagged(index, tag);
+		value = ptr != IntPtr.Zero ? ReadInline<T>(ptr) : default;
+		return ptr != IntPtr.Zero;
+	}
+
+	internal static bool TryReadVector2(LuaState lua, int index, out Vector2 value) => TryReadInline(lua, index, Vector2Tag, out value);
+
+	internal static bool TryReadColor(LuaState lua, int index, out Color value) => TryReadInline(lua, index, ColorTag, out value);
+
+	internal static bool TryReadQuaternion(LuaState lua, int index, out Quaternion value) => TryReadInline(lua, index, QuaternionTag, out value);
 
 	internal static void WriteBackInline(LuaState lua, int index, object? target)
 	{
@@ -2070,15 +2102,13 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			*(T*)ptr = value;
 	}
 
-	private static void PushNewUserdata(LuaState lua, object objKey)
+	private void ApplyMetatable(LuaState lua, [DynamicallyAccessedMembers(DynamicallyAccessedTypes)] Type type)
 	{
-		GCHandle handle = GCHandle.Alloc(objKey);
-		IntPtr handlePtr = GCHandle.ToIntPtr(handle);
-		IntPtr userdataPtr = lua.NewUserDataDTor((UIntPtr)IntPtr.Size, _userdataDtor);
-		Marshal.WriteIntPtr(userdataPtr, handlePtr);
+		PushMetatable(lua, type);
+		lua.SetMetaTable(-2);
 	}
 
-	private void ApplyMetatable(LuaState lua, [DynamicallyAccessedMembers(DynamicallyAccessedTypes)] Type type)
+	private void PushMetatable(LuaState lua, [DynamicallyAccessedMembers(DynamicallyAccessedTypes)] Type type)
 	{
 		if (_metatableRefs.TryGetValue(type, out int metatableRef))
 		{
@@ -2131,8 +2161,6 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			lua.PushValue(-1);
 			_metatableRefs[type] = lua.Ref();
 		}
-
-		lua.SetMetaTable(-2);
 	}
 
 	private static string ProcessTypeName(Type type)
@@ -2146,14 +2174,65 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 	public void FreePTCallback(PTCallback action)
 	{
-		if (_callbackToPtr.TryGetValue(action, out IntPtr funcPtr) && _ptrToCallback.TryGetValue(funcPtr, out PTCallbackData callbackData))
+		// Whatever else got the callback may still call it, then it is released once it was garbage collected
+		if (action.LuauFunction is not { UsedOutsideSignals: false } function) return;
+
+		if (function.Script.LuauFunctionReferences.Remove(function))
+			ReleaseFunctionReference(function);
+	}
+
+	private FunctionReference AddFunctionReference(Script script, LuaState state, int index)
+	{
+		ReleaseUnusedFunctions();
+
+		state.PushValue(index);
+		FunctionReference function = new() { Script = script, RefID = state.Ref() };
+		script.LuauFunctionReferences.Add(function);
+		return function;
+	}
+
+	/// <summary>
+	/// Release the functions whose callback was garbage collected, at most once per collection
+	/// </summary>
+	private void ReleaseUnusedFunctions()
+	{
+		int collection = GC.CollectionCount(1);
+		if (collection == _lastFunctionSweepCollection) return;
+		_lastFunctionSweepCollection = collection;
+
+		foreach (Script script in _activeScripts)
 		{
-			callbackData.Released = true;
-			callbackData.State.Unref(callbackData.RefID);
-			_ptrToCallback.Remove(callbackData.FuncPtr);
-			_callbackToPtr.Remove(action);
-			callbackData.Callback.FromScript?.LuauFunctionPointers.Remove(callbackData.FuncPtr);
+			script.LuauFunctionReferences.RemoveWhere(function =>
+			{
+				if (function.Owner.TryGetTarget(out _)) return false;
+				ReleaseFunctionReference(function);
+				return true;
+			});
 		}
+	}
+
+	private void ReleaseFunctionReference(FunctionReference function)
+	{
+		function.Released = true;
+		GlobalLuaState.Unref(function.RefID);
+
+		// A newer callback for the same function may have taken over the entry
+		if (_ptrToCallback.TryGetValue(function.FuncPtr, out FunctionReference? current) && current == function)
+			_ptrToCallback.Remove(function.FuncPtr);
+	}
+
+	/// <summary>
+	/// Get the arguments passed to a __call metamethod, without the called object itself
+	/// </summary>
+	internal static object?[] GetCallArguments(LuaState state)
+	{
+		LuauProvider provider = (LuauProvider)GetScriptInstance(state).LanguageProvider;
+		object?[] args = new object?[Math.Max(0, state.GetTop() - 1)];
+		for (int i = 0; i < args.Length; i++)
+		{
+			args[i] = provider.LuaToObject(state, i + 2, getAsFunction: true);
+		}
+		return args;
 	}
 
 	public static int InitializeCache(LuaState lua)
@@ -2191,6 +2270,14 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		lua.PushValue(-2);
 		lua.RawSetInteger(-2, regKey);
 		lua.Pop(1);
+	}
+
+	public bool IsReferenced(NetworkedObject obj)
+	{
+		if (_disposed || obj.LuauObjectID == 0 || !GetFromWeakCache(GlobalLuaState, obj.LuauObjectID)) return false;
+
+		GlobalLuaState.Pop(1);
+		return true;
 	}
 
 	private static void SetGlobalTablePtr<T>(LuaState state, nint ptr, T value) where T : class
@@ -2234,8 +2321,6 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 		_disposed = true;
 		GlobalLuaState.Dispose();
-		if (ReferenceEquals(Singleton, this))
-			Singleton = null!;
 	}
 
 	private readonly struct MethodsCacheKey(Type type, string methodName, bool isCompatibility) : IEquatable<MethodsCacheKey>
@@ -2266,19 +2351,39 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		}
 	}
 
-	private sealed class PTCallbackData
+	/// <summary>
+	/// A table that is being converted to an object, and the table it is a value of.
+	/// </summary>
+	private sealed class ConvertedTable(IntPtr pointer, ConvertedTable? parent)
 	{
-		public int RefID { get; set; }
-		public IntPtr FuncPtr { get; set; }
-		public PTCallback Callback { get; set; } = null!;
-		public LuaState State { get; set; } = null!;
-		public bool Released { get; set; }
+		private readonly IntPtr _pointer = pointer;
+		private readonly ConvertedTable? _parent = parent;
+
+		public bool IsCircular()
+		{
+			for (ConvertedTable? table = _parent; table != null; table = table._parent)
+			{
+				if (table._pointer == _pointer)
+					return true;
+			}
+			return false;
+		}
 	}
 
-	private struct ThreadData
+	/// <summary>
+	/// Registry reference that keeps a Luau function alive while C# may still call it
+	/// </summary>
+	internal sealed class FunctionReference
 	{
-		public Task<int> Task { get; set; }
-		public TaskCompletionSource<int> TaskSource { get; set; }
+		public Script Script { get; init; } = null!;
+		public int RefID { get; init; }
+		public IntPtr FuncPtr { get; set; }
+		/// <summary>
+		/// The <see cref="PTCallback"/> or <see cref="PTFunction"/> that calls the function. Nothing can call it anymore once this was collected.
+		/// </summary>
+		public WeakReference<object> Owner { get; set; } = null!;
+		public bool UsedOutsideSignals { get; set; }
+		public bool Released { get; set; }
 	}
 
 }

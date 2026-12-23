@@ -22,6 +22,7 @@ namespace Polytoria.Datamodel.Creator;
 public sealed partial class CreatorSelections : Instance
 {
 	public readonly List<Instance> SelectedInstances = [];
+	private readonly HashSet<Instance> _selectedSet = [];
 	private bool _propertiesDirty = false;
 	private TaskCompletionSource<Instance>? _pickTcs;
 
@@ -58,7 +59,7 @@ public sealed partial class CreatorSelections : Instance
 	[ScriptMethod]
 	public void Select(Instance instance)
 	{
-		if (SelectedInstances.Contains(instance))
+		if (!_selectedSet.Add(instance))
 		{
 			return;
 		}
@@ -136,7 +137,7 @@ public sealed partial class CreatorSelections : Instance
 	[ScriptMethod]
 	public void Deselect(Instance instance)
 	{
-		if (!SelectedInstances.Contains(instance))
+		if (!_selectedSet.Remove(instance))
 		{
 			return;
 		}
@@ -179,6 +180,7 @@ public sealed partial class CreatorSelections : Instance
 			Deselect(item);
 		}
 		SelectedInstances.Clear();
+		_selectedSet.Clear();
 	}
 
 	public Instance GroupInstances(Instance[] instances, GroupAsEnum asWhat = GroupAsEnum.Model)
@@ -349,7 +351,7 @@ public sealed partial class CreatorSelections : Instance
 	}
 
 	[ScriptMethod]
-	public bool HasSelected(Instance instance) => SelectedInstances.Contains(instance);
+	public bool HasSelected(Instance instance) => _selectedSet.Contains(instance);
 
 	public Task<Instance> RequestPickInstance()
 	{

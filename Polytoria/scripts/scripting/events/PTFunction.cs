@@ -4,8 +4,9 @@
 
 using Polytoria.Attributes;
 using Polytoria.Scripting.Luau;
+using Polytoria.Shared;
 using System;
-using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Script = Polytoria.Datamodel.Script;
 
@@ -15,6 +16,7 @@ public class PTFunction(Func<object?[], Task<object?[]>> target) : IScriptObject
 {
 	public Func<object?[], Task<object?[]>> _targetAction = target;
 	public IScriptLanguageProvider LangProvider = null!;
+	internal Script? FromScript;
 
 	public async Task<object?[]> Call(params object?[]? args)
 	{
@@ -26,17 +28,30 @@ public class PTFunction(Func<object?[], Task<object?[]>> target) : IScriptObject
 		return await _targetAction.Invoke(args ?? []);
 	}
 
+	/// <summary>
+	/// Call the function for the engine. Errors are logged for the script and return null.
+	/// </summary>
+	internal async Task<object?[]?> TryCall(params object?[] args)
+	{
+		try
+		{
+			return await CallDirect(args);
+		}
+		catch (Exception ex)
+		{
+			if (FromScript is { IsDeleted: false })
+				FromScript.Root.ScriptService.Logger.LogError(FromScript, $"[{FromScript.LuaPath}] {ex.Message}");
+			else
+				PT.PrintErr(ex);
+			return null;
+		}
+	}
+
 	[ScriptMetamethod(ScriptObjectMetamethod.Call), HandlesLuaState]
 	public int LuaCall(LuaState state)
 	{
 		Script script = LuauProvider.GetScriptInstance(state);
-		int top = state.GetTop();
-		List<object?> argList = [];
-		for (int i = 1; i <= top; i++)
-		{
-			argList.Add(LuauProvider.Singleton.LuaToObject(state, i + 1, getAsFunction: true));
-		}
-		object?[] args = [.. argList];
+		object?[] args = LuauProvider.GetCallArguments(state);
 		TaskCompletionSource<int> tcs = new();
 		LuauProvider.SetYieldTask(state, tcs.Task);
 
@@ -49,7 +64,9 @@ public class PTFunction(Func<object?[], Task<object?[]>> target) : IScriptObject
 	{
 		try
 		{
-			object?[] results = await Call(args ?? []);
+			LuauProvider provider = (LuauProvider)script.LanguageProvider;
+			CancellationToken stopToken = script.LuauStopToken;
+			object?[] results = await Call(args ?? []).WaitAsync(stopToken);
 			if (!script.ShouldContinue)
 			{
 				tcs.TrySetResult(0);
@@ -57,7 +74,7 @@ public class PTFunction(Func<object?[], Task<object?[]>> target) : IScriptObject
 			}
 			foreach (object? item in results)
 			{
-				LuauProvider.Singleton.PushValueToLua(state, item);
+				provider.PushValueToLua(state, item);
 			}
 			tcs.TrySetResult(results.Length);
 		}

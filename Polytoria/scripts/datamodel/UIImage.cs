@@ -27,6 +27,8 @@ public partial class UIImage : UIField
 	private bool _flipV = false;
 	private Texture2D? _loadedTexture;
 	private ShaderMaterial? _shaderMaterial;
+	private bool _usesShader;
+	private static Shader? _uvShader;
 
 	private const string UV_SHADER = """
     shader_type canvas_item;
@@ -46,20 +48,13 @@ public partial class UIImage : UIField
 		get => _imageAsset;
 		set
 		{
-			if (_imageAsset != null && _imageAsset != value)
-			{
-				_imageAsset.ResourceLoaded -= OnResourceLoaded;
-				_imageAsset.UnlinkFrom(this);
-			}
-			_imageAsset = value;
+			ResourceAsset.Assign(ref _imageAsset, value, this, OnResourceLoaded);
 
 			SetToDefaultImage();
 
 			if (_imageAsset != null)
 			{
 				Loading = true;
-				_imageAsset.LinkTo(this);
-				_imageAsset.ResourceLoaded += OnResourceLoaded;
 
 				if (_imageAsset.IsResourceLoaded && _imageAsset.Resource != null)
 				{
@@ -104,7 +99,7 @@ public partial class UIImage : UIField
 		{
 			if (_textureScale == value) return;
 			_textureScale = value;
-			ApplyTexture();
+			ApplyShaderParameter("texture_scale", value);
 			OnPropertyChanged();
 		}
 	}
@@ -117,7 +112,7 @@ public partial class UIImage : UIField
 		{
 			if (_textureOffset == value) return;
 			_textureOffset = value;
-			ApplyTexture();
+			ApplyShaderParameter("texture_offset", value);
 			OnPropertyChanged();
 		}
 	}
@@ -130,7 +125,7 @@ public partial class UIImage : UIField
 		{
 			if (_color == value) return;
 			_color = value;
-			ApplyTexture();
+			ApplyShaderParameter("modulate_color", value);
 			OnPropertyChanged();
 		}
 	}
@@ -233,11 +228,22 @@ public partial class UIImage : UIField
 		StretchMode = ImageStretchModeEnum.Stretch;
 	}
 
+	private bool NeedsShader => _textureScale != Vector2.One || _textureOffset != Vector2.Zero;
+
+	private void ApplyShaderParameter(string name, Variant value)
+	{
+		if (_usesShader && NeedsShader)
+			_shaderMaterial!.SetShaderParameter(name, value);
+		else
+			ApplyTexture();
+	}
+
 	private void ApplyTexture()
 	{
 		if (_loadedTexture == null) return;
 
-		if (_textureScale == Vector2.One && _textureOffset == Vector2.Zero)
+		_usesShader = NeedsShader;
+		if (!_usesShader)
 		{
 			GDTextureRect.Material = null;
 			GDTextureRect.Texture = _loadedTexture;
@@ -245,14 +251,8 @@ public partial class UIImage : UIField
 			return;
 		}
 
-		if (_shaderMaterial == null)
-		{
-			Shader shader = new();
-			shader.Code = UV_SHADER;
-			_shaderMaterial = new ShaderMaterial();
-			_shaderMaterial.Shader = shader;
-		}
-
+		_uvShader ??= new() { Code = UV_SHADER };
+		_shaderMaterial ??= new() { Shader = _uvShader };
 		_shaderMaterial.SetShaderParameter("texture_scale", _textureScale);
 		_shaderMaterial.SetShaderParameter("texture_offset", _textureOffset);
 		_shaderMaterial.SetShaderParameter("modulate_color", _color);

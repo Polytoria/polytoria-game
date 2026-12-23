@@ -947,6 +947,20 @@
                   "IsLinkedChild": false
                 },
                 {
+                  "Name": "Physics",
+                  "ClassName": "ServerScript",
+                  "ID": "2c1014ca-835f-449f-8905-0d5872fede50",
+                  "Properties": {
+                    "IsEnabled": true,
+                    "LinkedScript": "606b6ad2-5630-4cf1-ad07-13f788057155",
+                    "Compatibility": false,
+                    "Tags": []
+                  },
+                  "Children": [],
+                  "LinkedModel": null,
+                  "IsLinkedChild": false
+                },
+                {
                   "Name": "ParentsAndChildren",
                   "ClassName": "ServerScript",
                   "ID": "2a647b4c-9d7c-4ee8-8ba0-c90c231e36f8",
@@ -967,6 +981,20 @@
                   "Properties": {
                     "IsEnabled": true,
                     "LinkedScript": "506eea7c-40f9-43e7-9a07-f6602d81a6b9",
+                    "Compatibility": false,
+                    "Tags": []
+                  },
+                  "Children": [],
+                  "LinkedModel": null,
+                  "IsLinkedChild": false
+                },
+                {
+                  "Name": "NPCMovement",
+                  "ClassName": "ServerScript",
+                  "ID": "bec907d5-7019-49fa-8510-e7c026baf014",
+                  "Properties": {
+                    "IsEnabled": true,
+                    "LinkedScript": "9ce07df2-1c30-4832-b69f-2ab9a80e58ef",
                     "Compatibility": false,
                     "Tags": []
                   },

@@ -16,7 +16,7 @@ public class LuaLibJSON : IScriptObject
 	[ScriptMethod("parse")]
 	public static dynamic? Parse(string str)
 	{
-		JsonDocument doc = JsonDocument.Parse(str);
+		using JsonDocument doc = JsonDocument.Parse(str);
 		JsonElement root = doc.RootElement;
 
 		return JsonElementToObject(root);
@@ -58,8 +58,7 @@ public class LuaLibJSON : IScriptObject
 				return element.GetString();
 
 			case JsonValueKind.Number:
-				// Use GetInt64, GetDouble, etc., depending on your needs
-				return element.GetDecimal();
+				return element.GetDouble();
 
 			case JsonValueKind.True:
 			case JsonValueKind.False:

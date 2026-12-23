@@ -125,6 +125,10 @@ public partial class UIViewport : UIField
 		environment.SsrEnabled = false;
 		environment.SsilEnabled = false;
 		environment.SdfgiEnabled = false;
+
+		// This runs every frame while the lighting is animated, so don't wait for the finalizer
+		Godot.Environment? previous = _worldEnv.Environment;
 		_worldEnv.Environment = environment;
+		previous?.Dispose();
 	}
 }

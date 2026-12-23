@@ -45,11 +45,13 @@ public partial class CreatorSession : Node, IDisposable
 
 	private static int _worldSessionCounter = 0;
 
-	private Timer _backupTimer = null!;
+	private Timer? _backupTimer;
+	private MetaFileSync _metaFiles = null!;
 	private bool _vscodeFileWritten = false;
 	private bool _fileScanQueued = false;
 
 	private bool _cleanupQueued = false;
+	private bool _disposed = false;
 
 	public string ProjectFolderPath = "";
 	public string ProjectFilePath = "";
@@ -85,6 +87,7 @@ public partial class CreatorSession : Node, IDisposable
 		OldIndexFilePath = Path.GetFullPath(ProjectFolderPath.PathJoin(Globals.ProjectIndexName));
 		InputMapFilePath = Path.GetFullPath(ProjectFolderPath.PathJoin(Globals.ProjectInputMapName));
 		PolyFolderPath = Path.GetFullPath(ProjectFolderPath.PathJoin(".poly"));
+		_metaFiles = new(ProjectFolderPath);
 
 		await SetupFolders();
 
@@ -121,6 +124,7 @@ public partial class CreatorSession : Node, IDisposable
 		catch (Exception ex)
 		{
 			PT.PrintErr(ex);
+			LuaCompletion?.Shutdown();
 			LuaCompletion = null;
 		}
 	}
@@ -231,13 +235,15 @@ public partial class CreatorSession : Node, IDisposable
 	private void StartBackupTimer()
 	{
 		float backupInterval = CreatorSettingsService.Instance.Get<float>(CreatorSettingKeys.Backup.BackupInterval);
-		_backupTimer.Start(backupInterval * 60f);
+		_backupTimer?.Start(backupInterval * 60f);
 	}
 
 	private async void BackupTimeout()
 	{
 		await SaveBackup();
-		StartBackupTimer();
+
+		// The session can be closed while the backup is written
+		if (IsInstanceValid(this)) StartBackupTimer();
 	}
 
 	public World OpenWorld(string filePath, World? worldOverride = null, bool migrateCoords = false)
@@ -365,24 +371,15 @@ public partial class CreatorSession : Node, IDisposable
 
 	public void RescanFolder()
 	{
-		RefreshFileIndex();
+		Dictionary<string, string> fileToId = _metaFiles.Sync(IndexToFile);
 
+		// Refill the existing dictionaries, the opened worlds share them
 		IndexToFile.Clear();
 		FileToIndex.Clear();
 
-		// Rebuild IndexToFile index
-		foreach (string metaPath in Directory.EnumerateFiles(ProjectFolderPath, "*" + PackedFormat.MetaExtension, SearchOption.AllDirectories))
+		foreach ((string absolutePath, string id) in fileToId)
 		{
-			// Skip .poly temp folder
-			if (metaPath.StartsWith(PolyFolderPath, StringComparison.OrdinalIgnoreCase)) continue;
-
-			string targetAbsolute = metaPath[..^PackedFormat.MetaExtension.Length];
-			if (!File.Exists(targetAbsolute)) continue; // stale meta, ignore
-
-			string? id = PackedFormat.ReadMetaId(metaPath);
-			if (string.IsNullOrEmpty(id)) continue;
-
-			string relative = Path.GetRelativePath(ProjectFolderPath, targetAbsolute).SanitizePath();
+			string relative = Path.GetRelativePath(ProjectFolderPath, absolutePath).SanitizePath();
 			IndexToFile[id] = relative;
 			FileToIndex[relative] = id;
 		}
@@ -424,9 +421,9 @@ public partial class CreatorSession : Node, IDisposable
 		return a;
 	}
 
-	public FileAttributes GetFileAttributes(string path)
+	public bool IsDirectory(string path)
 	{
-		return File.GetAttributes(GlobalizePath(path));
+		return PathUtils.IsDirectory(GlobalizePath(path));
 	}
 
 	public void CreateScript(string atPath)
@@ -566,7 +563,7 @@ return module";
 					PT.PrintWarn($"Failed to move .meta to recycle bin: {metaPath}");
 			}
 		}
-		else if (File.GetAttributes(absoluteSrc) == FileAttributes.Directory)
+		else if (PathUtils.IsDirectory(absoluteSrc))
 		{
 			Directory.Delete(absoluteSrc, true);
 		}
@@ -593,7 +590,7 @@ return module";
 		string newPathRelative;
 		string newPath;
 
-		if (File.GetAttributes(src) == FileAttributes.Directory)
+		if (PathUtils.IsDirectory(src))
 		{
 			string parentDir = srcRelative.TrimEnd('/').GetBaseDir();
 			newPathRelative = parentDir.PathJoin(renameTo).SanitizePath() + "/";
@@ -641,10 +638,10 @@ return module";
 		string srcFile = absoluteSrc.GetFile();
 		string? finalDest = null;
 
-		FileAttributes srcA = File.GetAttributes(absoluteSrc);
-		FileAttributes destA = File.GetAttributes(absoluteDest);
+		bool srcIsDirectory = PathUtils.IsDirectory(absoluteSrc);
+		bool destIsDirectory = PathUtils.IsDirectory(absoluteDest);
 
-		if (srcA == FileAttributes.Directory && destA == FileAttributes.Directory)
+		if (srcIsDirectory && destIsDirectory)
 		{
 			DirectoryInfo srcInfo = new(absoluteSrc);
 			finalDest = (Path.Join(destRelative, srcInfo.Name) + "/").SanitizePath();
@@ -653,7 +650,7 @@ return module";
 			UpdateDirectoryIndex(srcRelative, finalDest);
 		}
 
-		if (srcA != FileAttributes.Directory && destA == FileAttributes.Directory)
+		if (!srcIsDirectory && destIsDirectory)
 		{
 			finalDest = Path.Join(destRelative, srcFile).SanitizePath();
 			string newAbsolute = Path.Join(absoluteDest, srcFile);
@@ -704,10 +701,11 @@ return module";
 
 	public async void SaveModel(Instance src, string dest)
 	{
+		bool prevEditPref = src.EditableChildren;
 		try
 		{
 			PT.Print("Writing model to ", dest);
-			bool prevEditPref = src.EditableChildren;
+			if (!src.Archivable) throw new InvalidOperationException("A model cannot be made from an instance that is not archivable");
 			src.EditableChildren = false;
 
 			FileLinkAsset? link = src.Root.Assets.GetFileLinkByPath(dest);
@@ -723,7 +721,7 @@ return module";
 			src.LinkedModel = link;
 
 			var data = PolyFormat.SaveModel(src);
-			PolyFormat.SaveModelToFile(src, dest);
+			PolyFormat.SaveModelToFile(data, dest);
 
 			foreach (Instance item in src.GetDescendants())
 			{
@@ -751,7 +749,6 @@ return module";
 
 			SyncFileIndex();
 
-			src.EditableChildren = prevEditPref;
 			PT.Print("Success! ", src.LinkedModel.Name);
 
 			QueueRescanFolder();
@@ -760,6 +757,10 @@ return module";
 		{
 			PT.PrintErr(ex);
 			CreatorService.Interface.PopupAlert(ex.Message, "Failed creating model");
+		}
+		finally
+		{
+			src.EditableChildren = prevEditPref;
 		}
 	}
 
@@ -854,53 +855,25 @@ return module";
 		}
 	}
 
-	internal void RefreshFileIndex()
-	{
-		List<string> staleIds = [];
-
-		// Clear orphan .meta files
-		foreach (string metaPath in Directory.EnumerateFiles(ProjectFolderPath, "*" + PackedFormat.MetaExtension, SearchOption.AllDirectories))
-		{
-			// Ignore .poly folder
-			if (metaPath.StartsWith(PolyFolderPath, StringComparison.OrdinalIgnoreCase)) continue;
-
-			string targetPath = metaPath[..^PackedFormat.MetaExtension.Length];
-			if (!File.Exists(targetPath))
-				File.Delete(metaPath);
-		}
-
-		// Clear files that doesn't exist anymore
-		foreach (var item in IndexToFile)
-		{
-			string absolutePath = GlobalizePath(item.Value);
-
-			if (!File.Exists(absolutePath))
-			{
-				// file gone, queue stale entry for removal
-				staleIds.Add(item.Key);
-
-				// Clean up any orphaned .meta file
-				string orphanMeta = PackedFormat.GetMetaPath(absolutePath);
-				if (File.Exists(orphanMeta))
-					File.Delete(orphanMeta);
-
-				continue;
-			}
-
-			// Write .meta file alongside the actual file
-			string metaPath = PackedFormat.GetMetaPath(absolutePath);
-			PackedFormat.WriteMetaId(metaPath, item.Key);
-		}
-
-		// Remove stale entries
-		foreach (string id in staleIds)
-			IndexToFile.Remove(id);
-	}
-
 	public void SaveFileIndex()
 	{
 		SyncFileIndex();
-		RefreshFileIndex();
+		_metaFiles.Sync(IndexToFile);
+	}
+
+	/// <summary>
+	/// Add a file that has no ID yet to the file index
+	/// </summary>
+	internal void AddToFileIndex(string id, string path)
+	{
+		string absolutePath = GlobalizePath(path);
+
+		IndexToFile[id] = path;
+		FileToIndex[path] = id;
+
+		// A file that is still to be created gets its .meta in the rescan that follows
+		if (File.Exists(absolutePath))
+			PackedFormat.WriteMetaId(PackedFormat.GetMetaPath(absolutePath), id);
 	}
 
 	internal void ReadInputMap()
@@ -973,7 +946,7 @@ return module";
 		}
 
 		DateTime time = DateTime.Now;
-		string formattedTime = time.ToString("yyyy-MM-dd-hhmmss");
+		string formattedTime = time.ToString("yyyy-MM-dd-HHmmss");
 
 		string snapshotFolder = backupFolderPath.PathJoin(formattedTime);
 		if (!Directory.Exists(snapshotFolder))
@@ -981,6 +954,7 @@ return module";
 			Directory.CreateDirectory(snapshotFolder);
 		}
 
+		List<(string Path, byte[] Content)> snapshots = [];
 		foreach (World game in OpenedWorlds)
 		{
 			if (game.WorldFilePath == null) { PT.PrintWarn("Skipping game instance, no linked world file path"); continue; }
@@ -993,8 +967,17 @@ return module";
 				Directory.CreateDirectory(baseDir);
 			}
 
-			PolyFormat.SaveWorldToFile(game, writeTo);
+			snapshots.Add((writeTo, PolyFormat.SerializeRootData(PolyFormat.SavePlace(game))));
 		}
+
+		await Globals.RunInBackground(() =>
+		{
+			foreach ((string path, byte[] content) in snapshots)
+			{
+				File.WriteAllBytes(path, PolyFormat.CompressPolyContent(content));
+			}
+			return true;
+		});
 		CreatorService.Interface.StatusBar?.SetStatus("World backed up!");
 	}
 
@@ -1017,9 +1000,16 @@ return module";
 
 	public new void Dispose()
 	{
+		if (_disposed) return;
+		_disposed = true;
+
 		LuaCompletion?.Shutdown();
+		_backupTimer?.QueueFree();
 
 		Tabs.Singleton.CloseTabsOfSession(this);
+		FileBrowser.Singleton.Remove(this);
+		CreatorService.Sessions.Remove(this);
+		if (CreatorService.CurrentSession == this) CreatorService.CurrentSession = null;
 
 		QueueFree();
 		(this as Node).Dispose();

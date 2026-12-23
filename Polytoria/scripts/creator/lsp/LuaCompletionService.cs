@@ -17,9 +17,14 @@ namespace Polytoria.Creator.LSP;
 public class LuaCompletionService(CreatorSession session)
 {
 	private readonly string _workspacePath = session.ProjectFolderPath;
-	private Process _luaLSProcess = null!;
-	private LspClient _client = null!;
+	private Process? _luaLSProcess;
+	private LspClient? _client;
 	private readonly Dictionary<string, int> _versions = [];
+
+	/// <summary>
+	/// Null if the language server is not running
+	/// </summary>
+	private LspClient? RunningClient => _client is { IsClosed: false } ? _client : null;
 
 	public event Action<string, List<LspDiagnostic>>? PublishDiagnostics;
 
@@ -60,10 +65,11 @@ public class LuaCompletionService(CreatorSession session)
 
 		PT.Print("LuaLS Started");
 
-		_client = new LspClient(_luaLSProcess.StandardOutput.BaseStream, _luaLSProcess.StandardInput.BaseStream);
-		await _client.InitializeAsync(_workspacePath);
+		LspClient client = new(_luaLSProcess.StandardOutput.BaseStream, _luaLSProcess.StandardInput.BaseStream);
+		_client = client;
+		await client.InitializeAsync(_workspacePath);
 
-		_client.PublishDiagnostics += OnPublishDiagnostics;
+		client.PublishDiagnostics += OnPublishDiagnostics;
 
 		PT.Print("Language server initialized at ", _workspacePath);
 	}
@@ -71,7 +77,7 @@ public class LuaCompletionService(CreatorSession session)
 	private void OnPublishDiagnostics(LspPublishDiagnosticsParams @params)
 	{
 		string normalizedUri = new Uri(@params.Uri).AbsoluteUri;
-		if (_client.LspPathToFull.TryGetValue(normalizedUri, out string? fullPath))
+		if (_client?.LspPathToFull.TryGetValue(normalizedUri, out string? fullPath) == true)
 		{
 			// Call publish in main thread
 			Callable.From(() =>
@@ -83,39 +89,52 @@ public class LuaCompletionService(CreatorSession session)
 
 	public void Shutdown()
 	{
+		// The client waits for its reader, which only returns once the process is gone
+		_luaLSProcess?.Kill();
 		_client?.Dispose();
-		if (_luaLSProcess != null && !_luaLSProcess.HasExited)
-		{
-			_luaLSProcess.Kill();
-			_luaLSProcess.Dispose();
-		}
+		_luaLSProcess?.Dispose();
+
+		_client = null;
+		_luaLSProcess = null;
 	}
 
 	public async Task OpenScriptAsync(string scriptPath)
 	{
+		if (RunningClient is not LspClient client) return;
 		string content = File.ReadAllText(scriptPath);
-		await _client.DidOpenAsync(scriptPath, "luau", content);
+		await client.DidOpenAsync(scriptPath, "luau", content);
 	}
 
 	public async Task CloseScriptAsync(string scriptPath)
 	{
 		_versions.Remove(scriptPath);
-		await _client.DidCloseAsync(scriptPath);
+		if (RunningClient is not LspClient client) return;
+		await client.DidCloseAsync(scriptPath);
 	}
 
 	public async Task UpdateScriptChangeAsync(string scriptPath, string scriptContent)
 	{
+		if (RunningClient is not LspClient client) return;
 		if (!_versions.ContainsKey(scriptPath)) _versions[scriptPath] = 1;
 		_versions[scriptPath]++;
-		await _client.DidChangeAsync(scriptPath, scriptContent, _versions[scriptPath]);
+		await client.DidChangeAsync(scriptPath, scriptContent, _versions[scriptPath]);
+	}
+
+	/// <summary>
+	/// Convert a column sent by the language server to a column in the editor
+	/// </summary>
+	public int ToEditorColumn(string lineText, int column)
+	{
+		return LspHelper.ToEditorColumn(lineText, column, _client?.PositionEncoding ?? LspHelper.Utf16);
 	}
 
 	public async Task<List<CodeEditCompletionItem>> GetCompletionsAsync(CodeEditCompletionContext context, CancellationToken? cancelToken = null)
 	{
-		LspCompletionItem[]? completionResult = await _client.RequestCompletionAsync(
+		if (RunningClient is not LspClient client) return [];
+		LspCompletionItem[]? completionResult = await client.RequestCompletionAsync(
 			context.ScriptPath,
 			context.CursorLine,
-			context.CursorColumn,
+			LspHelper.ToEncodedColumn(context.LineText, context.CursorColumn, client.PositionEncoding),
 			cancelToken ?? CancellationToken.None);
 
 		List<CodeEditCompletionItem> items = [];
@@ -164,7 +183,7 @@ public struct CodeEditCompletionItem
 public struct CodeEditCompletionContext
 {
 	public string ScriptPath { get; set; }
-	public string Content { get; set; }
+	public string LineText { get; set; }
 	public int CursorLine { get; set; }
 	public int CursorColumn { get; set; }
 }

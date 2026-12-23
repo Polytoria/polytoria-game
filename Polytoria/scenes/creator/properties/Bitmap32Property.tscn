@@ -2,6 +2,21 @@
 
 [ext_resource type="Script" uid="uid://bap7hmix7py3v" path="res://scripts/creator/properties/Bitmap32Property.cs" id="1_tif4l"]
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_off"]
+bg_color = Color(0, 0, 0, 0.6)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_on"]
+bg_color = Color(0, 0.5921569, 1, 1)
+
+[sub_resource type="Theme" id="Theme_bits"]
+BitOn/base_type = &"Button"
+BitOn/styles/hover = SubResource("StyleBoxFlat_on")
+BitOn/styles/normal = SubResource("StyleBoxFlat_on")
+BitOn/styles/pressed = SubResource("StyleBoxFlat_on")
+Button/styles/hover = SubResource("StyleBoxFlat_off")
+Button/styles/normal = SubResource("StyleBoxFlat_off")
+Button/styles/pressed = SubResource("StyleBoxFlat_off")
+
 [node name="Bitmap32Property" type="FoldableContainer" unique_id=469484354]
 title = "Bitmap32"
 title_text_overrun_behavior = 1
@@ -9,6 +24,7 @@ script = ExtResource("1_tif4l")
 
 [node name="Buttons" type="GridContainer" parent="." unique_id=1497079579]
 layout_mode = 2
+theme = SubResource("Theme_bits")
 columns = 8
 
 [node name="Button1" type="Button" parent="Buttons" unique_id=2002383134]

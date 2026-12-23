@@ -13,6 +13,7 @@ using Polytoria.Utils.Compression;
 using Polytoria.Utils.DTOs;
 using Semver;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -25,6 +26,10 @@ namespace Polytoria.Formats;
 
 public static partial class PolyFormat
 {
+	// Files saved before this version hold quaternions in the 4x16 bit layout
+	private static readonly SemVersion _smallestThreeVersion = new(2, 0, 27);
+	private static readonly ConcurrentDictionary<Type, SaveProp[]> _saveProps = [];
+
 	public static object? SerializePropValue(object? propValue)
 	{
 		if (propValue == null) return null;
@@ -96,18 +101,18 @@ public static partial class PolyFormat
 		{
 			case JsonValueKind.String:
 				if (targetType == typeof(Color))
-					return JsonSerializer.Deserialize(element.GetRawText(), PolyJSONGenerationContext.Default.Color);
+					return element.Deserialize(PolyJSONGenerationContext.Default.Color);
 				break;
 			case JsonValueKind.Array:
 				// Handle Vector arrays
 				if (targetType == typeof(Vector2))
-					return JsonSerializer.Deserialize(element.GetRawText(), PolyJSONGenerationContext.Default.Vector2);
+					return element.Deserialize(PolyJSONGenerationContext.Default.Vector2);
 				if (targetType == typeof(Vector3))
-					return JsonSerializer.Deserialize(element.GetRawText(), PolyJSONGenerationContext.Default.Vector3);
+					return element.Deserialize(PolyJSONGenerationContext.Default.Vector3);
 				if (targetType == typeof(Quaternion))
-					return JsonSerializer.Deserialize(element.GetRawText(), PolyJSONGenerationContext.Default.Quaternion);
+					return element.Deserialize(PolyJSONGenerationContext.Default.Quaternion);
 				if (targetType == typeof(Variant))
-					return JsonSerializer.Deserialize(element.GetRawText(), PolyJSONGenerationContext.Default.Variant);
+					return element.Deserialize(PolyJSONGenerationContext.Default.Variant);
 				break;
 		}
 
@@ -116,7 +121,7 @@ public static partial class PolyFormat
 			JsonTypeInfo? typeInfo = PolyJSONGenerationContext.Default.GetTypeInfo(targetType);
 			if (typeInfo != null)
 			{
-				return JsonSerializer.Deserialize(element.GetRawText(), typeInfo);
+				return element.Deserialize(typeInfo);
 			}
 			else
 			{
@@ -135,7 +140,6 @@ public static partial class PolyFormat
 	{
 		if (content.Length == 0) return new();
 
-		// Deserialize content in another thread
 		if (content[0] == 0x7B)
 		{
 			// Uncompressed
@@ -162,6 +166,7 @@ public static partial class PolyFormat
 		if (globalLoadContext != null)
 		{
 			context.LoadingModelChain = globalLoadContext.LoadingModelChain;
+			context.LoadedModel = globalLoadContext.LoadedModel;
 		}
 
 		if (data.FileType == PolyFileType.Model)
@@ -223,6 +228,10 @@ public static partial class PolyFormat
 
 		if (data.FileType == PolyFileType.Model)
 		{
+			if (data.Objects is not [{ } targetObj, ..]) return;
+
+			context.SpawnedObjects[targetObj.ID] = to;
+
 			foreach (PolyObject item in data.NonInstanceObjects)
 			{
 				FromPolyObject(item, context);
@@ -237,9 +246,7 @@ public static partial class PolyFormat
 				}
 			}
 
-			if (data.Objects.Length < 0) return;
-
-			PolyObject targetObj = data.Objects[0];
+			QueueBrokenRootRefs(targetObj, to, context);
 
 			// No need same name checking on models
 			context.DoParentCheck = false;
@@ -252,6 +259,27 @@ public static partial class PolyFormat
 		else
 		{
 			throw new NotImplementedException("Unsupported file type");
+		}
+	}
+
+	/// <summary>
+	/// Lets the references of a model root whose target is gone resolve to the children that are spawned next
+	/// </summary>
+	private static void QueueBrokenRootRefs(PolyObject rootObj, Instance modelRoot, PolyLoadContext context)
+	{
+		Dictionary<string, DatamodelMetaProp> props = DatamodelMetaRegistry.GetProps(modelRoot.GetType());
+
+		foreach ((string propName, object? propVal) in rootObj.Properties)
+		{
+			if (!props.TryGetValue(propName, out DatamodelMetaProp? prop) || !prop.IsObjectRef || prop.IsFileLink) continue;
+
+			// A reference that still works may have been changed on this copy
+			if (prop.Get(modelRoot) is NetworkedObject { IsDeleted: false }) continue;
+
+			if (DeserializePropValue(propVal, typeof(string)) is string objID && !context.SpawnedObjects.ContainsKey(objID))
+			{
+				QueuePendingRef(objID, modelRoot, prop, context);
+			}
 		}
 	}
 
@@ -317,15 +345,15 @@ public static partial class PolyFormat
 				return null;
 			}
 
-			byte[]? linkedModelData = loadContext.Root.IO.ReadBytesFromID(obj.LinkedModel);
-			if (linkedModelData == null)
-			{
-				PT.PrintErr("Failed to load linked model: ", obj.LinkedModel);
-				return null;
-			}
-
 			if (!loadContext.LoadedModel.TryGetValue(obj.LinkedModel, out PolyRootData data))
 			{
+				byte[]? linkedModelData = loadContext.Root.IO.ReadBytesFromID(obj.LinkedModel);
+				if (linkedModelData == null)
+				{
+					PT.PrintErr("Failed to load linked model: ", obj.LinkedModel);
+					return null;
+				}
+
 				data = ReadRootDataBytes(linkedModelData);
 				loadContext.LoadedModel[obj.LinkedModel] = data;
 			}
@@ -428,6 +456,9 @@ public static partial class PolyFormat
 
 	private static void LoadEditableOverrides(PolyObject obj, Instance rootInstance, PolyLoadContext loadContext, PolyLoadContext globalLoadContext)
 	{
+		// The overrides were saved with the outer file, not with the model
+		loadContext.RootData = globalLoadContext.RootData;
+
 		// NOTE: Retrieve via ID doesn't work for some reason
 		foreach (PolyObject child in GetDescendants(obj))
 		{
@@ -524,66 +555,115 @@ public static partial class PolyFormat
 				continue;
 			}
 
-			object? val = null;
-
-			if (property.IsFileLink)
+			try
 			{
-				string? linkedID = (string?)DeserializePropValue(propVal, typeof(string));
-				if (linkedID != null)
+				object? val = null;
+
+				if (property.IsFileLink)
 				{
-					if (loadContext.IndexToFile.TryGetValue(linkedID, out string? pathTo))
+					string? linkedID = (string?)DeserializePropValue(propVal, typeof(string));
+					if (linkedID != null)
 					{
-						// Create new file link
-						val = loadContext.Root.Assets.GetFileLinkByPath(pathTo);
+						if (loadContext.IndexToFile.TryGetValue(linkedID, out string? pathTo))
+						{
+							// Create new file link
+							val = loadContext.Root.Assets.GetFileLinkByPath(pathTo);
+						}
+						else
+						{
+							// Get from ID
+							val = loadContext.Root.Assets.GetFileLinkByID(linkedID);
+						}
+					}
+				}
+				else if (property.IsObjectRef)
+				{
+					string? objID = (string?)DeserializePropValue(propVal, typeof(string));
+
+					if (objID == null)
+					{
+						PT.PrintWarn(propName, " doesn't have ID");
+						continue;
+					}
+
+					if (loadContext.SpawnedObjects.TryGetValue(objID, out NetworkedObject? refObj))
+					{
+						// Apply property
+						val = refObj;
 					}
 					else
 					{
-						// Get from ID
-						val = loadContext.Root.Assets.GetFileLinkByID(linkedID);
+						// Add prop to pending
+						QueuePendingRef(objID, netObj, property, loadContext);
+						continue;
 					}
 				}
-			}
-			else if (property.IsObjectRef)
-			{
-				string? objID = (string?)DeserializePropValue(propVal, typeof(string));
-
-				if (objID == null)
+				else if (!TryReadLegacyQuaternion(propVal, property.PropertyType, loadContext.RootData.Version, out val))
 				{
-					PT.PrintWarn(propName, " doesn't have ID");
-					continue;
+					val = DeserializePropValue(propVal, property.PropertyType);
 				}
 
-				if (loadContext.SpawnedObjects.TryGetValue(objID, out NetworkedObject? refObj))
+				if (loadContext.ForceCordMigration)
 				{
-					// Apply property
-					val = refObj;
+					MigrateAxis(propName, ref val);
 				}
-				else
-				{
-					// Add prop to pending
-					QueuePendingRef(objID, netObj, property, loadContext);
-					continue;
-				}
-			}
-			else
-			{
-				val = DeserializePropValue(propVal, property.PropertyType);
-			}
 
-			if (loadContext.ForceCordMigration)
-			{
-				MigrateAxis(propName, ref val);
-			}
-
-			try
-			{
 				property.Set(netObj, val);
 			}
 			catch (Exception ex)
 			{
-				GD.PushError(ex);
+				PT.PrintErr($"Failed to load property '{propName}' on '{dataModelType.Name}': {ex}");
 			}
 		}
+	}
+
+	private static bool TryReadLegacyQuaternion(object? data, Type targetType, string? version, out object? value)
+	{
+		value = null;
+
+		bool isVariant = targetType == typeof(Variant);
+		if ((!isVariant && targetType != typeof(Quaternion)) || data is not JsonElement { ValueKind: JsonValueKind.Array } element) return false;
+
+		if (isVariant)
+		{
+			if (element[0].GetInt32() != (int)Variant.Type.Quaternion) return false;
+			element = element[1];
+		}
+
+		if (!SemVersion.TryParse(version, SemVersionStyles.Any, out SemVersion? savedWith) || savedWith.ComparePrecedenceTo(_smallestThreeVersion) >= 0) return false;
+
+		Quaternion quaternion = UnitQuaternionDto.FromCompressed4x16(element[0].GetUInt64());
+		value = isVariant ? Variant.From(quaternion) : (object)quaternion;
+		return true;
+	}
+
+	private static SaveProp[] GetSaveProps(Type type)
+	{
+		List<SaveProp> props = [];
+
+		foreach (DatamodelMetaProp prop in DatamodelMetaRegistry.GetProps(type).Values)
+		{
+			if (!(prop.IsEditable || prop.HasSaveInclude) || prop.IsObsolete || prop.HasSaveIgnore || !prop.Property.CanRead) continue;
+
+			DefaultValueAttribute? df = prop.Property.GetCustomAttribute<DefaultValueAttribute>();
+			if (df == null)
+			{
+				props.Add(new(prop, false, null));
+				continue;
+			}
+
+			try
+			{
+				props.Add(new(prop, true, Convert.ChangeType(df.DefaultValue, prop.Property.PropertyType)));
+			}
+			catch (Exception ex)
+			{
+				// Failed to change type, continue anyway
+				PT.PrintErr(ex);
+			}
+		}
+
+		return [.. props];
 	}
 
 	public static PolyObject? ToPolyObject(NetworkedObject obj, PolyRoot root, bool isLinkedChild = false)
@@ -591,17 +671,12 @@ public static partial class PolyFormat
 		Dictionary<string, object?> objProps = [];
 		Type objType = obj.GetType();
 
-		if (objType.IsDefined(typeof(SaveIgnoreAttribute))) return null;
+		if (objType.GetCustomAttributeCached<SaveIgnoreAttribute>() != null) return null;
 		if (obj is Instance preI && !preI.Archivable) return null;
 
-		Dictionary<string, DatamodelMetaProp> saveProps = DatamodelMetaRegistry.GetProps(objType);
-
-		foreach (DatamodelMetaProp prop in saveProps.Values)
+		foreach (SaveProp saveProp in _saveProps.GetOrAdd(objType, GetSaveProps))
 		{
-			if (!(prop.IsEditable || prop.HasSaveInclude)) continue;
-			if (prop.IsObsolete) continue;
-			if (prop.HasSaveIgnore) continue;
-			if (!prop.Property.CanRead) continue;
+			DatamodelMetaProp prop = saveProp.Prop;
 
 			object? val; // prevent saving breaking in creator
 			try
@@ -615,26 +690,8 @@ public static partial class PolyFormat
 			}
 			if (val == null) continue;
 
-			DefaultValueAttribute? df = prop.Property.GetCustomAttributeCached<DefaultValueAttribute>();
-			if (df != null)
-			{
-				try
-				{
-					object? convertedDefault = Convert.ChangeType(df.DefaultValue, prop.Property.PropertyType);
-
-					if (Equals(convertedDefault, val))
-					{
-						// Ignore default values
-						continue;
-					}
-				}
-				catch (Exception ex)
-				{
-					// Failed to change type, continue anyway
-					PT.PrintErr(ex);
-					continue;
-				}
-			}
+			// Ignore default values
+			if (saveProp.HasDefault && Equals(saveProp.Default, val)) continue;
 
 			if (val is FileLinkAsset fl)
 			{
@@ -748,20 +805,14 @@ public static partial class PolyFormat
 		return root.ToData();
 	}
 
-	public static string SavePlaceAsJSON(World game)
+	public static byte[] SerializeRootData(PolyRootData data)
 	{
-		PolyRootData data = SavePlace(game);
-		return JsonSerializer.Serialize(data, PolyJSONGenerationContext.Default.PolyRootData);
-	}
-
-	public static byte[] SaveCompressedPlaceAsByte(World game)
-	{
-		return CompressPolyContent(SavePlaceAsJSON(game).ToUtf8Buffer());
+		return JsonSerializer.SerializeToUtf8Bytes(data, PolyJSONGenerationContext.Default.PolyRootData);
 	}
 
 	public static byte[] SaveCompressedModelAsByte(Instance instance)
 	{
-		return CompressPolyContent(SaveModelAsJSON(instance).ToUtf8Buffer());
+		return CompressPolyContent(SerializeRootData(SaveModel(instance)));
 	}
 
 	public static byte[] CompressPolyContent(byte[] data)
@@ -774,40 +825,18 @@ public static partial class PolyFormat
 		return ZstdCompressionUtils.Decompress(data);
 	}
 
-	public static string SaveModelAsJSON(Instance instance)
-	{
-		PolyRootData data = SaveModel(instance);
-		return JsonSerializer.Serialize(data, PolyJSONGenerationContext.Default.PolyRootData);
-	}
-
 	public static void SaveWorldToFile(World game, string path)
 	{
-		if (File.Exists(path))
-		{
-			if (!IsPolyFileCompressed(path))
-			{
-				string data = SavePlaceAsJSON(game);
-				File.WriteAllText(path, data);
-				return;
-			}
-		}
-		byte[] compressed = SaveCompressedPlaceAsByte(game);
-		File.WriteAllBytes(path, compressed);
+		byte[] content = SerializeRootData(SavePlace(game));
+		bool compress = !File.Exists(path) || IsPolyFileCompressed(path);
+		File.WriteAllBytes(path, compress ? CompressPolyContent(content) : content);
 	}
 
-	public static void SaveModelToFile(Instance instance, string path)
+	public static void SaveModelToFile(PolyRootData data, string path)
 	{
-		if (File.Exists(path))
-		{
-			if (IsPolyFileCompressed(path))
-			{
-				byte[] compressed = SaveCompressedModelAsByte(instance);
-				File.WriteAllBytes(path, compressed);
-				return;
-			}
-		}
-		string data = SaveModelAsJSON(instance);
-		File.WriteAllText(path, data);
+		byte[] content = SerializeRootData(data);
+		bool compress = File.Exists(path) && IsPolyFileCompressed(path);
+		File.WriteAllBytes(path, compress ? CompressPolyContent(content) : content);
 	}
 
 	public static Instance? LoadModelFromFile(World root, string path, NetworkedObject? parent = null)
@@ -856,6 +885,8 @@ public static partial class PolyFormat
 		public string? LinkedModel { get; set; }
 		public bool IsLinkedChild { get; set; }
 	}
+
+	private sealed record SaveProp(DatamodelMetaProp Prop, bool HasDefault, object? Default);
 
 	public partial class PolyLoadContext
 	{

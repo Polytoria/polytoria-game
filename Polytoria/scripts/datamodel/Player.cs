@@ -12,6 +12,7 @@ using Polytoria.Schemas.API;
 using Polytoria.Scripting;
 using Polytoria.Networking;
 using Polytoria.Shared;
+using Polytoria.Shared.Misc;
 using Polytoria.Utils;
 using Polytoria.Utils.DTOs;
 using System;
@@ -28,13 +29,13 @@ public sealed partial class Player : NPC
 	private const double MaxAFKTime = 60 * 15;
 	private const float CameraHeight = 2f;
 	public const string CreatorHeadScene = "res://scenes/creator/livecollab/head.tscn";
-	public const string BubbleChatScene = "res://scenes/client/spatial/chat/bubble_chat.tscn";
 	public const string BadgeImageDirPath = "res://assets/textures/client/ui/playerlist/badges/";
 	private static readonly Dictionary<string, string> _badgePathCache = [];
 	private bool _isReady = false;
 	internal bool ClimbDebounce = false;
 	internal bool JustFinishedClimbing = false;
 	internal bool IsMoving = false;
+	internal bool JumpInputHandled = false;
 	internal IPlayerMovement? PlayerMovement;
 	internal Vector3 LastVelocity;
 	internal Vector3 ExternalVelocity;
@@ -57,6 +58,7 @@ public sealed partial class Player : NPC
 	private bool _allowAnimationWhileMoving = false;
 	private PlayerRotationModeEnum _rotationMode = PlayerRotationModeEnum.Automatic;
 	private Team? _team;
+	private Color _chatColor = new(1, 1, 1);
 	private Color _chatColorBeforeTeam;
 
 	internal bool SprintOverride = false;
@@ -66,7 +68,11 @@ public sealed partial class Player : NPC
 
 	internal bool teleporting = false;
 
-	private BubbleChat _bubbleChat = null!;
+	private BubbleChat? _bubbleChat;
+	private RayCast3D? _climbRaycast;
+	private CharacterModel? _firstPersonCharacter;
+	private bool _wasCharacterVisible;
+	private bool _wasChatBubbleVisible = true;
 	private RemoteTransform3D _remoteCamAttach = null!;
 	internal Dynamic CamAttach = null!;
 	private Physical? _mouseHoveringOn;
@@ -280,15 +286,13 @@ public sealed partial class Player : NPC
 			{
 				TeamChanged.Invoke(_team);
 				Root.Teams.DispatchTeamUpdate();
-				if (value != null)
-				{
-					_chatColorBeforeTeam = ChatColor;
-					ChatColor = value.Color;
-				}
-				else
-					ChatColor = _chatColorBeforeTeam;
+				if (old == null) _chatColorBeforeTeam = _chatColor;
+				_chatColor = value?.Color ?? _chatColorBeforeTeam;
 			}
 			OnPropertyChanged();
+
+			// Every peer derives the chat color from the team, so the color of the server has to arrive after the team
+			if (_team != old) OnPropertyChanged(nameof(ChatColor));
 		}
 	}
 
@@ -317,7 +321,7 @@ public sealed partial class Player : NPC
 
 	private void UpdateChatBubbleVisibility()
 	{
-		_bubbleChat.Visible = _useBubbleChat && _chatBubbleVisible;
+		_bubbleChat?.Visible = _useBubbleChat && _chatBubbleVisible;
 	}
 
 	[ScriptProperty]
@@ -348,7 +352,16 @@ public sealed partial class Player : NPC
 	public string UserRoleClass { get; internal set; } = "";
 
 	[ScriptProperty, SyncVar]
-	public Color ChatColor { get; set; } = new(1, 1, 1);
+	public Color ChatColor
+	{
+		get => _chatColor;
+		set
+		{
+			if (_chatColor == value) return;
+			_chatColor = value;
+			OnPropertyChanged();
+		}
+	}
 
 	private static readonly Color[] ChatColorPalette =
 		[
@@ -501,11 +514,13 @@ public sealed partial class Player : NPC
 		Died.Connect(OnPlayerDied);
 		Root.Players.PropertyChanged.Connect(OnPlayersPropertyChanged);
 
-		_bubbleChat = Globals.CreateInstanceFromScene<BubbleChat>(BubbleChatScene);
-		_bubbleChat.TargetPlayer = this;
+		if (!Globals.IsHeadless)
+		{
+			_bubbleChat = new() { TargetPlayer = this };
+			GDNode.AddChild(_bubbleChat, @internal: Node.InternalMode.Back);
+			excludedBoundNodes.Add(_bubbleChat);
+		}
 		ChatBubbleVisible = _useBubbleChat;
-		GDNode.AddChild(_bubbleChat, @internal: Node.InternalMode.Back);
-		excludedBoundNodes.Add(_bubbleChat);
 	}
 
 	public override void PreDelete()
@@ -559,10 +574,16 @@ public sealed partial class Player : NPC
 
 	private async void FetchUserInfo()
 	{
-		UserInfo = await PolyAPI.GetUserFromID(UserID);
-		if (UserInfo.HasValue)
+		try
 		{
-			UserInfoReady?.Invoke(UserInfo.Value);
+			APIUserInfo info = await PolyAPI.WithRetry(this, () => PolyAPI.GetUserFromID(UserID));
+			if (IsDeleted) return;
+			UserInfo = info;
+			UserInfoReady?.Invoke(info);
+		}
+		catch (Exception ex)
+		{
+			if (!IsDeleted) PT.PrintErrV("Failed to fetch user info: ", ex);
 		}
 	}
 
@@ -618,21 +639,13 @@ public sealed partial class Player : NPC
 	internal void AddStaminaTick(double delta)
 	{
 		if (!UseStamina) { return; }
-		Stamina += (float)(delta * StaminaRegen);
-		if (Stamina > MaxStamina)
-		{
-			Stamina = MaxStamina;
-		}
+		Stamina = Mathf.Min(Stamina + (float)(delta * StaminaRegen), MaxStamina);
 	}
 
 	internal void RemoveStaminaTick(double delta)
 	{
 		if (!UseStamina) { return; }
-		Stamina -= (float)(delta * StaminaBurn);
-		if (Stamina < 0)
-		{
-			Stamina = 0;
-		}
+		Stamina = Mathf.Max(Stamina - (float)(delta * StaminaBurn), 0);
 	}
 
 	private void AfkTick(double delta)
@@ -676,8 +689,6 @@ public sealed partial class Player : NPC
 
 		if (Character is PolytorianModel pt && pt.Ragdolling)
 		{
-			// ragdoll camera update
-			UpdateCamera(delta);
 			return;
 		}
 
@@ -700,9 +711,9 @@ public sealed partial class Player : NPC
 			_mouseHoveringOn = null;
 		}
 
-		if (FootFwdRaycast.IsColliding())
+		if (_climbRaycast?.IsColliding() == true)
 		{
-			Node collider = (Node)FootFwdRaycast.GetCollider();
+			Node collider = (Node)_climbRaycast.GetCollider();
 			if (collider != null && GetNetObjFromProxy(collider) is Truss truss)
 			{
 				if (!IsClimbing && !ClimbDebounce && truss.Climbable)
@@ -725,11 +736,6 @@ public sealed partial class Player : NPC
 
 		if (Anchored)
 		{
-			// just in case it's anchored cuz ragdoll
-			if (Character is PolytorianModel pt2 && pt2.Ragdolling == false)
-			{
-				UpdateCamera(delta);
-			}
 			AfkTick(delta);
 			return;
 		}
@@ -746,7 +752,6 @@ public sealed partial class Player : NPC
 		{
 			// Add stamina while sitting
 			AddStaminaTick(delta);
-			UpdateCamera(delta);
 			return;
 		}
 
@@ -782,11 +787,12 @@ public sealed partial class Player : NPC
 
 	public void OnInput(InputEvent @event)
 	{
+		if (@event is InputEventMouseMotion) { return; }
 		if (Root.SessionType != World.SessionTypeEnum.Client) { return; }
 		if (!IsLocal || !Root.Input.IsGameFocused) { return; }
 		if (Root.Input.IsPromptKey(@event)) { return; }
 
-		if (@event.IsActionPressed("activate"))
+		if (@event.IsActionPressed(InputActions.Activate))
 		{
 			Environment.RayResult? ray = Root.Environment.CurrentCamera?.ScreenPointToRay(Root.Input.MousePosition, passthroughMask: 1 << 1);
 			if (ray.HasValue && ray.Value.Instance is Physical p)
@@ -795,7 +801,7 @@ public sealed partial class Player : NPC
 			}
 		}
 
-		if (@event.IsActionPressed("toggle_freecam") && (IsAdmin || IsCreator))
+		if (@event.IsActionPressed(InputActions.ToggleFreecam) && (IsAdmin || IsCreator))
 		{
 			if (Root.Environment.CurrentCamera?.Mode == Camera.CameraModeEnum.Free)
 			{
@@ -811,19 +817,20 @@ public sealed partial class Player : NPC
 
 		if (IsDead) { return; }
 
-		if (@event.IsActionPressed("jump"))
+		if (@event.IsActionPressed(InputActions.Jump))
 		{
 			// Ignore jump command if is custom
 			if (MovementMode == PlayerMovementModeEnum.Scripted) return;
 			if (!CanMove) return;
 			_canJumpWhileClimbing = true;
 			Jump();
+			JumpInputHandled = true;
 		}
-		else if (@event.IsActionPressed("toggle_sprint"))
+		else if (@event.IsActionPressed(InputActions.ToggleSprint))
 		{
 			SprintOverride = !SprintOverride;
 		}
-		else if (@event.IsActionPressed("drop_tool"))
+		else if (@event.IsActionPressed(InputActions.DropTool))
 		{
 			DropTool();
 		}
@@ -847,13 +854,18 @@ public sealed partial class Player : NPC
 		IsLocal = true;
 		Nametag?.UpdateNameTag();
 
+		_climbRaycast = new();
+		GDNode3D.AddChild(_climbRaycast, false, Node.InternalMode.Front);
+		_climbRaycast.Position = new Vector3(0, -3, 0);
+		_climbRaycast.TargetPosition = new Vector3(0, 0, ForwardRaycastRange);
+
 		CamAttach = Globals.LoadInstance<Dynamic>(Root);
 		CamAttach.Name = "CameraAttachment";
 		CamAttach.Parent = this;
 		CamAttach.AutoUpdateNetTransform = false;
 
 		_remoteCamAttach = new();
-		Character?.GetAttachment(CharacterModel.CharacterAttachmentEnum.Head).GDNode.AddChild(_remoteCamAttach, @internal: Node.InternalMode.Back);
+		Character?.GetOrCreateAttachment(CharacterModel.CharacterAttachmentEnum.Head).GDNode.AddChild(_remoteCamAttach, @internal: Node.InternalMode.Back);
 		_remoteCamAttach.RemotePath = _remoteCamAttach.GetPathTo(CamAttach.GDNode3D);
 
 		SetCamRemoteAttachEnabled(false);
@@ -956,14 +968,18 @@ public sealed partial class Player : NPC
 
 	private void OnFirstPersonEntered()
 	{
+		_firstPersonCharacter = Character;
+		_wasCharacterVisible = Character?.Visible ?? true;
+		_wasChatBubbleVisible = ChatBubbleVisible;
 		Character?.Visible = false;
 		ChatBubbleVisible = false;
 	}
 
 	private void OnFirstPersonExited()
 	{
-		Character?.Visible = true;
-		ChatBubbleVisible = true;
+		// Anything a script had hidden before stays hidden, but a character that was replaced since then is shown
+		if (_wasCharacterVisible || Character != _firstPersonCharacter) Character?.Visible = true;
+		if (_wasChatBubbleVisible) ChatBubbleVisible = true;
 	}
 
 	public async Task WarpToSpawnPoint()

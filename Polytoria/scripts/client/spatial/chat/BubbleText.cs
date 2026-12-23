@@ -5,19 +5,14 @@
 
 using Godot;
 using Polytoria.Datamodel;
-using Polytoria.Shared;
-using System.Collections.Generic;
 
 namespace Polytoria.Client.UI.Chat;
 
 public partial class BubbleText : Node3D
 {
 	private float yOffset = -1f;
-	public string BubbleItemPath = "res://scenes/client/spatial/chat/bubble_item.tscn";
-	private const int BubbleCountLimit = 5;
-	private readonly List<BubbleItem> _activeBubbles = [];
+	private BubbleStack? _bubbles;
 
-	[Export] private Control _itemContainer = null!;
 	public VoiceBox TargetBox = null!;
 
 	public override void _EnterTree()
@@ -38,20 +33,8 @@ public partial class BubbleText : Node3D
 		{
 			Position = new Vector3(0, TargetBox.CalculateBounds().Size.Y * 1.5f + yOffset, 0);
 		}
-		BubbleItem item = Globals.CreateInstanceFromScene<BubbleItem>(BubbleItemPath);
-		item.Content = msg;
-		_itemContainer.AddChild(item);
 
-		_activeBubbles.Add(item);
-
-		if (_activeBubbles.Count > BubbleCountLimit)
-		{
-			BubbleItem oldest = _activeBubbles[0];
-			_activeBubbles.RemoveAt(0);
-			if (IsInstanceValid(oldest))
-			{
-				oldest.Disappear();
-			}
-		}
+		_bubbles ??= BubbleStack.Create(this);
+		_bubbles.AddBubble(msg);
 	}
 }

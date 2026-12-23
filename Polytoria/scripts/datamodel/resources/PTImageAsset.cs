@@ -50,8 +50,10 @@ public partial class PTImageAsset : ImageAsset
 
 	public override void LoadResource()
 	{
-		if (ImageID == 0) { return; }
-		ResourceType resourceType = ImageType switch
+		uint requestedID = ImageID;
+		ImageTypeEnum requestedType = ImageType;
+		if (requestedID == 0) { return; }
+		ResourceType resourceType = requestedType switch
 		{
 			ImageTypeEnum.Asset => ResourceType.Decal,
 			ImageTypeEnum.AssetThumbnail => ResourceType.AssetThumbnail,
@@ -65,8 +67,12 @@ public partial class PTImageAsset : ImageAsset
 		};
 
 		AssetLoader.Singleton.GetRawCache(
-			new() { Type = resourceType, ID = ImageID },
-			OnResourceLoaded
+			new() { Type = resourceType, ID = requestedID },
+			item =>
+			{
+				// A slow download can finish after another image was requested
+				if (ImageID == requestedID && ImageType == requestedType) OnResourceLoaded(item);
+			}
 		);
 	}
 

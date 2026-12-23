@@ -4,6 +4,8 @@
 
 using Godot;
 using Polytoria.Datamodel;
+using Polytoria.Shared.Misc;
+using System;
 using System.Collections.Generic;
 
 namespace Polytoria.Client.UI;
@@ -111,6 +113,7 @@ public partial class UIInventory : Control
 
 	public override async void _Input(InputEvent @event)
 	{
+		if (@event is InputEventMouseMotion) return;
 		if (!Visible) return;
 		if (@event.IsEcho()) return;
 		if (_addSlotItemBtn.Visible && @event is InputEventMouseButton btn)
@@ -124,7 +127,7 @@ public partial class UIInventory : Control
 		}
 		base._Input(@event);
 		if (!CoreUIRoot.Singleton.Root.Input.IsGameFocused) return;
-		if (@event.IsActionPressed("equip_tool_cycle_left"))
+		if (@event.IsActionPressed(InputActions.EquipToolCycleLeft))
 		{
 			int i = CurrentSlotIndex - 1;
 			if (CurrentSlotIndex == -1)
@@ -133,7 +136,7 @@ public partial class UIInventory : Control
 			}
 			EquipSlot(i);
 		}
-		else if (@event.IsActionPressed("equip_tool_cycle_right"))
+		else if (@event.IsActionPressed(InputActions.EquipToolCycleRight))
 		{
 			EquipSlot(CurrentSlotIndex + 1);
 		}
@@ -141,10 +144,11 @@ public partial class UIInventory : Control
 
 	public override void _UnhandledInput(InputEvent @event)
 	{
+		if (@event is InputEventMouseMotion) return;
 		if (!Visible) return;
 		if (@event.IsEcho()) return;
 		if (CoreUI.Root.Input.IsPromptKey(@event)) return;
-		if (@event.IsActionPressed("toggle_backpack"))
+		if (@event.IsActionPressed(InputActions.ToggleBackpack))
 		{
 			ToggleBackpack();
 		}
@@ -170,18 +174,6 @@ public partial class UIInventory : Control
 	}
 
 	private int? GetAvailableSlot()
-	{
-		for (int i = 0; i < _toolSlot.Count; i++)
-		{
-			if (_toolSlot[i] == null)
-			{
-				return i;
-			}
-		}
-		return null;
-	}
-
-	private int? GetAvailableBackpackSlot()
 	{
 		for (int i = 0; i < _toolSlot.Count; i++)
 		{
@@ -231,8 +223,11 @@ public partial class UIInventory : Control
 
 		_backpackFlowContainer.AddChild(item);
 		_toolSlot.Remove(tool);
+		_backpackSlot.Remove(tool);
 		_tools.TryAdd(tool, item);
-		_backpackSlot.Insert(slot, tool);
+
+		// The slot can be past the end when the tool was already in the list
+		_backpackSlot.Insert(Math.Min(slot, _backpackSlot.Count), tool);
 		item.IsInBackpack = true;
 
 		UpdateSlots();
@@ -240,9 +235,7 @@ public partial class UIInventory : Control
 
 	public void AddNewToolInBackpack(Tool tool)
 	{
-		int? slot = GetAvailableBackpackSlot();
-		slot ??= _backpackSlot.Count;
-		PutToolInBackpack(tool, (int)slot);
+		PutToolInBackpack(tool, _backpackSlot.Count);
 	}
 
 	public void AddNewToolInSlot(Tool tool)
@@ -257,6 +250,7 @@ public partial class UIInventory : Control
 		_toolSlot.Remove(tool);
 		_backpackSlot.Remove(tool);
 
+		slot = Math.Min(slot, _toolSlot.Count);
 		_toolSlot.Insert(slot, tool);
 
 		UIToolItem? item = GetToolItemFromTool(tool);
@@ -370,11 +364,9 @@ public partial class UIInventory : Control
 		if (_tools.TryGetValue(tool, out UIToolItem? toolItem))
 		{
 			_tools.Remove(tool);
-			int slot = _toolSlot.FindIndex(item => item == tool);
-			if (slot != -1)
-			{
-				_toolSlot.RemoveAt(slot);
-			}
+			// Compared by reference, because Equals uses network IDs
+			_toolSlot.RemoveAll(item => item == tool);
+			_backpackSlot.RemoveAll(item => item == tool);
 			toolItem.QueueFree();
 			UpdateSlots();
 		}

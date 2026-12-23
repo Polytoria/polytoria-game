@@ -11,7 +11,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -54,9 +53,14 @@ public class InputButtonCollection : IEnumerable, IScriptObject
 		return [.. _buttons];
 	}
 
-	IEnumerator IEnumerable.GetEnumerator()
+	public List<InputButton>.Enumerator GetEnumerator()
 	{
 		return _buttons.GetEnumerator();
+	}
+
+	IEnumerator IEnumerable.GetEnumerator()
+	{
+		return GetEnumerator();
 	}
 }
 
@@ -151,7 +155,11 @@ public class InputMapData
 
 	public InputAction? FindAction(string name)
 	{
-		return Actions.FirstOrDefault((a) => a.Name == name);
+		foreach (InputAction action in Actions)
+		{
+			if (action.Name == name) return action;
+		}
+		return null;
 	}
 
 	public InputActionButton BindButton(string name)

@@ -7,7 +7,7 @@ using Polytoria.Attributes;
 
 namespace Polytoria.Scripting.Datatypes;
 
-public class PTColor : IScriptGDObject
+public sealed class PTColor : IScriptGDObject
 {
 	internal Color color;
 

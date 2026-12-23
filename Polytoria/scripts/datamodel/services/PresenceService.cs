@@ -43,18 +43,10 @@ public sealed partial class PresenceService : Instance
 		get => _coverImage;
 		set
 		{
-			if (_coverImage != null && _coverImage != value)
-			{
-				_coverImage.ResourceLoaded -= OnCoverImageLoaded;
-				_coverImage.UnlinkFrom(this);
-			}
-			_coverImage = value;
+			ResourceAsset.Assign(ref _coverImage, value, this, OnCoverImageLoaded);
 
 			if (_coverImage != null)
 			{
-				_coverImage.ResourceLoaded += OnCoverImageLoaded;
-				_coverImage.LinkTo(this);
-
 				if (_coverImage.IsResourceLoaded && _coverImage.Resource != null)
 				{
 					OnCoverImageLoaded(_coverImage.Resource);

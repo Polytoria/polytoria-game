@@ -8,7 +8,6 @@ using Polytoria.Shared;
 using Polytoria.Utils;
 using System;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Security.Authentication;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -31,21 +30,7 @@ public static class PolyMobileAuthAPI
 
 	public static async void SetupClient()
 	{
-		_authData = new();
-
-		if (FileAccess.FileExists(AuthDataPath))
-		{
-			using FileAccess access = FileAccess.Open(AuthDataPath, FileAccess.ModeFlags.Read);
-			string data = access.GetAsText();
-			access.Close();
-			MobileAuthData? auth = JsonSerializer.Deserialize(data, MobileAuthDataGenerationContext.Default.MobileAuthData);
-			if (auth != null)
-			{
-				PT.Print("Existing auth data exists, using");
-				PT.Print(_authData.Token);
-				_authData = auth.Value;
-			}
-		}
+		_authData = ReadAuthData();
 
 		if (_authData.Token == null)
 		{
@@ -57,11 +42,47 @@ public static class PolyMobileAuthAPI
 		}
 	}
 
+	private static MobileAuthData ReadAuthData()
+	{
+		if (!FileAccess.FileExists(AuthDataPath)) return default;
+
+		using FileAccess? access = FileAccess.Open(AuthDataPath, FileAccess.ModeFlags.Read);
+		if (access == null)
+		{
+			PT.PrintErr("Could not open auth data: ", FileAccess.GetOpenError());
+			return default;
+		}
+
+		try
+		{
+			MobileAuthData auth = JsonSerializer.Deserialize(access.GetAsText(), MobileAuthDataGenerationContext.Default.MobileAuthData);
+			PT.Print("Existing auth data exists, using");
+			return auth;
+		}
+		catch (JsonException ex)
+		{
+			PT.PrintErr("Auth data is damaged: ", ex.Message);
+			return default;
+		}
+	}
+
 	private static void SaveAuthData()
 	{
-		FileAccess authData = FileAccess.Open(AuthDataPath, FileAccess.ModeFlags.Write);
-		authData.StoreString(JsonSerializer.Serialize(_authData, MobileAuthDataGenerationContext.Default.MobileAuthData));
-		authData.Close();
+		// The app can be killed at any time, so the old file is only replaced by a complete one
+		string tempPath = AuthDataPath + ".tmp";
+		using (FileAccess? authData = FileAccess.Open(tempPath, FileAccess.ModeFlags.Write))
+		{
+			if (authData == null)
+			{
+				PT.PrintErr("Could not save auth data: ", FileAccess.GetOpenError());
+				return;
+			}
+			authData.StoreString(JsonSerializer.Serialize(_authData, MobileAuthDataGenerationContext.Default.MobileAuthData));
+			authData.Close();
+		}
+
+		Error error = DirAccess.RenameAbsolute(tempPath, AuthDataPath);
+		if (error != Error.Ok) PT.PrintErr("Could not save auth data: ", error);
 	}
 
 	public static void Logout()
@@ -82,25 +103,35 @@ public static class PolyMobileAuthAPI
 		OS.ShellOpen(Globals.MainEndpoint.PathJoin("/auth/mobile?state=" + _authState));
 	}
 
+	/// <summary>
+	/// Log in with the code of a login link, tells the user if it does not work
+	/// </summary>
 	public static async Task LoginWithCodeAndState(string code, string state)
 	{
-		using HttpResponseMessage response = await _client.PostAsJsonAsync(Globals.ApiEndpoint.PathJoin("/v1/mobile/token"), new APIMobileTokenRequest()
+		try
 		{
-			Code = code,
-			State = state
-		}, APIGenerationContext.Default.APIMobileTokenRequest);
-		if (response.IsSuccessStatusCode)
-		{
-			APIMobileTokenResponse tokenRes = await response.Content.ReadFromJsonAsync(APIGenerationContext.Default.APIMobileTokenResponse);
-			if (tokenRes.Success)
+			using HttpResponseMessage response = await _client.PostAsJsonAsync(Globals.ApiEndpoint.PathJoin("/v1/mobile/token"), new APIMobileTokenRequest()
 			{
-				await LoginWithAuthToken(tokenRes.Token);
-			}
+				Code = code,
+				State = state
+			}, APIGenerationContext.Default.APIMobileTokenRequest);
+			response.EnsureSuccessStatusCode();
+
+			APIMobileTokenResponse tokenRes = await PTHttpClient.ReadJsonAsync(response.Content, APIGenerationContext.Default.APIMobileTokenResponse);
+			if (!tokenRes.Success) throw new AuthenticationException("The login code was not accepted");
+
+			await LoginWithAuthToken(tokenRes.Token);
 		}
-		else
+		catch (Exception ex)
 		{
-			PT.PrintErr(response);
-			throw new AuthenticationException("Something went wrong");
+			PT.PrintErr(ex);
+			OS.Alert("Something went wrong, please try again.", "Authentication Failure");
+
+			// Whoever is logged in already stays logged in
+			if (_authData.Token == null)
+			{
+				AskForAuthentication?.Invoke();
+			}
 		}
 	}
 

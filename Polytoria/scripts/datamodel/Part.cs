@@ -32,6 +32,12 @@ public partial class Part : Entity
 		base.EnterTree();
 	}
 
+	private protected override void OnPropertyChangedInternal(string propertyName)
+	{
+		Root?.Bridge?.OnPartPropertyChanged(this, propertyName);
+		base.OnPropertyChangedInternal(propertyName);
+	}
+
 	public override void Init()
 	{
 		base.Init();
@@ -60,7 +66,6 @@ public partial class Part : Entity
 	{
 		UpdateMeshSize();
 		UpdateShape();
-		UpdateCollision();
 
 		base.Ready();
 	}
@@ -183,8 +188,7 @@ public partial class Part : Entity
 	{
 		Transform3D t = GetGlobalTransform();
 
-		Vector3 localSize = Size;
-		Vector3 he = localSize / 2f;
+		Vector3 he = t.Basis.Scale / 2f;
 
 		// get pure rotation matrix
 		Basis rot = t.Basis.Orthonormalized();

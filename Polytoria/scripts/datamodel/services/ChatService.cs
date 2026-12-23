@@ -9,6 +9,7 @@ using Polytoria.Networking;
 using Polytoria.Networking.RateLimiters;
 using Polytoria.Scripting;
 using Polytoria.Shared;
+using Polytoria.Utils;
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
@@ -106,11 +107,19 @@ public sealed partial class ChatService : Instance
 			return;
 		}
 
-		// Filter message
-		string filteredContent = FilterService.Filter(msgContent);
-
 		if (player != null)
 		{
+			// Checked before filtering, which is slow on very long messages. Extra spaces are dropped and don't count
+			msgContent = TextUtils.CollapseSpaces(msgContent);
+			if (msgContent.Length > MaxMsgContentLength)
+			{
+				DeclineLongMessage(player);
+				return;
+			}
+
+			// Filter message
+			string filteredContent = FilterService.Filter(msgContent);
+
 			if (!player.IsAdmin)
 			{
 				// Escape BBCode
@@ -119,9 +128,7 @@ public sealed partial class ChatService : Instance
 
 			if (filteredContent.Length > MaxMsgContentLength)
 			{
-				// Exceeded the maximum message content length
-				RpcId(peerID, nameof(NetMessageDeclined));
-				UnicastMessage($"[!] Your chat message is too long", player);
+				DeclineLongMessage(player);
 				return;
 			}
 
@@ -145,8 +152,8 @@ public sealed partial class ChatService : Instance
 			if (ChatPredicate != null)
 			{
 				// Handle ChatPredicate
-				object?[] res = await ChatPredicate.Call(player, filteredContent);
-				if (res.Length > 0 && res[0] is bool b && !b)
+				object?[]? res = await ChatPredicate.TryCall(player, filteredContent);
+				if (res == null || (res.Length > 0 && res[0] is bool b && !b))
 				{
 					RpcId(peerID, nameof(NetMessageDeclined));
 					return;
@@ -156,6 +163,12 @@ public sealed partial class ChatService : Instance
 			PT.Print(player.Name, ": ", filteredContent);
 			Rpc(nameof(NetRecvChatMessage), player.UserID, filteredContent);
 		}
+	}
+
+	private void DeclineLongMessage(Player player)
+	{
+		RpcId(player.PeerID, nameof(NetMessageDeclined));
+		UnicastMessage($"[!] Your chat message is too long", player);
 	}
 
 	[NetRpc(AuthorityMode.Server, TransferMode = TransferMode.Reliable, CallLocal = true, TransferChannel = 2)]

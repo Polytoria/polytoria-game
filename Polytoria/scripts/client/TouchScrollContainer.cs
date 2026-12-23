@@ -15,6 +15,9 @@ public partial class TouchScrollContainer : ScrollContainer
 
 	public override void _Input(InputEvent @event)
 	{
+		if (@event is not (InputEventScreenTouch or InputEventScreenDrag))
+			return;
+
 		if (!TouchDragScroll || !IsInsideTree() || !IsVisibleInTree())
 			return;
 

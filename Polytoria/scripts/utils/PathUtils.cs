@@ -25,4 +25,12 @@ public static class PathUtils
 			return false;
 		}
 	}
+
+	/// <summary>
+	/// Check if an existing path is a directory, throws if there is nothing at the path
+	/// </summary>
+	public static bool IsDirectory(string absolutePath)
+	{
+		return File.GetAttributes(absolutePath).HasFlag(FileAttributes.Directory);
+	}
 }

@@ -7,8 +7,8 @@ using Polytoria.Attributes;
 using Polytoria.Datamodel;
 using Polytoria.Datamodel.Creator;
 using Polytoria.Shared;
+using Polytoria.Utils;
 using System.Collections.Generic;
-using System.Reflection;
 
 namespace Polytoria.Creator.UI;
 
@@ -23,6 +23,8 @@ public sealed partial class Explorer : TabContainer
 
 	private static readonly Dictionary<Instance, TreeItem> _instanceToItem = [];
 	private static readonly Dictionary<TreeItem, Instance> _itemToInstance = [];
+	private static readonly Dictionary<TreeItem, ItemState> _itemStates = [];
+	private static readonly HashSet<Instance> _staleLabels = [];
 	private static readonly Dictionary<World, ExplorerTab> _gameToTab = [];
 	private readonly Dictionary<Instance, List<Instance>> _pendingChildren = [];
 
@@ -32,6 +34,24 @@ public sealed partial class Explorer : TabContainer
 	public static World? CurrentRoot { get; private set; }
 
 	private const float DisabledScriptIcon = 0.45f;
+
+	/// <summary>
+	/// What decides if a row is shown, kept here because asking the tree for it is slow
+	/// </summary>
+	private sealed class ItemState
+	{
+		/// <summary>
+		/// The instance was taken out of the shown world, for example by a delete that can be undone
+		/// </summary>
+		public bool ForceInvisible;
+		public bool ModelNonEditable;
+		public bool Visible = true;
+
+		/// <summary>
+		/// The text was set while the row was hidden, which the tree does not show later on
+		/// </summary>
+		public bool LabelStale;
+	}
 
 	private static string GetExplorterLabel(Instance instance)
 	{
@@ -45,11 +65,7 @@ public sealed partial class Explorer : TabContainer
 
 	private static void RefreshScriptItem(Instance instance, TreeItem item)
 	{
-		if (instance is not Datamodel.Script script)
-		{
-			item.SetIconModulate(0, Colors.White);
-			return;
-		}
+		if (instance is not Datamodel.Script script) return;
 
 		item.SetIconModulate(0, script.IsEnabled ? Colors.White : new Color(1, 1, 1, DisabledScriptIcon));
 	}
@@ -61,8 +77,15 @@ public sealed partial class Explorer : TabContainer
 			return;
 		}
 
-		item.SetText(0, GetExplorterLabel(script));
-		RefreshScriptItem(script, item);
+		RefreshLabel(script, item);
+	}
+
+	private static void RefreshLabel(Instance instance, TreeItem item)
+	{
+		item.SetText(0, GetExplorterLabel(instance));
+		RefreshScriptItem(instance, item);
+		ItemState state = _itemStates[item];
+		state.LabelStale = !state.Visible;
 	}
 
 	public void SwitchTo(World? game)
@@ -73,8 +96,11 @@ public sealed partial class Explorer : TabContainer
 
 	public void Insert(Instance instance)
 	{
+		// If already exists, return
+		if (_instanceToItem.ContainsKey(instance)) return;
+
 		// If excluded from explorer, return
-		if (instance.GetType().IsDefined(typeof(ExplorerExcludeAttribute)))
+		if (IsExcluded(instance))
 		{
 			return;
 		}
@@ -94,9 +120,6 @@ public sealed partial class Explorer : TabContainer
 			_pendingChildren[instance.Parent].Add(instance);
 			return;
 		}
-
-		// If already exists, return
-		if (_instanceToItem.ContainsKey(instance)) return;
 
 		ExplorerTree? rootTree = GetTreeFromRoot(instance.Root);
 		TreeItem item;
@@ -125,7 +148,7 @@ public sealed partial class Explorer : TabContainer
 			item.Collapsed = true;
 
 			// Renameable
-			if (!instance.GetType().IsDefined(typeof(StaticAttribute)) && instance is not Datamodel.Script)
+			if (!instance.GetType().IsDefinedCached(typeof(StaticAttribute), true) && instance is not Datamodel.Script)
 			{
 				item.SetEditable(0, true);
 			}
@@ -136,6 +159,8 @@ public sealed partial class Explorer : TabContainer
 
 		_instanceToItem[instance] = item;
 		_itemToInstance[item] = instance;
+		_itemStates[item] = new();
+		Rename(instance);
 
 		RefreshLinked(instance);
 		RefreshScriptItem(instance, item);
@@ -161,12 +186,14 @@ public sealed partial class Explorer : TabContainer
 		}
 	}
 
+	private static bool IsExcluded(Instance instance) => instance.GetType().IsDefinedCached(typeof(ExplorerExcludeAttribute), true);
+
 	private static bool HasExcludedAncestor(Instance instance)
 	{
 		Instance? current = instance.Parent;
 		while (current != null)
 		{
-			if (current.GetType().IsDefined(typeof(ExplorerExcludeAttribute)))
+			if (IsExcluded(current))
 			{
 				return true;
 			}
@@ -207,6 +234,7 @@ public sealed partial class Explorer : TabContainer
 		if (_instanceToItem.Remove(instance, out TreeItem? item))
 		{
 			_itemToInstance.Remove(item);
+			_itemStates.Remove(item);
 			ExplorerTab? tree = GetTabFromRoot(instance.Root);
 			if (tree != null)
 			{
@@ -249,61 +277,50 @@ public sealed partial class Explorer : TabContainer
 		return null;
 	}
 
+	/// <summary>
+	/// Update the text of the row at the end of the frame, the name can still change while an instance enters the tree
+	/// </summary>
 	public static void Rename(Instance instance)
 	{
-		if (_instanceToItem.TryGetValue(instance, out TreeItem? item))
-		{
-			// lastly, set text
-			Callable.From(() =>
-			{
-				if (instance.IsDeleted) return;
-				if (!Node.IsInstanceValid(item)) return;
+		if (!_instanceToItem.ContainsKey(instance)) return;
 
-				item.SetText(0, GetExplorterLabel(instance));
-				RefreshScriptItem(instance, item);
-			}).CallDeferred();
+		if (_staleLabels.Count == 0) Callable.From(RefreshStaleLabels).CallDeferred();
+		_staleLabels.Add(instance);
+	}
+
+	private static void RefreshStaleLabels()
+	{
+		Instance[] instances = [.. _staleLabels];
+		_staleLabels.Clear();
+
+		foreach (Instance instance in instances)
+		{
+			if (instance.IsDeleted || !_instanceToItem.TryGetValue(instance, out TreeItem? item) || !IsInstanceValid(item)) continue;
+
+			RefreshLabel(instance, item);
 		}
 	}
 
-	public static void Move(Instance instance, int index)
+	/// <summary>
+	/// Move the row to the place the instance has among its siblings. It is placed after the row of the previous sibling
+	/// and not by index, because siblings can have no row and rows of deleted instances stay in the tree.
+	/// </summary>
+	public static void Move(Instance instance)
 	{
-		if (!_instanceToItem.TryGetValue(instance, out TreeItem? item))
-			return;
+		if (instance.Parent == null || !_instanceToItem.TryGetValue(instance, out TreeItem? item)) return;
+
+		TreeItem parent = item.GetParent();
+		TreeItem? previous = GetPreviousSiblingItem(instance, parent);
+		if (item.GetPrev() == previous) return;
 
 		bool collapseState = item.Collapsed;
-		TreeItem parent = item.GetParent();
-		int childCount = parent.GetChildCount();
-		int currentTreeIndex = item.GetIndex();
-
-		index = Mathf.Clamp(index, 0, childCount - 1);
-
-		if (currentTreeIndex == index)
-			return;
-
-		if (index >= childCount)
+		if (previous != null)
 		{
-			// Move to the end
-			TreeItem last = parent.GetChild(childCount - 1);
-			item.MoveAfter(last);
+			item.MoveAfter(previous);
 		}
 		else
 		{
-			int targetIndex = index;
-			if (currentTreeIndex < index)
-			{
-				targetIndex++;
-			}
-
-			if (targetIndex >= childCount)
-			{
-				TreeItem last = parent.GetChild(childCount - 1);
-				item.MoveAfter(last);
-			}
-			else
-			{
-				TreeItem sibling = parent.GetChild(targetIndex);
-				item.MoveBefore(sibling);
-			}
+			item.MoveBefore(parent.GetFirstChild());
 		}
 
 		item.Collapsed = collapseState;
@@ -311,6 +328,15 @@ public sealed partial class Explorer : TabContainer
 		tree.ScrollToItemFrame(item);
 	}
 
+	private static TreeItem? GetPreviousSiblingItem(Instance instance, TreeItem parent)
+	{
+		List<Instance> siblings = instance.Parent!.Children;
+		for (int i = instance.Index - 1; i >= 0; i--)
+		{
+			if (_instanceToItem.TryGetValue(siblings[i], out TreeItem? item) && item.GetParent() == parent) return item;
+		}
+		return null;
+	}
 
 	public static void Reparent(Instance instance, Instance to)
 	{
@@ -319,29 +345,62 @@ public sealed partial class Explorer : TabContainer
 
 		if (!_instanceToItem.TryGetValue(to, out TreeItem? newParent))
 		{
-			item.SetMeta("_force_invisible", true);
+			_itemStates[item].ForceInvisible = true;
 			RefreshTreeItemVisibility(item);
 			return;
 		}
 
+		// A new parent adds the instance at the end of its children, which is also where a new row already is
 		TreeItem? oldParent = item.GetParent();
-		oldParent?.RemoveChild(item);
-		newParent.AddChild(item);
-		item.SetMeta("_force_invisible", false);
+		if (oldParent != newParent || item.GetNext() != null)
+		{
+			oldParent?.RemoveChild(item);
+			newParent.AddChild(item);
+		}
+
+		_itemStates[item].ForceInvisible = false;
 		RefreshTreeItemVisibility(item);
+		Rename(instance);
 	}
 
-	internal static void RefreshTreeItemVisibility(TreeItem item)
+	private static void RefreshTreeItemVisibility(TreeItem item)
 	{
-		bool forceInvisible = item.HasMeta("_force_invisible") && item.GetMeta("_force_invisible").AsBool();
-		bool modelNonEditable = item.HasMeta("_model_non_editable") && item.GetMeta("_model_non_editable").AsBool();
+		ItemState state = _itemStates[item];
+		SetVisible(item, state, !state.ForceInvisible && !state.ModelNonEditable);
+	}
 
-		item.Visible = !forceInvisible && !modelNonEditable;
-		if (item.Visible && GetInstanceFromTreeItem(item) is Instance i)
+	private static void SetVisible(TreeItem item, ItemState state, bool visible)
+	{
+		if (state.Visible == visible) return;
+
+		state.Visible = visible;
+		item.Visible = visible;
+		if (visible && state.LabelStale) Rename(_itemToInstance[item]);
+	}
+
+	/// <summary>
+	/// Show only the rows of the given instances, or all rows again if there are none given
+	/// </summary>
+	internal static void Filter(ExplorerTree tree, HashSet<Instance>? shown)
+	{
+		foreach ((Instance instance, TreeItem item) in tree.InstanceToItem)
 		{
-			// Refresh instance tree item if just became visible (rename doesn't work when invisible for some reason DUH!!!)
-			Rename(i);
+			ItemState state = _itemStates[item];
+			bool passes = shown?.Contains(instance) ?? !state.ModelNonEditable;
+			SetVisible(item, state, passes && !state.ForceInvisible);
 		}
+	}
+
+	/// <summary>
+	/// False for instances without a row and for those that were deleted, also with an ancestor, but can come back with an undo
+	/// </summary>
+	internal static bool IsInWorld(Instance instance)
+	{
+		for (Instance? current = instance; current != null; current = current.Parent)
+		{
+			if (!_instanceToItem.TryGetValue(current, out TreeItem? item) || _itemStates[item].ForceInvisible) return false;
+		}
+		return true;
 	}
 
 	public static void Select(Instance instance)
@@ -378,18 +437,19 @@ public sealed partial class Explorer : TabContainer
 	{
 		if (_instanceToItem.TryGetValue(instance, out TreeItem? item))
 		{
-			if (item.GetButtonById(0, 1) == -1 && instance.LinkedModel != null)
+			int linkButton = item.GetButtonById(0, 1);
+			if (linkButton == -1 && instance.LinkedModel != null)
 			{
 				item.AddButton(0, Globals.LoadUIIcon("link"), 1, tooltipText: $"Linked Model ({instance.LinkedModel.LinkedPath})");
 			}
-			else if (item.GetButtonById(0, 1) != -1 && instance.LinkedModel == null)
+			else if (linkButton != -1 && instance.LinkedModel == null)
 			{
-				item.EraseButton(0, item.GetButtonById(0, 1));
+				item.EraseButton(0, linkButton);
 			}
 
 			if (instance.LinkedModel != null)
 			{
-				foreach (Instance ch in instance.ModelChildren.Values)
+				foreach (Instance ch in instance.ModelChildren)
 				{
 					TreeItem? i = GetTreeItemFromInstance(ch);
 					if (i != null)
@@ -405,7 +465,7 @@ public sealed partial class Explorer : TabContainer
 			}
 			else
 			{
-				item.SetMeta("_model_non_editable", false);
+				_itemStates[item].ModelNonEditable = false;
 				RefreshTreeItemVisibility(item);
 				item.ClearCustomColor(0);
 			}
@@ -416,20 +476,21 @@ public sealed partial class Explorer : TabContainer
 	{
 		if (_instanceToItem.TryGetValue(dyn, out TreeItem? item))
 		{
-			if (item.GetButtonById(0, 2) == -1 && dyn.Locked)
+			int lockButton = item.GetButtonById(0, 2);
+			if (lockButton == -1 && dyn.Locked)
 			{
 				item.AddButton(0, Globals.LoadUIIcon("lock"), 2, tooltipText: "Locked");
 			}
-			else if (item.GetButtonById(0, 2) != -1 && !dyn.Locked)
+			else if (lockButton != -1 && !dyn.Locked)
 			{
-				item.EraseButton(0, item.GetButtonById(0, 2));
+				item.EraseButton(0, lockButton);
 			}
 		}
 	}
 
 	private static void MarkTreeItemEditable(TreeItem item, bool to)
 	{
-		item.SetMeta("_model_non_editable", !to);
+		_itemStates[item].ModelNonEditable = !to;
 		RefreshTreeItemVisibility(item);
 		if (to)
 		{

@@ -34,10 +34,15 @@ public partial class PTAudioAsset : AudioAsset
 
 	public override void LoadResource()
 	{
-		if (AudioID == 0) return;
+		uint requestedID = AudioID;
+		if (requestedID == 0) return;
 		AssetLoader.Singleton.GetResource(
-			new() { Type = ResourceType.Audio, ID = AudioID },
-			InvokeResourceLoaded
+			new() { Type = ResourceType.Audio, ID = requestedID },
+			resource =>
+			{
+				// A slow download can finish after another audio was requested
+				if (AudioID == requestedID) InvokeResourceLoaded(resource);
+			}
 		);
 	}
 }

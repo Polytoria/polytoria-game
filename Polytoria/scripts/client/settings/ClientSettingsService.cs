@@ -37,7 +37,7 @@ public sealed partial class ClientSettingsService : SettingsServiceBase
 		if (!settingsExists)
 		{
 			GraphicsPreset autoPreset = GraphicsAutoDetector.Detect();
-			Set(SharedSettingKeys.Graphics.Preset, autoPreset);
+			GraphicsPresetManager.SelectPreset(this, autoPreset);
 
 			GraphicsBenchmarker benchmarker = new();
 			AddChild(benchmarker);
@@ -113,6 +113,13 @@ public sealed partial class ClientSettingsService : SettingsServiceBase
 			benchmarker.Finished += (avgFps) =>
 			{
 				PT.Print($"Graphics benchmark finished. Average FPS: {avgFps}");
+				if (Get<GraphicsPreset>(SharedSettingKeys.Graphics.Preset) != current)
+				{
+					// The player has chosen other settings in the meantime
+					benchmarker.QueueFree();
+					return;
+				}
+
 				if (avgFps <= 40f)
 				{
 					GraphicsPreset lower = current switch

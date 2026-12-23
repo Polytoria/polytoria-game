@@ -221,8 +221,8 @@ public sealed partial class CreatorHistory : Instance
 		if (before != after) PushCommand(new UIFieldStateCommand(title, target, before, after));
 	}
 
-	public void MoveInstances((Instance Item, Instance? OldParent, int OldIndex, Instance NewParent, int NewIndex)[] moves) =>
-		PushCommand(new ReparentInstancesCommand(Root.CreatorContext.Selections, moves));
+	public void MoveInstances(Instance[] instances, Instance parent, int index) =>
+		PushCommand(new ReparentInstancesCommand(Root.CreatorContext.Selections, instances, parent, index));
 
 	public enum GroupAsEnum
 	{

@@ -4,6 +4,7 @@
 
 using Godot;
 using Polytoria.Datamodel;
+using Polytoria.Shared.Misc;
 #if CREATOR
 #endif
 using System;
@@ -43,8 +44,8 @@ public sealed partial class FreeLook : Camera3D
 		}
 #endif
 		if (Input.IsKeyPressed(Key.Ctrl)) return;
-		Vector2 horizontalInput = Input.GetVector("leftward", "rightward", "forward", "backward");
-		float verticalInput = Input.GetAxis("downward", "upward");
+		Vector2 horizontalInput = Input.GetVector(InputActions.Leftward, InputActions.Rightward, InputActions.Forward, InputActions.Backward);
+		float verticalInput = Input.GetAxis(InputActions.Downward, InputActions.Upward);
 
 		_currentMovement.X = horizontalInput.X;
 		_currentMovement.Y = verticalInput;

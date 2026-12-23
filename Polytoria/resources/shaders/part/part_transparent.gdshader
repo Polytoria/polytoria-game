@@ -10,11 +10,8 @@ uniform float studs_per_tile = 2.0;
 uniform float roughness_value : hint_range(0.0, 1.0) = 0.7;
 uniform float specular_value : hint_range(0.0, 1.0) = 0.5;
 
-varying vec3 v_local_pos;
+varying vec3 v_part_pos;
 varying vec3 v_local_normal;
-varying vec3 v_object_scale;
-
-varying vec4 instance_custom;
 
 vec2 calculate_uv(vec3 pos, vec3 normal)
 {
@@ -42,20 +39,17 @@ vec2 calculate_uv(vec3 pos, vec3 normal)
 }
 
 void vertex() {
-	v_local_pos = VERTEX;
 	v_local_normal = normalize(NORMAL);
-	v_object_scale = vec3(
+	v_part_pos = VERTEX * vec3(
 		length(MODEL_MATRIX[0].xyz),
 		length(MODEL_MATRIX[1].xyz),
 		length(MODEL_MATRIX[2].xyz)
 	);
-	instance_custom = INSTANCE_CUSTOM;
 }
 
 void fragment() {
 	vec3 n = normalize(v_local_normal);
-	vec3 part_space = v_local_pos * v_object_scale;
-	vec2 uv = calculate_uv(part_space, n) / studs_per_tile;
+	vec2 uv = calculate_uv(v_part_pos, n) / studs_per_tile;
 	vec4 albedo_color = COLOR;
 	
 	if (use_albedo_texture) {

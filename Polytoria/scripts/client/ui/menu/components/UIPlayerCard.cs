@@ -4,7 +4,7 @@
 
 using Godot;
 using Polytoria.Datamodel;
-using Polytoria.Datamodel.Resources;
+using Polytoria.Shared.AssetLoaders;
 
 namespace Polytoria.Client.UI;
 
@@ -18,17 +18,11 @@ public partial class UIPlayerCard : Node
 
 	public Player TargetPlayer = null!;
 
-	private PTImageAsset _plrIconAsset = null!;
-
 	public override void _Ready()
 	{
-		_plrIconAsset = new();
 		GetNode<Label>("Layout/Label").Text = TargetPlayer.Name;
 
-		_plrIconAsset.ResourceLoaded += OnIconLoaded;
-		_plrIconAsset.ImageType = ImageTypeEnum.UserAvatarHeadshot;
-		_plrIconAsset.ImageID = (uint)TargetPlayer.UserID;
-		_plrIconAsset.LoadResource();
+		GetNode<TextureRect>("Layout/Icon").LoadImageAsset(ResourceType.UserHeadshot, (uint)TargetPlayer.UserID);
 
 		_profileButton.Pressed += OnProfile;
 		_reportButton.Pressed += OnReport;
@@ -64,16 +58,10 @@ public partial class UIPlayerCard : Node
 
 	public override void _ExitTree()
 	{
-		_plrIconAsset.ResourceLoaded -= OnIconLoaded;
 		_profileButton.Pressed -= OnProfile;
 		_reportButton.Pressed -= OnReport;
 		_muteButton.Pressed -= OnMute;
 		TargetPlayer.MutedChanged -= UpdateMuteButton;
 		base._ExitTree();
-	}
-
-	private void OnIconLoaded(Resource resource)
-	{
-		GetNode<TextureRect>("Layout/Icon").Texture = (Texture2D)resource;
 	}
 }

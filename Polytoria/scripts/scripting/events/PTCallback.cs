@@ -6,7 +6,6 @@ using Polytoria.Attributes;
 using Polytoria.Scripting.Luau;
 using Polytoria.Shared;
 using System;
-using System.Collections.Generic;
 using Script = Polytoria.Datamodel.Script;
 
 namespace Polytoria.Scripting;
@@ -19,16 +18,17 @@ public class PTCallback(Action<object?[]> target) : IDisposable, IScriptObject
 	public IScriptLanguageProvider LangProvider = null!;
 	public Script? FromScript;
 	internal int SignalConnections;
+	/// <summary>
+	/// Callback that <see cref="PTSignal.Once(PTCallback)"/> wrapped with this one. This wrapper counts as one of its connections.
+	/// </summary>
+	internal PTCallback? WrappedCallback;
+	internal LuauProvider.FunctionReference? LuauFunction;
 	private bool _disposed = false;
 	public bool Disposed => _disposed;
 
 	public void Invoke(params object?[] args)
 	{
-		if (_disposed) return;
-		PT.CallOnMainThread(() =>
-		{
-			TargetAction.Invoke(args);
-		});
+		InvokeDirect(args);
 	}
 
 	public void InvokeDirect(object?[] args)
@@ -39,10 +39,7 @@ public class PTCallback(Action<object?[]> target) : IDisposable, IScriptObject
 			TargetAction.Invoke(args);
 			return;
 		}
-		PT.CallOnMainThread(() =>
-		{
-			TargetAction.Invoke(args);
-		});
+		InvokeDeferred(args);
 	}
 
 	internal void InvokeOne(object? arg)
@@ -61,26 +58,19 @@ public class PTCallback(Action<object?[]> target) : IDisposable, IScriptObject
 			return;
 		}
 
-		PT.CallOnMainThread(() =>
-		{
-			TargetAction.Invoke([arg]);
-		});
+		InvokeDeferred([arg]);
+	}
+
+	// Kept apart so that calls on the main thread don't allocate the closure
+	private void InvokeDeferred(object?[] args)
+	{
+		PT.CallOnMainThread(() => TargetAction.Invoke(args));
 	}
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Call), HandlesLuaState]
 	public int LuaCall(LuaState state)
 	{
-		int top = state.GetTop();
-		int argsCount = top;
-
-		List<object?> argList = [];
-		for (int i = 1; i <= top; i++)
-		{
-			argList.Add(LuauProvider.Singleton.LuaToObject(state, i + 1, getAsFunction: true));
-		}
-		object?[] args = [.. argList];
-
-		TargetAction.Invoke(args ?? []);
+		TargetAction.Invoke(LuauProvider.GetCallArguments(state));
 
 		return 0;
 	}

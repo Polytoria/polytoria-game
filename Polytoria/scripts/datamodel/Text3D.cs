@@ -7,6 +7,7 @@ using Polytoria.Attributes;
 using Polytoria.Datamodel.Resources;
 using Polytoria.Enums;
 using Polytoria.Shared;
+using System.Linq;
 
 namespace Polytoria.Datamodel;
 
@@ -14,6 +15,7 @@ namespace Polytoria.Datamodel;
 public sealed partial class Text3D : Dynamic
 {
 	private const float FontSizeConversion = 10.5f;
+	private static readonly string[] _animatedTags = ["[pulse", "[wave", "[tornado", "[shake", "[rainbow"];
 
 	private string _text = "";
 	private Label3D _label3D = null!;
@@ -29,6 +31,7 @@ public sealed partial class Text3D : Dynamic
 
 	private float _fontSize = 16;
 	private bool _useRichText = false;
+	private bool _isRichTextAnimated = false;
 	private bool _shaded = false;
 	private bool _visible = false;
 	private bool _fixedSize = false;
@@ -57,13 +60,8 @@ public sealed partial class Text3D : Dynamic
 		set
 		{
 			_fontSize = value;
-			int setto = (int)(value * FontSizeConversion);
-			_label3D.FontSize = setto;
-			_richLabel.AddThemeFontSizeOverride("normal_font_size", setto);
-			_richLabel.AddThemeFontSizeOverride("bold_font_size", setto);
-			_richLabel.AddThemeFontSizeOverride("bold_italics_font_size", setto);
-			_richLabel.AddThemeFontSizeOverride("italics_font_size", setto);
-			_richLabel.AddThemeFontSizeOverride("mono_font_size", setto);
+			_label3D.FontSize = (int)(value * FontSizeConversion);
+			if (_useRichText) ApplyRichFontSize();
 			RecomputeSize();
 			OnPropertyChanged();
 		}
@@ -75,8 +73,8 @@ public sealed partial class Text3D : Dynamic
 		get => _label3D.Modulate;
 		set
 		{
-			_richLabel.Modulate = value;
 			_label3D.Modulate = value;
+			if (_useRichText) ApplyRichColor();
 			OnPropertyChanged();
 		}
 	}
@@ -88,9 +86,8 @@ public sealed partial class Text3D : Dynamic
 		set
 		{
 			_outlineWidth = value;
-			int setto = (int)(_outlineWidth * FontSizeConversion);
-			_label3D.OutlineSize = setto;
-			_richLabel.AddThemeConstantOverride("outline_size", setto);
+			_label3D.OutlineSize = (int)(_outlineWidth * FontSizeConversion);
+			if (_useRichText) ApplyRichOutline();
 			OnPropertyChanged();
 		}
 	}
@@ -103,7 +100,7 @@ public sealed partial class Text3D : Dynamic
 		{
 			_outlineColor = value;
 			_label3D.OutlineModulate = value;
-			_richLabel.AddThemeColorOverride("font_outline_color", value);
+			if (_useRichText) ApplyRichOutline();
 			OnPropertyChanged();
 		}
 	}
@@ -180,19 +177,11 @@ public sealed partial class Text3D : Dynamic
 		get => _fontAsset;
 		set
 		{
-			if (_fontAsset != null && _fontAsset != value)
-			{
-				_fontAsset.ResourceLoaded -= OnFontLoaded;
-				_fontAsset.UnlinkFrom(this);
-			}
-			_fontAsset = value;
+			ResourceAsset.Assign(ref _fontAsset, value, this, OnFontLoaded);
 			SetFontTo(null);
 
 			if (_fontAsset != null)
 			{
-				_fontAsset.LinkTo(this);
-				_fontAsset.ResourceLoaded += OnFontLoaded;
-
 				if (_fontAsset.IsResourceLoaded && _fontAsset.Resource != null)
 				{
 					OnFontLoaded(_fontAsset.Resource);
@@ -300,12 +289,51 @@ public sealed partial class Text3D : Dynamic
 	private void SetFontTo(Font? f)
 	{
 		_label3D.Font = f;
-		if (f != null)
-		{
-			_richLabel.AddThemeFontOverride("normal_font", f);
-			_richLabel.AddThemeFontOverride("mono_font", f);
-		}
+		if (_useRichText) ApplyRichFont();
 		RecomputeSize();
+	}
+
+	private void ApplyRichFontSize()
+	{
+		int size = _label3D.FontSize;
+		_richLabel.AddThemeFontSizeOverride("normal_font_size", size);
+		_richLabel.AddThemeFontSizeOverride("bold_font_size", size);
+		_richLabel.AddThemeFontSizeOverride("bold_italics_font_size", size);
+		_richLabel.AddThemeFontSizeOverride("italics_font_size", size);
+		_richLabel.AddThemeFontSizeOverride("mono_font_size", size);
+	}
+
+	private void ApplyRichColor()
+	{
+		_richLabel.Modulate = _label3D.Modulate;
+		RedrawRichText();
+	}
+
+	private void ApplyRichOutline()
+	{
+		_richLabel.AddThemeConstantOverride("outline_size", _label3D.OutlineSize);
+		_richLabel.AddThemeColorOverride("font_outline_color", _outlineColor);
+	}
+
+	private void ApplyRichFont()
+	{
+		if (_label3D.Font is not Font font) return;
+		_richLabel.AddThemeFontOverride("normal_font", font);
+		_richLabel.AddThemeFontOverride("mono_font", font);
+	}
+
+	private void RedrawRichText()
+	{
+		// Static text only has to be rendered once, the viewport keeps the image.
+		// Animated text is rendered every frame, so skip it while it's off screen.
+		_subViewport?.RenderTargetUpdateMode = _isRichTextAnimated ? SubViewport.UpdateMode.WhenVisible : SubViewport.UpdateMode.Once;
+	}
+
+	private void ApplyRichText()
+	{
+		string text = _label3D.Text;
+		_isRichTextAnimated = _animatedTags.Any(text.Contains);
+		_richLabel.Text = text;
 	}
 
 	private void ApplyVisibleState()
@@ -336,6 +364,7 @@ public sealed partial class Text3D : Dynamic
 			Vector2 offset = Vector2.Zero;
 			Vector2I size = new Vector2I(_richLabel.GetContentWidth(), _richLabel.GetContentHeight()).Clamp(Vector2I.Zero, new(16384, 16384));
 			_subViewport.Size = size;
+			RedrawRichText();
 			switch (_horizontalAlignment)
 			{
 				case TextHorizontalAlignmentEnum.Left:
@@ -375,9 +404,9 @@ public sealed partial class Text3D : Dynamic
 
 	private void RefreshDisplayText()
 	{
-		string displayText = Services.FilterService.Filter(_text);
+		string displayText = Services.FilterService.FilterShownText(_text);
 		_label3D.Text = displayText;
-		_richLabel.Text = displayText;
+		if (_useRichText) ApplyRichText();
 	}
 
 	public override void Init()
@@ -413,13 +442,21 @@ public sealed partial class Text3D : Dynamic
 		{
 			_subViewport = new SubViewport() { TransparentBg = true, Msaa2D = Viewport.Msaa.Disabled };
 			GDNode.AddChild(_subViewport, @internal: Node.InternalMode.Back);
-			_subViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible;
+
+			ApplyRichText();
+			ApplyRichFontSize();
+			ApplyRichColor();
+			ApplyRichOutline();
+			ApplyRichFont();
+
+			_richLabel.Draw += RedrawRichText;
 			_richLabel.Reparent(_subViewport);
 			_richLabel.Visible = true;
 			_richLabel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
 		}
 		else
 		{
+			_richLabel.Draw -= RedrawRichText;
 			_richLabel.Reparent(GDNode);
 			_richLabel.Visible = false;
 			_subViewport?.QueueFree();

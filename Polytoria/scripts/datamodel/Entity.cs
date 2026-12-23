@@ -70,6 +70,8 @@ public abstract partial class Entity : RigidBody
 			{
 				Root.Environment.UnregisterSpawnPoint(this);
 			}
+
+			OnPropertyChanged();
 		}
 	}
 

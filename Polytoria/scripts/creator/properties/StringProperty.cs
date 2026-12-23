@@ -11,6 +11,7 @@ namespace Polytoria.Creator.Properties;
 public sealed partial class StringProperty : LineEdit, IProperty<string>
 {
 	private string _value = "";
+	private string _shownText = "";
 
 	public string Value
 	{
@@ -40,22 +41,38 @@ public sealed partial class StringProperty : LineEdit, IProperty<string>
 	public void Refresh()
 	{
 		Text = Value;
+		_shownText = Text;
 	}
 
 	public override void _Ready()
 	{
 		Refresh();
 
-		TextSubmitted += value =>
-		{
-			Text = Regex.Unescape(Text);
-			ValueChanged?.Invoke(Text);
-		};
+		TextSubmitted += _ => Commit();
 
 		FocusExited += () =>
 		{
-			Text = Regex.Unescape(Text);
-			ValueChanged?.Invoke(Text);
+			if (Text != _shownText) Commit();
 		};
+	}
+
+	private void Commit()
+	{
+		// The shown value is not escaped, only what the user typed can have escape sequences
+		if (Text != _shownText) Value = Unescape(Text);
+		ValueChanged?.Invoke(Value);
+	}
+
+	private static string Unescape(string text)
+	{
+		try
+		{
+			return Regex.Unescape(text);
+		}
+		catch (ArgumentException)
+		{
+			// Backslashes that are no escape sequence, for example in a Windows path
+			return text;
+		}
 	}
 }

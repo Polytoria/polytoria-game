@@ -5,6 +5,8 @@
 using System.Collections.Generic;
 using Godot;
 using Polytoria.Attributes;
+using Polytoria.Shared;
+using Polytoria.Utils;
 
 namespace Polytoria.Datamodel;
 
@@ -20,7 +22,11 @@ public partial class Weld : Instance
 	Transform3D _c1 = Transform3D.Identity;
 	bool _enabled = true;
 	bool _needsRebuild;
+	bool _repairQueued;
+	bool _part0IsParentDefault;
 	Generic6DofJoint3D? _joint;
+
+	bool IsInTree => Node.IsInstanceValid(GDNode) && GDNode.IsInsideTree();
 
 	public static IEnumerable<Weld> GetWeldsFor(Instance part)
 	{
@@ -31,6 +37,19 @@ public partial class Weld : Instance
 		return System.Array.Empty<Weld>();
 	}
 
+	/// <summary>
+	/// Must be called when a part enters the tree or is moved within it, its body loses all joints on the way
+	/// </summary>
+	internal static void OnPartMoved(Instance part)
+	{
+		if (!_connections.TryGetValue(part, out List<Weld>? welds)) return;
+		foreach (Weld weld in welds)
+		{
+			weld.DestroyJoint();
+			weld.QueueRepair();
+		}
+	}
+
 	[Editable, ScriptProperty]
 	public Instance? Part0
 	{
@@ -39,6 +58,7 @@ public partial class Weld : Instance
 		{
 			if (_part0 == value) return;
 			if (value != null && value == _part1) return;
+			_part0IsParentDefault = false;
 			Unregister(_part0);
 			_part0 = value;
 			Register(_part0);
@@ -54,7 +74,12 @@ public partial class Weld : Instance
 		set
 		{
 			if (_part1 == value) return;
-			if (value != null && value == _part0) return;
+			if (value != null && value == _part0)
+			{
+				// The parent only stands in for a Part0 that is not known yet
+				if (!_part0IsParentDefault) return;
+				Part0 = null;
+			}
 			Unregister(_part1);
 			_part1 = value;
 			Register(_part1);
@@ -117,11 +142,14 @@ public partial class Weld : Instance
 		if (_part0 == null && Parent is Physical)
 		{
 			Part0 = Parent;
+			_part0IsParentDefault = true;
 		}
 
 		if (_needsRebuild)
 		{
-			RebuildJoint();
+			// Creators move welded parts freely, only running worlds restore the offset
+			RebuildJoint(Root?.SessionType == World.SessionTypeEnum.Creator);
+			QueueRepair();
 		}
 	}
 
@@ -212,7 +240,7 @@ public partial class Weld : Instance
 
 	void RequestRebuild()
 	{
-		if (GDNode.IsInsideTree())
+		if (IsInTree)
 		{
 			RebuildJoint();
 		}
@@ -222,7 +250,44 @@ public partial class Weld : Instance
 		}
 	}
 
-	void RebuildJoint()
+	// Children enter the tree before their ancestors are moved, so node paths are only final once the whole move is done
+	void QueueRepair()
+	{
+		if (_repairQueued || !_enabled) return;
+		_repairQueued = true;
+		PT.CallDeferred(RepairJoint);
+	}
+
+	void RepairJoint()
+	{
+		_repairQueued = false;
+		// The node stays in the tree when the parent is set to null, but the weld is off then
+		if (Parent == null || !IsInTree || IsJointLinked()) return;
+
+		if (_needsRebuild || IsAssembly())
+			RebuildJoint(true);
+		else
+			DestroyJoint();
+	}
+
+	// Scripts take a part off by moving it out of the model or tool that holds both parts
+	bool IsAssembly()
+	{
+		for (Instance? group = _part0; group != null && !group.GetType().IsDefinedCached(typeof(StaticAttribute), false); group = group.Parent)
+		{
+			if (group == _part1 || (_part1 != null && group.IsAncestorOf(_part1))) return true;
+		}
+		return false;
+	}
+
+	bool IsJointLinked()
+	{
+		return _joint != null && _part0 is Dynamic dyn0 && _part1 is Dynamic dyn1 &&
+			_joint.GetNodeOrNull(_joint.NodeA) == dyn0.GDNode3D && _joint.GetNodeOrNull(_joint.NodeB) == dyn1.GDNode3D;
+	}
+
+	/// <param name="keepPlace">Weld the parts where they are now instead of moving Part1 back to its offset</param>
+	void RebuildJoint(bool keepPlace = false)
 	{
 		_needsRebuild = false;
 		DestroyJoint();
@@ -246,52 +311,43 @@ public partial class Weld : Instance
 		if (node0 is not PhysicsBody3D body0 || node1 is not PhysicsBody3D body1) return;
 
 		Transform3D part0Transform = node0.GlobalTransform;
-		TryAutoComputeC0(part0Transform, node1.GlobalTransform);
+		Transform3D part1Transform = node1.GlobalTransform;
+
+		if (keepPlace ? HasAuthority : _c0 == Transform3D.Identity && _c1 == Transform3D.Identity)
+		{
+			CaptureC0(part0Transform, part1Transform);
+		}
 
 		Transform3D targetPart1 = part0Transform * _c0 * _c1.AffineInverse();
 
-		Vector3 part1Size = dyn1.Size;
-		dyn1.SetGlobalTransform(new Transform3D(
-			targetPart1.Basis.Orthonormalized().Scaled(part1Size),
-			targetPart1.Origin));
-
-		_joint = new Generic6DofJoint3D();
-		GDNode.AddChild(_joint);
-		_joint.GlobalTransform = part0Transform * _c0;
-		_joint.NodeA = body0.GetPath();
-		_joint.NodeB = body1.GetPath();
-
-		LockLinearAxis("linear_limit_x");
-		LockLinearAxis("linear_limit_y");
-		LockLinearAxis("linear_limit_z");
-		LockAngularAxis("angular_limit_x");
-		LockAngularAxis("angular_limit_y");
-		LockAngularAxis("angular_limit_z");
-	}
-
-	void TryAutoComputeC0(Transform3D part0Transform, Transform3D part1Transform)
-	{
-		if (_c0 == Transform3D.Identity && _c1 == Transform3D.Identity)
+		if (!keepPlace && !part1Transform.IsEqualApprox(targetPart1))
 		{
-			_c0 = part0Transform.AffineInverse() * part1Transform;
-			OnPropertyChanged("C0");
+			dyn1.SetGlobalTransform(new Transform3D(
+				targetPart1.Basis.Orthonormalized().ScaledLocal(dyn1.NodeSize),
+				targetPart1.Origin));
 		}
+
+		// A new joint has all axes locked. It is configured before it enters the tree, so the physics server builds it once
+		_joint = new Generic6DofJoint3D
+		{
+			Transform = part0Transform * _c0,
+			NodeA = GetPathFromJoint(body0),
+			NodeB = GetPathFromJoint(body1)
+		};
+		GDNode.AddChild(_joint);
 	}
 
-	void LockLinearAxis(string axis)
+	NodePath GetPathFromJoint(PhysicsBody3D body)
 	{
-		if (_joint == null) return;
-		_joint.Set($"{axis}/enabled", true);
-		_joint.Set($"{axis}/lower_distance", 0f);
-		_joint.Set($"{axis}/upper_distance", 0f);
+		return $"../{GDNode.GetPathTo(body)}";
 	}
 
-	void LockAngularAxis(string axis)
+	void CaptureC0(Transform3D part0Transform, Transform3D part1Transform)
 	{
-		if (_joint == null) return;
-		_joint.Set($"{axis}/enabled", true);
-		_joint.Set($"{axis}/lower_angle", 0f);
-		_joint.Set($"{axis}/upper_angle", 0f);
+		Transform3D c0 = part0Transform.AffineInverse() * part1Transform * _c1;
+		if (_c0.IsEqualApprox(c0)) return;
+		_c0 = c0;
+		OnPropertyChanged(nameof(C0));
 	}
 
 	void DestroyJoint()

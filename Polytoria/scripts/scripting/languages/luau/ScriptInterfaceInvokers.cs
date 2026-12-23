@@ -4,76 +4,57 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 
 namespace Polytoria.Scripting.Luau;
 
 internal static partial class ScriptInterfaceInvokers
 {
-	internal const BindingFlags MemberFlags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+	private readonly record struct MemberKey(Type DeclaringType, string Name);
 
-	private readonly record struct PropertyKey(Type DeclaringType, string Name);
-	private readonly record struct MethodKey(Type DeclaringType, string Name, string ParameterSignature);
-
-	private static PropertyKey KeyOf(PropertyInfo property) => new(property.DeclaringType!, property.Name);
-	private static MethodKey KeyOf(MethodInfo method) => new(method.DeclaringType!, method.Name, ParameterSignature(method));
-
-	private static string ParameterSignature(MethodInfo method)
+	private readonly record struct MethodKey(Type DeclaringType, string Name, Type[] ParameterTypes)
 	{
-		ParameterInfo[] parameters = method.GetParameters();
-		if (parameters.Length == 0) return string.Empty;
-		return string.Join('|', Array.ConvertAll(parameters, static p => p.ParameterType.AssemblyQualifiedName));
-	}
-
-	private static readonly Dictionary<PropertyKey, Func<object, object?>> _getters = [];
-	private static readonly Dictionary<PropertyKey, Action<object, object?>> _setters = [];
-	private static readonly Dictionary<MethodKey, Func<object?, object?[], object?>> _invokers = [];
-
-	private static void RegisterProperty(PropertyInfo property, Func<object, object?> getter, Action<object, object?>? setter)
-	{
-		_getters.Add(KeyOf(property), getter);
-
-		if (setter != null)
-			_setters.Add(KeyOf(property), setter);
-	}
-
-	private static void RegisterMethod(MethodInfo method, Func<object?, object?[], object?> invoker)
-	{
-		_invokers.Add(KeyOf(method), invoker);
-	}
-
-	public static IEnumerable<string> MemberNames()
-	{
-		foreach (PropertyKey key in _getters.Keys)
-			yield return key.Name;
-
-		foreach (MethodKey key in _invokers.Keys)
-			yield return key.Name;
-	}
-
-	public static Func<object, object?>? TryGetGetter(PropertyInfo property)
-	{
-		if (_getters.TryGetValue(KeyOf(property), out var getter))
-			return getter;
-
-		for (Type? baseType = property.DeclaringType!.BaseType; baseType != null; baseType = baseType.BaseType)
+		public bool Equals(MethodKey other)
 		{
-			if (_getters.TryGetValue(new PropertyKey(baseType, property.Name), out getter))
-				return getter;
+			return DeclaringType == other.DeclaringType && Name == other.Name && ParameterTypes.SequenceEqual(other.ParameterTypes);
 		}
 
-		return null;
+		public override int GetHashCode() => HashCode.Combine(DeclaringType, Name, ParameterTypes.Length);
 	}
 
-	public static Action<object, object?>? TryGetSetter(PropertyInfo property)
-	{
-		if (_setters.TryGetValue(KeyOf(property), out var setter))
-			return setter;
+	// Members are registered per declaring type when one of them is first needed
+	private static readonly Dictionary<Type, Action> _unregisteredTypes = [];
+	private static readonly Dictionary<MemberKey, ScriptPropertyAccessor> _properties = [];
+	private static readonly Dictionary<MethodKey, Func<object?, object?[], object?>> _invokers = [];
 
-		for (Type? baseType = property.DeclaringType!.BaseType; baseType != null; baseType = baseType.BaseType)
+	private static void RegisterProperty(Type declaringType, string name, ScriptPropertyAccessor accessor)
+	{
+		_properties.Add(new(declaringType, name), accessor);
+	}
+
+	private static void RegisterMethod(Type declaringType, string name, Type[] parameterTypes, Func<object?, object?[], object?> invoker)
+	{
+		_invokers.Add(new(declaringType, name, parameterTypes), invoker);
+	}
+
+	private static void EnsureRegistered(Type declaringType)
+	{
+		if (_unregisteredTypes.Remove(declaringType, out Action? registerMembers))
+			registerMembers();
+	}
+
+	public static IEnumerable<string> MemberNames() => _memberNames;
+
+	public static bool DeclaresMetamethods(Type type) => _metamethodTypes.Contains(type);
+
+	public static ScriptPropertyAccessor? TryGetAccessor(PropertyInfo property)
+	{
+		for (Type? type = property.DeclaringType; type != null; type = type.BaseType)
 		{
-			if (_setters.TryGetValue(new PropertyKey(baseType, property.Name), out setter))
-				return setter;
+			EnsureRegistered(type);
+			if (_properties.TryGetValue(new(type, property.Name), out ScriptPropertyAccessor? accessor))
+				return accessor;
 		}
 
 		return null;
@@ -81,13 +62,12 @@ internal static partial class ScriptInterfaceInvokers
 
 	public static Func<object?, object?[], object?>? TryGetInvoker(MethodInfo method)
 	{
-		MethodKey key = KeyOf(method);
-		if (_invokers.TryGetValue(key, out var invoker))
-			return invoker;
+		Type[] parameterTypes = Array.ConvertAll(method.GetParameters(), static p => p.ParameterType);
 
-		for (Type? baseType = method.DeclaringType!.BaseType; baseType != null; baseType = baseType.BaseType)
+		for (Type? type = method.DeclaringType; type != null; type = type.BaseType)
 		{
-			if (_invokers.TryGetValue(new MethodKey(baseType, key.Name, key.ParameterSignature), out invoker))
+			EnsureRegistered(type);
+			if (_invokers.TryGetValue(new(type, method.Name, parameterTypes), out var invoker))
 				return invoker;
 		}
 

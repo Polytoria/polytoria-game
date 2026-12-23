@@ -3,27 +3,50 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using System;
+using System.Buffers;
 using ZstdSharp;
 
 namespace Polytoria.Utils.Compression;
 
 public static class ZstdCompressionUtils
 {
+	// Larger buffers are not rented, the shared pool would hold on to them
+	private const int MaxRentedSize = 1024 * 1024;
+
+	[ThreadStatic]
+	private static Compressor? _compressor;
+	[ThreadStatic]
+	private static Decompressor? _decompressor;
+
 	public static byte[] Compress(byte[] data)
 	{
 		if (data == null || data.Length == 0) return [];
 
-		using Compressor compressor = new();
-		Span<byte> compressed = compressor.Wrap(data);
-		return compressed.ToArray();
+		_compressor ??= new();
+
+		int bound = Compressor.GetCompressBound(data.Length);
+		if (bound > MaxRentedSize) return _compressor.Wrap(data).ToArray();
+
+		byte[] buffer = ArrayPool<byte>.Shared.Rent(bound);
+		try
+		{
+			int written = _compressor.Wrap(data, buffer);
+			return buffer[..written];
+		}
+		finally
+		{
+			ArrayPool<byte>.Shared.Return(buffer);
+		}
 	}
 
 	public static byte[] Decompress(byte[] compressedData)
 	{
 		if (compressedData == null || compressedData.Length == 0) return [];
 
-		using Decompressor decompressor = new();
-		Span<byte> decompressed = decompressor.Unwrap(compressedData);
-		return decompressed.ToArray();
+		_decompressor ??= new();
+
+		byte[] result = new byte[checked((int)Decompressor.GetDecompressedSize(compressedData))];
+		int written = _decompressor.Unwrap(compressedData, result);
+		return written == result.Length ? result : result[..written];
 	}
 }

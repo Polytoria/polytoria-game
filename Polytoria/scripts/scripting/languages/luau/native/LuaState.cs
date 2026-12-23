@@ -4,6 +4,7 @@
 
 using Godot;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -30,6 +31,7 @@ public partial class LuaState : IDisposable
 	public const int LUA_GLOBALSINDEX = -LUAI_MAXCSTACK - 2002;
 	private const double ScriptTimeoutSec = 20;
 	private const long HeapLimit = 256L << 20;
+	private const int MaxAtoms = 8192;
 
 	private static readonly IntPtr _vectorLib = Marshal.StringToCoTaskMemUTF8("Vector3");
 	private static readonly IntPtr _vectorCtor = Marshal.StringToCoTaskMemUTF8("New");
@@ -39,14 +41,13 @@ public partial class LuaState : IDisposable
 	public bool IsAlive => !_disposed && State != IntPtr.Zero && Status() is LuaStatus.OK or LuaStatus.Yield;
 	public bool Loaded { get; set; } = false;
 
-	private static readonly Dictionary<LuaUserdataDestructor, GCHandle> _pinnedDestructors = [];
-	private static readonly LuaUserdataDestructor _functionDtor = FunctionGarbageCollect;
-	private static readonly LuaUserdataDestructor _objectDtor = ManagedObjectGarbageCollect;
-
 	private static LuaState? _lastFromIntPtr;
 
-	private static string[] _atoms = [];
-	private static Dictionary<string, short>.AlternateLookup<ReadOnlySpan<char>> _atomLookup;
+	// Member names come first, followed by other names used by scripts so that they are decoded only once
+	private static readonly List<string> _atoms = [];
+	private static readonly Dictionary<string, short> _atomIndices = [];
+	private static readonly Dictionary<string, short>.AlternateLookup<ReadOnlySpan<char>> _atomLookup = _atomIndices.GetAlternateLookup<ReadOnlySpan<char>>();
+	private static int _memberAtomCount;
 
 	private static readonly Lock _watchdogLock = new();
 	private static readonly LuaInterrupt _interrupt = Interrupt;
@@ -83,17 +84,14 @@ public partial class LuaState : IDisposable
 
 	public unsafe void InstallCallbacks(IEnumerable<string> atoms)
 	{
-		if (_atoms.Length == 0)
+		if (_atoms.Count == 0)
 		{
-			Dictionary<string, short> lookup = [];
-			List<string> names = [];
 			foreach (string atom in atoms)
 			{
-				if (names.Count < short.MaxValue && atom.Length <= 64 && lookup.TryAdd(atom, (short)names.Count))
-					names.Add(atom);
+				if (atom.Length <= 64)
+					AddAtom(atom);
 			}
-			_atomLookup = lookup.GetAlternateLookup<ReadOnlySpan<char>>();
-			_atoms = [.. names];
+			_memberAtomCount = _atoms.Count;
 		}
 
 		((LuaCallbacks*)NativeBindings.lua_callbacks(_state))->useratom = (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, byte*, nuint, short>)&UserAtom;
@@ -115,7 +113,28 @@ public partial class LuaState : IDisposable
 			chars[i] = (char)s[i];
 		}
 
-		return _atomLookup.TryGetValue(chars, out short atom) ? atom : (short)-1;
+		return _atomLookup.TryGetValue(chars, out short atom) ? atom : AddAtom(new string(chars));
+	}
+
+	private static short AddAtom(string name)
+	{
+		short atom = (short)_atoms.Count;
+		if (atom >= MaxAtoms || !_atomIndices.TryAdd(name, atom))
+			return -1;
+
+		_atoms.Add(name);
+		return atom;
+	}
+
+	/// <summary>
+	/// Get the name of an atom. The atom is set to -1 if it isn't the name of a member.
+	/// </summary>
+	private static string? GetAtomName(ref int atom)
+	{
+		string? name = atom >= 0 && atom < _atoms.Count ? _atoms[atom] : null;
+		if (atom >= _memberAtomCount)
+			atom = -1;
+		return name;
 	}
 
 	[UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -459,14 +478,14 @@ public partial class LuaState : IDisposable
 		return NativeBindings.lua_toboolean(_state, index) != 0;
 	}
 
-	public LuaState ToThread(int index)
+	public LuaState ToThread(int index, bool allowDead = false)
 	{
 		IntPtr state = NativeBindings.lua_tothread(_state, index);
 		if (state == _state)
 			return this;
 
 		LuaState s = new(state);
-		if (!s.IsAlive)
+		if (!allowDead && !s.IsAlive)
 		{
 			throw new LuaException("This state is dead");
 		}
@@ -499,9 +518,26 @@ public partial class LuaState : IDisposable
 		NativeBindings.lua_pushnumber(_state, n);
 	}
 
-	public void PushString(string s)
+	public unsafe void PushString(string? s)
 	{
-		NativeBindings.lua_pushstring(_state, s);
+		if (s == null)
+		{
+			PushNil();
+			return;
+		}
+
+		const int StackBufferSize = 512;
+		byte[]? rented = null;
+		Span<byte> buffer = Encoding.UTF8.GetMaxByteCount(s.Length) <= StackBufferSize
+			? stackalloc byte[StackBufferSize]
+			: rented = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetByteCount(s));
+		int length = Encoding.UTF8.GetBytes(s, buffer);
+
+		fixed (byte* bytes = buffer)
+			NativeBindings.lua_pushlstring(_state, bytes, (UIntPtr)length);
+
+		if (rented != null)
+			ArrayPool<byte>.Shared.Return(rented);
 	}
 
 	public void PushBoolean(bool b)
@@ -522,25 +558,8 @@ public partial class LuaState : IDisposable
 
 	public void PushCFunction(LuaFunction func, string? name = null, int n = 0)
 	{
-		IntPtr userdataPtr = NewUserDataDTor((UIntPtr)IntPtr.Size, _functionDtor);
-
-		GCHandle handle = GCHandle.Alloc(func);
-		IntPtr handlePtr = GCHandle.ToIntPtr(handle);
-		Marshal.WriteIntPtr(userdataPtr, handlePtr);
-
+		PushObject(func);
 		NativeBindings.lua_pushcclosurek(_state, func, name, n + 1, null);
-	}
-
-	private static void FunctionGarbageCollect(IntPtr ud)
-	{
-		IntPtr handlePtr = Marshal.ReadIntPtr(ud);
-		if (handlePtr == IntPtr.Zero) return;
-		GCHandle handle = GCHandle.FromIntPtr(handlePtr);
-
-		if (handle.IsAllocated)
-		{
-			handle.Free();
-		}
 	}
 
 	public bool PushThread()
@@ -593,7 +612,17 @@ public partial class LuaState : IDisposable
 
 	public void NewTable(int narr = 0, int nrec = 0)
 	{
+		// Nested tables are filled recursively, so each level reserves room for the table, a key and pushing a value
+		CheckStack(8);
 		NativeBindings.lua_createtable(_state, narr, nrec);
+	}
+
+	/// <summary>
+	/// Pushes a writable copy of the table at the given index. The copy has the same metatable and refers to the same values.
+	/// </summary>
+	public void CloneTable(int index)
+	{
+		NativeBindings.lua_clonetable(_state, index);
 	}
 
 	public void SetField(int index, string key)
@@ -611,7 +640,10 @@ public partial class LuaState : IDisposable
 		NativeBindings.lua_pushlightuserdatatagged(_state, ptr, 0);
 	}
 
-	public void PushObject<T>(T obj)
+	/// <summary>
+	/// Pushes a userdata with a GC handle that keeps the object alive as long as the userdata exists.
+	/// </summary>
+	public unsafe void PushObject<T>(T obj)
 	{
 		if (obj == null)
 		{
@@ -619,13 +651,13 @@ public partial class LuaState : IDisposable
 			return;
 		}
 
-		GCHandle handle = GCHandle.Alloc(obj);
-		IntPtr handlePtr = GCHandle.ToIntPtr(handle);
-		IntPtr userdataPtr = NewUserDataDTor((UIntPtr)IntPtr.Size, _objectDtor);
+		IntPtr handlePtr = GCHandle.ToIntPtr(GCHandle.Alloc(obj));
+		IntPtr userdataPtr = NativeBindings.lua_newuserdatadtor(_state, (UIntPtr)IntPtr.Size, &FreeObjectHandle);
 		Marshal.WriteIntPtr(userdataPtr, handlePtr);
 	}
 
-	private static void ManagedObjectGarbageCollect(IntPtr ud)
+	[UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+	private static void FreeObjectHandle(IntPtr ud)
 	{
 		IntPtr handlePtr = Marshal.ReadIntPtr(ud);
 		if (handlePtr == IntPtr.Zero) return;
@@ -740,17 +772,18 @@ public partial class LuaState : IDisposable
 			atom = -1;
 			return null;
 		}
-		if (atom >= 0 && atom < _atoms.Length) return _atoms[atom];
-		atom = -1;
-		return Marshal.PtrToStringUTF8(ptr);
+		return GetAtomName(ref atom) ?? Marshal.PtrToStringUTF8(ptr);
 	}
 
 	public string? ToAtomString(int index, out int atom)
 	{
 		IntPtr ptr = NativeBindings.lua_tostringatom(_state, index, out atom);
-		if (ptr != IntPtr.Zero && atom >= 0 && atom < _atoms.Length) return _atoms[atom];
-		atom = -1;
-		return ToString(index);
+		if (ptr == IntPtr.Zero)
+		{
+			atom = -1;
+			return ToString(index);
+		}
+		return GetAtomName(ref atom) ?? ToString(index);
 	}
 
 	public void XMove(LuaState to, int n)
@@ -759,12 +792,47 @@ public partial class LuaState : IDisposable
 		NativeBindings.lua_xmove(_state, to.State, n);
 	}
 
+	/// <summary>
+	/// Reserves room for pushing <paramref name="n"/> values. Throws if the stack can't grow any further.
+	/// </summary>
 	public void CheckStack(int n)
 	{
-		NativeBindings.lua_checkstack(_state, n);
+		if (NativeBindings.lua_checkstack(_state, n) == 0)
+			throw new LuaException("stack overflow");
 	}
 
 	public LuaStatus Resume(LuaState? from = null, int narg = 0, bool sameRun = false)
+	{
+		BeginResume(sameRun);
+
+		try
+		{
+			return (LuaStatus)NativeBindings.lua_resume(_state, from?.State ?? IntPtr.Zero, narg);
+		}
+		finally
+		{
+			_resumeDepth--;
+		}
+	}
+
+	/// <summary>
+	/// Resumes a yielded thread by raising the value on top of its stack as an error.
+	/// </summary>
+	public LuaStatus ResumeError(LuaState? from = null, bool sameRun = false)
+	{
+		BeginResume(sameRun);
+
+		try
+		{
+			return (LuaStatus)NativeBindings.lua_resumeerror(_state, from?.State ?? IntPtr.Zero);
+		}
+		finally
+		{
+			_resumeDepth--;
+		}
+	}
+
+	private void BeginResume(bool sameRun)
 	{
 		if (_resumeDepth == 0)
 		{
@@ -778,15 +846,6 @@ public partial class LuaState : IDisposable
 				_resumeStart = Stopwatch.GetTimestamp();
 		}
 		_resumeDepth++;
-
-		try
-		{
-			return (LuaStatus)NativeBindings.lua_resume(_state, from?.State ?? IntPtr.Zero, narg);
-		}
-		finally
-		{
-			_resumeDepth--;
-		}
 	}
 
 	public LuaStatus Status()
@@ -829,11 +888,6 @@ public partial class LuaState : IDisposable
 		NativeBindings.lua_pushlightuserdatatagged(_state, p, tag);
 	}
 
-	public IntPtr NewUserDataTagged(UIntPtr size, int tag)
-	{
-		return NativeBindings.lua_newuserdatatagged(_state, size, tag);
-	}
-
 	public int UserDataTag(int index)
 	{
 		return NativeBindings.lua_userdatatag(_state, index);
@@ -844,13 +898,20 @@ public partial class LuaState : IDisposable
 		return NativeBindings.lua_touserdatatagged(_state, index, tag);
 	}
 
-	public IntPtr NewUserDataDTor(UIntPtr size, LuaUserdataDestructor dtor)
+	/// <summary>
+	/// Creates a tagged userdata with the metatable set by <see cref="SetUserDataMetaTable"/>.
+	/// </summary>
+	public IntPtr NewUserDataTaggedWithMetaTable(UIntPtr size, int tag)
 	{
-		if (!_pinnedDestructors.ContainsKey(dtor))
-		{
-			_pinnedDestructors[dtor] = GCHandle.Alloc(dtor);
-		}
-		return NativeBindings.lua_newuserdatadtor(_state, size, dtor);
+		return NativeBindings.lua_newuserdatataggedwithmetatable(_state, size, tag);
+	}
+
+	/// <summary>
+	/// Pops a table and makes it the metatable of a userdata tag. This can only be done once per tag.
+	/// </summary>
+	public void SetUserDataMetaTable(int tag)
+	{
+		NativeBindings.lua_setuserdatametatable(_state, tag);
 	}
 
 	public bool NewMetaTable(string name)

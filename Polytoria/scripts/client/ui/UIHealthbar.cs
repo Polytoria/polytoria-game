@@ -31,9 +31,9 @@ public partial class UIHealthbar : Control
 
 	public override void _Process(double delta)
 	{
-		if (CoreUI.Root.Players.LocalPlayer != null)
+		Player? localplayer = CoreUI.Root.Players.LocalPlayer;
+		if (localplayer != null)
 		{
-			Player localplayer = CoreUI.Root.Players.LocalPlayer;
 			float health = localplayer.Health;
 			float maxHealth = localplayer.MaxHealth;
 
@@ -47,11 +47,12 @@ public partial class UIHealthbar : Control
 			_healthBar.Modulate = healthClr;
 
 			_staminaBar.Visible = localplayer.UseStamina;
-			_staminaBar.Value = localplayer.Stamina;
+			// The maximum goes first, because the bars clamp the value to it
 			_staminaBar.MaxValue = localplayer.MaxStamina;
+			_staminaBar.Value = localplayer.Stamina;
 
-			_healthBar.Value = health;
 			_healthBar.MaxValue = maxHealth;
+			_healthBar.Value = health;
 
 			// Hide/Show the stamina bar
 			if (localplayer.Stamina == localplayer.MaxStamina || !localplayer.UseStamina)

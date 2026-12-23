@@ -21,6 +21,7 @@ public partial class UILeaderboard : TouchScrollContainer
 	[Export] private Control _layout = null!;
 	[Export] private HBoxContainer _headerRow = null!;
 	[Export] private UIUserCard _userCard = null!;
+	[Export] private UIPlayerList _playerList = null!;
 	[Export] public UILeaderboardUserOptions UserOptions = null!;
 	public CoreUIRoot CoreUI = null!;
 
@@ -30,15 +31,19 @@ public partial class UILeaderboard : TouchScrollContainer
 
 	private readonly Dictionary<Player, UILeaderboardUserItem> _playerToItem = [];
 	private readonly Dictionary<Team, UILeaderboardTeamItem> _teamToItem = [];
+	private readonly Dictionary<Team, double> _teamTotals = [];
+	private readonly HashSet<Stat> _changedStats = [];
 	private UILeaderboardTeamItem? _neutralTeamItem;
 	private Players _players = null!;
+	private bool _queueRefresh = false;
+	private bool _queueTeamUpdate = false;
 	private bool _queueResort = false;
 
 	public override void _Ready()
 	{
 		_players = CoreUI.Root.Players;
 
-		_players.PlayerAdded.Connect(AddPlayer);
+		_players.PlayerAdded.Connect(OnPlayerAdded);
 		_players.PlayerRemoved.Connect(RemovePlayer);
 
 		Stats.StatAdded.Connect(OnStatDefinitionChanged);
@@ -52,13 +57,12 @@ public partial class UILeaderboard : TouchScrollContainer
 
 		VisibilityChanged += () => LeaderboardUpdate();
 
-		CreateHeader();
 		Refresh();
 	}
 
 	public override void _ExitTree()
 	{
-		_players.PlayerAdded.Disconnect(AddPlayer);
+		_players.PlayerAdded.Disconnect(OnPlayerAdded);
 		_players.PlayerRemoved.Disconnect(RemovePlayer);
 
 		Stats.StatAdded.Disconnect(OnStatDefinitionChanged);
@@ -84,27 +88,55 @@ public partial class UILeaderboard : TouchScrollContainer
 
 	public override void _Process(double delta)
 	{
-		if (_queueResort)
+		// Changes are kept until the leaderboard is shown again
+		if (_playerList.IsLeaderboardShown && IsVisibleInTree())
 		{
-			_queueResort = false;
-			SortList();
+			ApplyQueuedChanges();
 		}
 		base._Process(delta);
 	}
 
+	private void ApplyQueuedChanges()
+	{
+		if (_queueRefresh)
+		{
+			Refresh();
+		}
+		if (_queueTeamUpdate)
+		{
+			_queueTeamUpdate = false;
+			_queueResort = true;
+			_changedStats.UnionWith(Stats.GetVisibleStats());
+			UpdateNeutralTeam();
+			ApplyTeamVisibility();
+			LeaderboardUpdate();
+		}
+		if (_changedStats.Count > 0)
+		{
+			UpdateTeamTotals();
+		}
+		if (_queueResort)
+		{
+			SortList();
+		}
+	}
+
 	private void OnStatDefinitionChanged(Stat stat)
 	{
-		CreateHeader();
-		Refresh();
+		_queueRefresh = true;
 	}
 
 	private void TeamChanged(Team _)
 	{
-		Refresh();
+		_queueRefresh = true;
 	}
 
 	public void Refresh()
 	{
+		_queueRefresh = false;
+		_queueTeamUpdate = false;
+		CreateHeader();
+
 		foreach (var player in _playerToItem.Keys)
 		{
 			player.StatChanged.Disconnect(OnPlayerStatChanged);
@@ -146,8 +178,11 @@ public partial class UILeaderboard : TouchScrollContainer
 			AddTeam(team);
 		}
 
-		CreateNeutralTeam();
+		UpdateNeutralTeam();
 
+		_changedStats.Clear();
+		_changedStats.UnionWith(Stats.GetVisibleStats());
+		UpdateTeamTotals();
 		SortList();
 
 		foreach (var kvp in _teamToItem)
@@ -162,6 +197,14 @@ public partial class UILeaderboard : TouchScrollContainer
 			_neutralTeamItem.SetCollapsed(true);
 		}
 
+		ApplyTeamVisibility();
+		LeaderboardUpdate();
+	}
+
+	private void OnPlayerAdded(Player player)
+	{
+		AddPlayer(player);
+		_queueTeamUpdate = true;
 		ApplyTeamVisibility();
 		LeaderboardUpdate();
 	}
@@ -183,9 +226,6 @@ public partial class UILeaderboard : TouchScrollContainer
 		player.StatChanged.Connect(OnPlayerStatChanged);
 		player.TeamChanged.Connect(OnPlayerTeamChanged);
 		_playerToItem[player] = card;
-
-		ApplyTeamVisibility();
-		LeaderboardUpdate();
 	}
 
 	private void AddTeam(Team team)
@@ -202,7 +242,6 @@ public partial class UILeaderboard : TouchScrollContainer
 		}
 
 		_teamToItem[team] = card;
-		LeaderboardUpdate();
 	}
 
 	private void RemovePlayer(Player player)
@@ -215,47 +254,81 @@ public partial class UILeaderboard : TouchScrollContainer
 		card.QueueFree();
 		_playerToItem.Remove(player);
 
-		CallDeferred(nameof(RefreshAfterRemove));
+		if (UserOptions.Target == player)
+		{
+			UserOptions.Disappear();
+		}
+
+		_queueTeamUpdate = true;
 	}
 
-	private void RefreshAfterRemove()
+	internal UILeaderboardUserItem? GetUserItem(Player player)
 	{
-		if (_neutralTeamItem != null && !_playerToItem.Keys.Any(p => p.Team == null))
-		{
-			_neutralTeamItem.QueueFree();
-			_neutralTeamItem = null;
-		}
+		return _playerToItem.GetValueOrDefault(player);
+	}
 
-		foreach (var st in Stats.GetVisibleStats())
+	/// <summary>
+	/// Get the team whose section the player belongs to. A player can still refer to a team that was removed.
+	/// </summary>
+	private Team? GetShownTeam(Player player)
+	{
+		return player.Team != null && _teamToItem.ContainsKey(player.Team) ? player.Team : null;
+	}
+
+	/// <summary>
+	/// Write the total of every team to <see cref="_teamTotals"/>
+	/// </summary>
+	private void SumTeamTotals(Stat stat, Player[] players)
+	{
+		_teamTotals.Clear();
+		foreach (Player player in players)
 		{
-			if (st is Stat stat)
+			if (player.Team != null && stat.Get(player) is double value)
 			{
-				foreach (var item in _teamToItem.Values)
-					item.UpdateStat(stat);
-				_neutralTeamItem?.UpdateStat(stat);
+				_teamTotals[player.Team] = _teamTotals.GetValueOrDefault(player.Team) + value;
 			}
 		}
+	}
 
-		ApplyTeamVisibility();
-		LeaderboardUpdate();
+	private void UpdateTeamTotals()
+	{
+		if (_teamToItem.Count > 0)
+		{
+			Player[] players = _players.GetPlayers();
+			foreach (Stat stat in _changedStats)
+			{
+				SumTeamTotals(stat, players);
+				foreach ((Team team, UILeaderboardTeamItem item) in _teamToItem)
+				{
+					item.SetTotal(stat, _teamTotals.GetValueOrDefault(team));
+				}
+				_neutralTeamItem?.SetTotal(stat, GetNeutralStatTotal(stat));
+			}
+		}
+		_changedStats.Clear();
 	}
 
 	public void SortList()
 	{
+		_queueResort = false;
 		Stat? stat = Stats.FindChildByIndex(0) as Stat;
+		if (stat != null && _teamToItem.Count > 0)
+		{
+			SumTeamTotals(stat, _players.GetPlayers());
+		}
 
 		var allItems = new List<(int TeamIndex, double? Value, int ItemType, Node Item)>();
 
 		foreach (var kvp in _teamToItem)
 		{
 			var teamIndex = kvp.Key.Index;
-			var value = stat?.GetTotalForTeam(kvp.Key);
+			double? value = stat != null ? _teamTotals.GetValueOrDefault(kvp.Key) : null;
 			allItems.Add((teamIndex, value, 0, kvp.Value));
 		}
 
 		foreach (var kvp in _playerToItem)
 		{
-			var teamIndex = kvp.Key.Team?.Index ?? int.MaxValue;
+			var teamIndex = GetShownTeam(kvp.Key)?.Index ?? int.MaxValue;
 			var value = stat?.Get(kvp.Key) as double?;
 			allItems.Add((teamIndex, value, 1, kvp.Value));
 		}
@@ -278,7 +351,11 @@ public partial class UILeaderboard : TouchScrollContainer
 
 		for (int i = 0; i < itemsList.Count; i++)
 		{
-			itemsList[i].Item.GetParent()?.MoveChild(itemsList[i].Item, i + 1);
+			// The header is always the first child
+			if (itemsList[i].Item.GetIndex() != i + 1)
+			{
+				_layout.MoveChild(itemsList[i].Item, i + 1);
+			}
 		}
 	}
 
@@ -291,12 +368,8 @@ public partial class UILeaderboard : TouchScrollContainer
 	{
 		foreach (var kvp in _playerToItem)
 		{
-			bool visible = true;
-			if (kvp.Key.Team != null && _teamToItem.TryGetValue(kvp.Key.Team, out var teamItem))
-				visible = !teamItem.IsCollapsed;
-			else if (kvp.Key.Team == null && _neutralTeamItem != null)
-				visible = !_neutralTeamItem.IsCollapsed;
-			kvp.Value.Visible = visible;
+			UILeaderboardTeamItem? teamItem = GetShownTeam(kvp.Key) is Team team ? _teamToItem[team] : _neutralTeamItem;
+			kvp.Value.Visible = teamItem?.IsCollapsed != true;
 		}
 	}
 
@@ -306,14 +379,21 @@ public partial class UILeaderboard : TouchScrollContainer
 		LeaderboardUpdate();
 	}
 
-	private void CreateNeutralTeam()
+	/// <summary>
+	/// Show the neutral team only while there are both teams and players without one
+	/// </summary>
+	private void UpdateNeutralTeam()
 	{
-		if (Teams.GetTeams().Length == 0)
+		bool isNeeded = _teamToItem.Count > 0 && _playerToItem.Keys.Any(p => GetShownTeam(p) == null);
+		if (isNeeded == (_neutralTeamItem != null))
 			return;
 
-		Player[] neutralPlayers = _playerToItem.Keys.Where(p => p.Team == null).ToArray();
-		if (neutralPlayers.Length == 0)
+		if (!isNeeded)
+		{
+			_neutralTeamItem?.QueueFree();
+			_neutralTeamItem = null;
 			return;
+		}
 
 		UILeaderboardTeamItem card = Globals.CreateInstanceFromScene<UILeaderboardTeamItem>(TeamItemPath);
 		card.Leaderboard = this;
@@ -324,17 +404,12 @@ public partial class UILeaderboard : TouchScrollContainer
 			card.AddStat(st);
 	}
 
-	internal Player[] GetNeutralPlayers()
-	{
-		return _playerToItem.Keys.Where(p => p.Team == null).ToArray();
-	}
-
-	internal double GetNeutralStatTotal(Stat stat)
+	private double GetNeutralStatTotal(Stat stat)
 	{
 		double total = 0;
 		foreach (var kvp in _playerToItem)
 		{
-			if (kvp.Key.Team == null && stat.Get(kvp.Key) is double d)
+			if (GetShownTeam(kvp.Key) == null && stat.Get(kvp.Key) is double d)
 				total += d;
 		}
 		return total;
@@ -342,38 +417,15 @@ public partial class UILeaderboard : TouchScrollContainer
 
 	private void OnPlayerTeamChanged(Team? team)
 	{
-		if (!IsInsideTree())
-			return;
-
-		if (team == null && _neutralTeamItem == null)
-			CreateNeutralTeam();
-		else if (team != null && _neutralTeamItem != null && !_playerToItem.Keys.Any(p => p.Team == null))
-		{
-			_neutralTeamItem.QueueFree();
-			_neutralTeamItem = null;
-		}
-
-		foreach (var st in Stats.GetVisibleStats())
-		{
-			if (st is Stat stat)
-			{
-				foreach (var item in _teamToItem.Values)
-					item.UpdateStat(stat);
-				_neutralTeamItem?.UpdateStat(stat);
-			}
-		}
-
-		QueueSortList();
-		ApplyTeamVisibility();
+		_queueTeamUpdate = true;
 	}
 
 	private void OnPlayerStatChanged(Stat stat, object? _)
 	{
-		if (!stat.Visible) return;
-
-		foreach (var item in _teamToItem.Values)
-			item.UpdateStat(stat);
-		_neutralTeamItem?.UpdateStat(stat);
+		if (stat.Visible)
+		{
+			_changedStats.Add(stat);
+		}
 	}
 
 	private void CreateHeader()

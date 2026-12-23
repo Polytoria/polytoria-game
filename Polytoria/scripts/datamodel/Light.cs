@@ -123,17 +123,10 @@ public partial class Light : Dynamic
 		get => _projector;
 		set
 		{
-			if (_projector != null && _projector != value)
-			{
-				_projector.ResourceLoaded -= OnResourceLoaded;
-				_projector.UnlinkFrom(this);
-			}
-			_projector = value;
+			ResourceAsset.Assign(ref _projector, value, this, OnResourceLoaded);
 			OnResourceLoaded(null);
 			if (_projector != null)
 			{
-				_projector.LinkTo(this);
-				_projector.ResourceLoaded += OnResourceLoaded;
 				if (_projector.IsResourceLoaded && _projector.Resource != null)
 				{
 					OnResourceLoaded(_projector.Resource);
@@ -264,14 +257,18 @@ public partial class Light : Dynamic
 		return GDLight is OmniLight3D omni ? omni.OmniRange : ((SpotLight3D)GDLight).SpotRange;
 	}
 
-	private static ShadowQuality GetShadowQuality()
+	private protected static ISettingsContext? GetSettings()
 	{
-		ISettingsContext? settings =
+		return
 #if CREATOR
 			(ISettingsContext?)CreatorSettingsService.Instance ??
 #endif
 			ClientSettingsService.Instance;
-		return settings?.Get<ShadowQuality>(SharedSettingKeys.Graphics.ShadowQuality) ?? ShadowQuality.Medium;
+	}
+
+	private static ShadowQuality GetShadowQuality()
+	{
+		return GetSettings()?.Get<ShadowQuality>(SharedSettingKeys.Graphics.ShadowQuality) ?? ShadowQuality.Medium;
 	}
 
 	private void OnResourceLoaded(Resource? r)

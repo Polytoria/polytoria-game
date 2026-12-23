@@ -7,6 +7,7 @@ using Polytoria.Attributes;
 using Polytoria.Datamodel.Resources;
 using Polytoria.Enums;
 using Polytoria.Shared;
+using Polytoria.Utils;
 using System;
 
 namespace Polytoria.Datamodel;
@@ -41,18 +42,11 @@ public sealed partial class Image3D : Dynamic
 		get => _asset;
 		set
 		{
-			if (_asset != null && _asset != value)
-			{
-				_asset.ResourceLoaded -= OnResourceLoaded;
-				_asset.UnlinkFrom(this);
-			}
-			_asset = value;
+			ResourceAsset.Assign(ref _asset, value, this, OnResourceLoaded);
 			_prevImg = null;
 			_material.AlbedoTexture = null;
 			if (_asset != null)
 			{
-				_asset.LinkTo(this);
-				_asset.ResourceLoaded += OnResourceLoaded;
 				if (_asset.IsResourceLoaded && _asset.Resource != null)
 				{
 					OnResourceLoaded(_asset.Resource);
@@ -282,12 +276,7 @@ public sealed partial class Image3D : Dynamic
 			_prevImg = tex;
 			_material.AlbedoTexture = tex;
 
-			// Set transparency depending on the AlphaMode returned from .DetectAlpha()
-			if (!tex.HasMeta("alpha_mode") && tex.GetImage() is Godot.Image img)
-			{
-				tex.SetMeta("alpha_mode", (int)img.DetectAlpha());
-			}
-			_transparencyType = (Godot.Image.AlphaMode)tex.GetMeta("alpha_mode", 0).AsInt32() switch
+			_transparencyType = tex.GetAlphaMode() switch
 			{
 				Godot.Image.AlphaMode.Blend => BaseMaterial3D.TransparencyEnum.Alpha,
 				Godot.Image.AlphaMode.Bit => BaseMaterial3D.TransparencyEnum.Alpha,

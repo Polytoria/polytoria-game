@@ -4,20 +4,19 @@
 
 using Polytoria.Attributes;
 using Polytoria.Scripting;
+using Polytoria.Shared;
 using System.Collections.Generic;
-using System.Net.Http;
 
 namespace Polytoria.Datamodel.Data;
 
 public partial class HttpResponseData : IScriptObject
 {
+	private string? _body;
+
 	[ScriptProperty] public bool Success { get; internal set; }
 	[ScriptProperty] public int StatusCode { get; internal set; }
 	[ScriptProperty] public Dictionary<string, string>? Headers { get; internal set; }
-	[ScriptProperty] public string Body { get; internal set; } = "";
+	[ScriptProperty] public string Body => _body ??= PTHttpClient.DecodeText(Buffer);
 	[ScriptProperty] public byte[] Buffer { get; internal set; } = [];
 	[ScriptProperty] public bool Trusted { get; internal set; } = false;
-
-
-	internal HttpResponseMessage responseMsg = null!;
 }

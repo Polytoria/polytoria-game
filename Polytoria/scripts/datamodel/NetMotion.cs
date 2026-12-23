@@ -203,7 +203,7 @@ public sealed class NetMotion(Dynamic dyn)
 		Vector3 position = last.Position;
 		if (_canExtrapolate && Samples.Count >= 2)
 		{
-			position += RemoveFall(last.Velocity) * (float)Mathf.Clamp(dyn.Root.NetTime - last.Time, 0, HandoffExtrapolateLimit);
+			position += RemoveFall(last.Velocity, GetLocalGravity()) * (float)Mathf.Clamp(dyn.Root.NetTime - last.Time, 0, HandoffExtrapolateLimit);
 		}
 		return (position, last.Rotation);
 	}
@@ -516,7 +516,7 @@ public sealed class NetMotion(Dynamic dyn)
 				}
 				else
 				{
-					velocity = RemoveFall(last.Velocity);
+					velocity = RemoveFall(last.Velocity, gravity);
 				}
 				Vector3 offset = velocity * (float)extrapolateTime + fallAcceleration * (float)(extrapolateTime * extrapolateTime / 2);
 				position += offset;
@@ -718,7 +718,7 @@ public sealed class NetMotion(Dynamic dyn)
 		if (!IsFalling(previous, last, gravity))
 		{
 			double extrapolateTime = Mathf.Min(sinceLast, ExtrapolateLimit);
-			Vector3 velocity = RemoveFall(last.Velocity);
+			Vector3 velocity = RemoveFall(last.Velocity, gravity);
 			return (last.Position + velocity * (float)extrapolateTime, extrapolateTime < sinceLast ? Vector3.Zero : velocity);
 		}
 		double fallTime = Mathf.Min(sinceLast, GetHitTime(last.Position, last.Rotation, last.Velocity, gravity, 0, sinceLast, false, out _));
@@ -856,10 +856,10 @@ public sealed class NetMotion(Dynamic dyn)
 		return (parent * Samples[Samples.Count - 1].Position).Y <= height;
 	}
 
-	public Vector3 GetLocalGravity()
+	public Vector3 GetLocalGravity(Basis? parentBasis = null)
 	{
 		if (dyn.GDNode3D is not Node3D node || !node.IsInsideTree()) return Vector3.Zero;
-		if (dyn is NPC npc) return dyn.GetNetParentBasis().Inverse() * (npc.Vertical * dyn.Root.Environment.Gravity.Dot(npc.Vertical));
+		if (dyn is NPC npc) return (parentBasis ?? dyn.GetNetParentBasis()).Inverse() * (npc.Vertical * dyn.Root.Environment.Gravity.Dot(npc.Vertical));
 		Rid space = node.GetWorld3D().Space;
 		ulong frame = Engine.GetProcessFrames();
 		if (frame != _gravityFrame || space != _gravitySpace)
@@ -871,12 +871,12 @@ public sealed class NetMotion(Dynamic dyn)
 			_spaceGravity = direction * strength;
 		}
 		float scale = node is RigidBody3D body ? body.GravityScale : 1f;
-		return dyn.GetNetParentBasis().Inverse() * (_spaceGravity * scale);
+		return (parentBasis ?? dyn.GetNetParentBasis()).Inverse() * (_spaceGravity * scale);
 	}
 
-	private Vector3 RemoveFall(Vector3 velocity)
+	private static Vector3 RemoveFall(Vector3 velocity, Vector3 gravity)
 	{
-		Vector3 down = GetLocalGravity().Normalized();
+		Vector3 down = gravity.Normalized();
 		float fallSpeed = velocity.Dot(down);
 		return fallSpeed > 0 ? velocity - down * fallSpeed : velocity;
 	}

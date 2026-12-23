@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Godot;
-using Polytoria.Datamodel.Resources;
 using Polytoria.Schemas.API;
+using Polytoria.Shared.AssetLoaders;
 using Polytoria.Utils;
 
 namespace Polytoria.Client.UI.Notification;
@@ -16,7 +16,6 @@ public partial class UIAchievementNotification : UINotificationBase
 	[Export] public Label AchievementTitle = null!;
 	[Export] public TextureRect AchievementTexture = null!;
 	[Export] public AudioStreamPlayer _soundPlay = null!;
-	private PTImageAsset? _badgeImg;
 	private bool _playing = false;
 
 	public override async void Fire(object? data)
@@ -28,11 +27,7 @@ public partial class UIAchievementNotification : UINotificationBase
 				Visible = false;
 				APIStoreItem item = await PolyAPI.GetStoreItem(payload.Id);
 
-				_badgeImg = new();
-				_badgeImg.ResourceLoaded += OnBadgeImgLoaded;
-				_badgeImg.ImageType = ImageTypeEnum.AssetThumbnail;
-				_badgeImg.ImageID = (uint)payload.Id;
-				_badgeImg.LoadResource();
+				AchievementTexture.LoadImageAsset(ResourceType.AssetThumbnail, (uint)payload.Id);
 				AchievementTitle.Text = item.Name;
 				AnimPlay.Play("appear");
 
@@ -53,12 +48,6 @@ public partial class UIAchievementNotification : UINotificationBase
 		}
 	}
 
-	public override void _ExitTree()
-	{
-		_badgeImg?.ResourceLoaded -= OnBadgeImgLoaded;
-		base._ExitTree();
-	}
-
 	private async void Timeout()
 	{
 		await ToSignal(GetTree().CreateTimer(NotifyTimeout), SceneTreeTimer.SignalName.Timeout);
@@ -66,11 +55,6 @@ public partial class UIAchievementNotification : UINotificationBase
 		{
 			QueueFree();
 		}
-	}
-
-	private void OnBadgeImgLoaded(Resource resource)
-	{
-		AchievementTexture.Texture = (Texture2D)resource;
 	}
 
 	public struct AchievementNotifyPayload

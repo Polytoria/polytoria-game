@@ -64,15 +64,15 @@ public partial class ExplorerTree : Tree
 					await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 					await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
-					List<Instance> instances = World.Current!.CreatorContext.Selections.SelectedInstances;
+					CreatorSelections selections = World.Current!.CreatorContext.Selections;
+					if (Explorer.GetInstanceFromTreeItem(clickedItem) is not Instance clickedInstance) return;
 
-					if (instances.Count == 1)
+					if (selections.SelectedInstances.Count <= 1 && !selections.HasSelected(clickedInstance))
 					{
-						instances.Clear();
-						instances.Add(Explorer.GetInstanceFromTreeItem(clickedItem)!);
+						selections.SelectOnly(clickedInstance);
 					}
 
-					ItemContextMenu = new() { Targets = instances };
+					ItemContextMenu = new() { Targets = [.. selections.SelectedInstances] };
 					AddChild(ItemContextMenu);
 					ItemContextMenu.PopupAtCursor();
 				}
@@ -210,7 +210,7 @@ public partial class ExplorerTree : Tree
 		{
 			case -1: // Above Item
 				parentTo = target.Parent;
-				insertIndex = target.Index;
+				insertIndex = GetPosition(target);
 				break;
 			case 0: // On Item
 				parentTo = target;
@@ -218,7 +218,7 @@ public partial class ExplorerTree : Tree
 				break;
 			case 1: // Below Item
 				parentTo = target.Parent;
-				insertIndex = target.Index + 1;
+				insertIndex = GetPosition(target) + 1;
 
 				// Check if target is the descendant of any dragged items
 				bool isTargetParent = draggedItems
@@ -235,16 +235,17 @@ public partial class ExplorerTree : Tree
 				break;
 		}
 
+		if (parentTo == null) return;
+
 		List<Instance> sortedDraggedInstances = [.. draggedItems
 		.Select(item => ItemToInstance[item])
 		.Where(inst => inst != null)
-		.OrderBy(inst => inst.Index)];
+		.OrderBy(GetPosition)];
 
-		List<(Instance Item, Instance? OldParent, int OldIndex, Instance NewParent, int NewIndex)> moves = [];
+		List<Instance> moved = [];
 
 		foreach (Instance draggedInstance in sortedDraggedInstances)
 		{
-			if (parentTo == null) continue;
 			if (draggedInstance.IsAncestorOf(parentTo) || draggedInstance == parentTo)
 				continue;
 
@@ -252,17 +253,11 @@ public partial class ExplorerTree : Tree
 			if (draggedInstance.ModelRoot != null && parentTo != draggedInstance.ModelRoot && !parentTo.IsDescendantOf(draggedInstance.ModelRoot))
 				continue;
 
-			// Calculate adjustment if moving within same parent
-			int adjustedIndex = insertIndex;
-			if (draggedInstance.Parent == parentTo && draggedInstance.Index < insertIndex)
-			{
-				// Item is being removed from before the target position
-				adjustedIndex--;
-			}
-
-			moves.Add((draggedInstance, draggedInstance.Parent, draggedInstance.Index, parentTo, adjustedIndex));
+			moved.Add(draggedInstance);
 		}
 
-		if (moves.Count > 0) history.MoveInstances([.. moves]);
+		if (moved.Count > 0) history.MoveInstances([.. moved], parentTo, insertIndex);
 	}
+
+	private static int GetPosition(Instance instance) => instance.Parent?.Children.IndexOf(instance) ?? 0;
 }

@@ -17,6 +17,16 @@ public sealed partial class Environment : Instance
 {
 	private const int MaxOverlaps = 2048;
 
+	private static class HitKeys
+	{
+		public static readonly Variant Rid = "rid";
+		public static readonly Variant Collider = "collider";
+		public static readonly Variant ColliderId = "collider_id";
+		public static readonly Variant Position = "position";
+		public static readonly Variant Point = "point";
+		public static readonly Variant Normal = "normal";
+	}
+
 	// Array of spawnpioints
 	public List<Entity> SpawnPoints = [];
 
@@ -25,6 +35,10 @@ public sealed partial class Environment : Instance
 	private Camera3D? _cameraOverride;
 	private bool _navBaking = false;
 	private readonly List<Node3D> _navTemps = [];
+
+	// Physics queries never overlap, so all of them can share these
+	private PhysicsRayQueryParameters3D? _rayQuery;
+	private Godot.Collections.Array<Rid>? _excluded;
 
 	internal Camera3D? CurrentGDCamera;
 
@@ -226,6 +240,8 @@ public sealed partial class Environment : Instance
 		_navRegion.BakeFinished -= OnNavMeshBaked;
 		SpawnPoints.Clear();
 		_navTemps.Clear();
+		_rayQuery?.Dispose();
+		_rayQuery = null;
 		base.PreDelete();
 	}
 
@@ -259,65 +275,69 @@ public sealed partial class Environment : Instance
 		SpawnPoints.Remove(spawnpoint);
 	}
 
+	private Godot.Collections.Dictionary IntersectRay(Vector3 from, Vector3 to, bool collideWithAreas, Godot.Collections.Array<Rid> excluded)
+	{
+		PhysicsRayQueryParameters3D query = _rayQuery ??= new();
+		query.From = from;
+		query.To = to;
+		query.CollideWithAreas = collideWithAreas;
+		query.Exclude = excluded;
+
+		return Root.World3D.DirectSpaceState.IntersectRay(query);
+	}
+
+	private bool CastRay(Vector3 origin, Vector3 direction, float maxDistance, Godot.Collections.Array<Rid> excluded, out RayResult hit, out Rid collider)
+	{
+		direction = direction.Normalized();
+		using Godot.Collections.Dictionary result = IntersectRay(origin, origin + direction * maxDistance, true, excluded);
+
+		if (result.Count == 0)
+		{
+			hit = default;
+			collider = default;
+			return false;
+		}
+
+		Vector3 hitPos = result[HitKeys.Position].AsVector3();
+		collider = result[HitKeys.Rid].AsRid();
+		hit = new()
+		{
+			Origin = origin,
+			Direction = direction,
+			Position = hitPos,
+			Normal = result[HitKeys.Normal].AsVector3(),
+			Distance = (origin - hitPos).Length(),
+			Instance = ColliderToInstance((Node)result[HitKeys.Collider].AsGodotObject())
+		};
+		return true;
+	}
+
+	/// <summary>
+	/// Exclude a hit from further queries. A physical has a body and often a touch area too, but must only be hit once
+	/// </summary>
+	private static void ExcludeHit(Godot.Collections.Array<Rid> excluded, Rid collider, Instance? instance)
+	{
+		excluded.Add(collider);
+		(instance as Physical)?.AddRids(excluded);
+	}
+
 	internal bool HasLineOfSight(Vector3 from, Vector3 to, Instance[] ignoreList)
 	{
-		PhysicsRayQueryParameters3D query = new()
-		{
-			From = from,
-			To = to,
-			Exclude = PhysicalsToArray(ignoreList),
-		};
+		Godot.Collections.Array<Rid> excluded = GetExcluded(ignoreList);
+		using Godot.Collections.Dictionary result = IntersectRay(from, to, false, excluded);
 
-		return Root.World3D.DirectSpaceState.IntersectRay(query).Count == 0;
+		return result.Count == 0;
 	}
 
 	[ScriptMethod]
 	public RayResult? Raycast(Vector3 origin, Vector3 direction, float maxDistance = 10000f, Instance[]? ignoreList = null, uint passthroughMask = 0)
 	{
-		PhysicsDirectSpaceState3D spaceState = Root.World3D.DirectSpaceState;
-		Godot.Collections.Array<Rid> ignoreRids = [];
+		Godot.Collections.Array<Rid> excluded = GetExcluded(ignoreList);
 
-		if (ignoreList != null)
+		while (CastRay(origin, direction, maxDistance, excluded, out RayResult hit, out Rid collider))
 		{
-			ignoreRids = PhysicalsToArray(ignoreList);
-		}
-
-		PhysicsRayQueryParameters3D query = new()
-		{
-			From = origin,
-			To = origin + direction.Normalized() * maxDistance,
-			CollideWithAreas = true,
-			CollideWithBodies = true,
-		};
-
-		while (true)
-		{
-			query.Exclude = ignoreRids;
-			Godot.Collections.Dictionary result = spaceState.IntersectRay(query);
-
-			if (result.Count == 0) break;
-
-			Rid colliderRid = (Rid)result["rid"];
-			ignoreRids.Add(colliderRid);
-
-			Node collider = (Node)(GodotObject)result["collider"];
-			Instance? instance = ColliderToInstance(collider);
-			if (instance is Physical p)
-			{
-				if ((p.RayPassthrough & passthroughMask) != 0) continue;
-			}
-
-			Vector3 hitPos = (Vector3)result["position"];
-			Vector3 normal = (Vector3)result["normal"];
-			return new()
-			{
-				Origin = origin,
-				Direction = direction.Normalized(),
-				Position = hitPos,
-				Normal = normal,
-				Distance = (origin - hitPos).Length(),
-				Instance = instance,
-			};
+			if (hit.Instance is not Physical p || (p.RayPassthrough & passthroughMask) == 0) return hit;
+			ExcludeHit(excluded, collider, p);
 		}
 
 		return null;
@@ -326,44 +346,13 @@ public sealed partial class Environment : Instance
 	[ScriptMethod]
 	public RayResult[] RaycastAll(Vector3 origin, Vector3 direction, float maxDistance = 1000, Instance[]? ignoreList = null)
 	{
-		PhysicsDirectSpaceState3D spaceState = Root.World3D.DirectSpaceState;
-		Godot.Collections.Array<Rid> ignoreRids = [];
+		Godot.Collections.Array<Rid> excluded = GetExcluded(ignoreList);
 		List<RayResult> rayResults = [];
 
-		if (ignoreList != null)
+		while (CastRay(origin, direction, maxDistance, excluded, out RayResult hit, out Rid collider))
 		{
-			ignoreRids = PhysicalsToArray(ignoreList);
-		}
-
-		while (true)
-		{
-			Godot.Collections.Dictionary result = spaceState.IntersectRay(new PhysicsRayQueryParameters3D
-			{
-				From = origin,
-				To = origin + direction.Normalized() * maxDistance,
-				CollideWithAreas = true,
-				CollideWithBodies = true,
-				Exclude = ignoreRids
-			});
-
-			if (result.Count == 0)
-				break;
-
-			Vector3 hitPos = (Vector3)result["position"];
-			Vector3 normal = (Vector3)result["normal"];
-			Rid colliderRid = (Rid)result["rid"];
-			ignoreRids.Add(colliderRid);
-			Node collider = (Node)(GodotObject)result["collider"];
-
-			rayResults.Add(new()
-			{
-				Origin = origin,
-				Direction = direction.Normalized(),
-				Position = hitPos,
-				Normal = normal,
-				Distance = (origin - hitPos).Length(),
-				Instance = ColliderToInstance(collider)
-			});
+			rayResults.Add(hit);
+			ExcludeHit(excluded, collider, hit.Instance);
 		}
 
 		return [.. rayResults];
@@ -372,57 +361,14 @@ public sealed partial class Environment : Instance
 	[ScriptMethod]
 	public RayResult[] RaycastGather(Vector3 origin, Vector3 direction, float maxDistance = 10000f, Instance[]? ignoreList = null, uint passthroughMask = 0)
 	{
-		PhysicsDirectSpaceState3D spaceState = Root.World3D.DirectSpaceState;
-		Godot.Collections.Array<Rid> ignoreRids = [];
+		Godot.Collections.Array<Rid> excluded = GetExcluded(ignoreList);
 		List<RayResult> rayResults = [];
-		Instance? prevInstance = null;
 
-		if (ignoreList != null)
+		while (CastRay(origin, direction, maxDistance, excluded, out RayResult hit, out Rid collider))
 		{
-			ignoreRids = PhysicalsToArray(ignoreList);
-		}
-
-		PhysicsRayQueryParameters3D query = new()
-		{
-			From = origin,
-			To = origin + direction.Normalized() * maxDistance,
-			CollideWithAreas = true,
-			CollideWithBodies = true,
-		};
-
-		while (true)
-		{
-			query.Exclude = ignoreRids;
-			Godot.Collections.Dictionary result = spaceState.IntersectRay(query);
-
-			if (result.Count == 0) break;
-
-			Node collider = (Node)(GodotObject)result["collider"];
-			Instance? instance = ColliderToInstance(collider);
-			Rid colliderRid = (Rid)result["rid"];
-			ignoreRids.Add(colliderRid);
-
-			// possibly janky workaround for CanCollide=true parts being hit twice
-			if (instance != null && instance == prevInstance) continue;
-			prevInstance = instance;
-
-			Vector3 hitPos = (Vector3)result["position"];
-			Vector3 normal = (Vector3)result["normal"];
-			rayResults.Add(new()
-			{
-				Origin = origin,
-				Direction = direction.Normalized(),
-				Position = hitPos,
-				Normal = normal,
-				Distance = (origin - hitPos).Length(),
-				Instance = instance,
-			});
-
-			if (instance is Physical p)
-			{
-				if ((p.RayPassthrough & passthroughMask) != 0) continue;
-			}
-			break;
+			rayResults.Add(hit);
+			if (hit.Instance is not Physical p || (p.RayPassthrough & passthroughMask) == 0) break;
+			ExcludeHit(excluded, collider, p);
 		}
 
 		return [.. rayResults];
@@ -448,17 +394,9 @@ public sealed partial class Environment : Instance
 	[ScriptMethod]
 	public Instance[] OverlapSphere(Vector3 origin, float radius, Instance[]? ignoreList = null)
 	{
-		Transform3D t = new(Basis.Identity, origin);
+		using SphereShape3D shape = new() { Radius = radius / 2 };
 
-		PhysicsShapeQueryParameters3D query = new()
-		{
-			Shape = new SphereShape3D() { Radius = radius / 2 },
-			Transform = t,
-			CollideWithAreas = true,
-			CollideWithBodies = true
-		};
-
-		return PerformOverlap(ignoreList, query);
+		return PerformOverlap(ignoreList, shape, new(Basis.Identity, origin));
 	}
 
 	[ScriptMethod]
@@ -473,32 +411,30 @@ public sealed partial class Environment : Instance
 		t.Basis = basis;
 		t = t.Scaled(Vector3.One);
 
-		PhysicsShapeQueryParameters3D query = new()
-		{
-			Shape = new BoxShape3D() { Size = size },
-			Transform = t,
-			CollideWithAreas = true,
-			CollideWithBodies = true
-		};
+		using BoxShape3D shape = new() { Size = size };
 
-		return PerformOverlap(ignoreList, query);
+		return PerformOverlap(ignoreList, shape, t);
 	}
 
-	private Instance[] PerformOverlap(Instance[]? ignoreList, PhysicsShapeQueryParameters3D query)
+	private Instance[] PerformOverlap(Instance[]? ignoreList, Shape3D shape, Transform3D transform)
 	{
-		PhysicsDirectSpaceState3D spaceState = Root.World3D.DirectSpaceState;
-		if (ignoreList != null)
+		Godot.Collections.Array<Rid> excluded = GetExcluded(ignoreList);
+		using PhysicsShapeQueryParameters3D query = new()
 		{
-			query.Exclude = PhysicalsToArray(ignoreList);
-		}
+			Shape = shape,
+			Transform = transform,
+			CollideWithAreas = true,
+			CollideWithBodies = true,
+			Exclude = excluded
+		};
 
-		Godot.Collections.Array<Godot.Collections.Dictionary> results = spaceState.IntersectShape(query, MaxOverlaps);
+		Godot.Collections.Array<Godot.Collections.Dictionary> results = Root.World3D.DirectSpaceState.IntersectShape(query, MaxOverlaps);
 		HashSet<Instance> intersects = [];
 
 		foreach (Godot.Collections.Dictionary result in results)
 		{
-			Node collider = (Node)(GodotObject)result["collider"];
-			Instance? i = ColliderToInstance(collider);
+			Instance? i = ColliderToInstance((Node)result[HitKeys.Collider].AsGodotObject());
+			result.Dispose();
 
 			if (i != null)
 			{
@@ -512,12 +448,16 @@ public sealed partial class Environment : Instance
 	[ScriptMethod]
 	public RayResult[] Spherecast(Vector3 origin, float radius, Vector3 direction, float maxDistance = 1000f, Instance[]? ignoreList = null, int maxResults = 1)
 	{
-		return PerformShapecast(new SphereShape3D() { Radius = radius }, new(Basis.Identity, origin), direction, maxDistance, ignoreList, maxResults);
+		using SphereShape3D shape = new() { Radius = radius };
+
+		return PerformShapecast(shape, new(Basis.Identity, origin), direction, maxDistance, ignoreList, maxResults);
 	}
 
 	private RayResult[] PerformBoxcast(Vector3 size, Transform3D transform, Vector3 direction, float maxDistance, Instance[]? ignoreList, int maxResults)
 	{
-		return PerformShapecast(new BoxShape3D() { Size = size }, transform, direction, maxDistance, ignoreList, maxResults);
+		using BoxShape3D shape = new() { Size = size };
+
+		return PerformShapecast(shape, transform, direction, maxDistance, ignoreList, maxResults);
 	}
 
 	[ScriptMethod]
@@ -535,16 +475,11 @@ public sealed partial class Environment : Instance
 	private RayResult[] PerformShapecast(Resource shape, Transform3D transform, Vector3 direction, float maxDistance, Instance[]? ignoreList, int maxResults)
 	{
 		PhysicsDirectSpaceState3D spaceState = Root.World3D.DirectSpaceState;
-		Godot.Collections.Array<Rid> ignoreRids = [];
-
-		if (ignoreList != null)
-		{
-			ignoreRids = PhysicalsToArray(ignoreList);
-		}
+		Godot.Collections.Array<Rid> excluded = GetExcluded(ignoreList);
 
 		Vector3 motion = direction.Normalized() * maxDistance;
 
-		PhysicsShapeQueryParameters3D query = new()
+		using PhysicsShapeQueryParameters3D query = new()
 		{
 			Shape = shape,
 			Motion = motion,
@@ -557,7 +492,7 @@ public sealed partial class Environment : Instance
 		while (results.Count < maxResults)
 		{
 			query.Transform = transform;
-			query.Exclude = ignoreRids;
+			query.Exclude = excluded;
 
 			// where do we hit?
 			float[] fractions = spaceState.CastMotion(query);
@@ -566,18 +501,16 @@ public sealed partial class Environment : Instance
 
 			// what do we hit?
 			query.Transform = transform.Translated(motion * (collisionFraction + 1e-5f));
-			Godot.Collections.Dictionary result = spaceState.GetRestInfo(query);
+			using Godot.Collections.Dictionary result = spaceState.GetRestInfo(query);
 			if (result.Count == 0) break;
 
-			Rid colliderRid = (Rid)result["rid"];
-			ignoreRids.Add(colliderRid);
-
 			// GetRestInfo doesn't provide the collider, grab it manually
-			Node collider = (Node)GodotObject.InstanceFromId((ulong)result["collider_id"])!;
+			Node collider = (Node)GodotObject.InstanceFromId(result[HitKeys.ColliderId].AsUInt64())!;
 			Instance? instance = ColliderToInstance(collider);
+			ExcludeHit(excluded, result[HitKeys.Rid].AsRid(), instance);
 
-			Vector3 hitPos = (Vector3)result["point"];
-			Vector3 normal = (Vector3)result["normal"];
+			Vector3 hitPos = result[HitKeys.Point].AsVector3();
+			Vector3 normal = result[HitKeys.Normal].AsVector3();
 			results.Add(new()
 			{
 				Origin = transform.Origin,
@@ -662,39 +595,32 @@ public sealed partial class Environment : Instance
 		return NavigationServer3D.MapGetClosestPoint(Root.World3D.NavigationMap, toPoint);
 	}
 
-	private static Godot.Collections.Array<Rid> PhysicalsToArray(Instance[] instance)
+	private Godot.Collections.Array<Rid> GetExcluded(Instance[]? ignoreList)
 	{
-		Godot.Collections.Array<Rid> rids = [];
-		foreach (Instance inst in instance)
+		_excluded ??= [];
+		_excluded.Clear();
+		foreach (Instance instance in ignoreList ?? [])
 		{
-			if (inst is Physical p)
-			{
-				rids.AddRange(p.GetRids());
-			}
-
-#if CREATOR
-			if (inst is Dynamic dyn && dyn.HasBound)
-			{
-				rids.Add(dyn.GetBoundRid());
-			}
-#endif
-
-			foreach (Instance child in inst.GetDescendants())
-			{
-				if (child is Physical pc)
-				{
-					rids.AddRange(pc.GetRids());
-				}
-
-#if CREATOR
-				if (child is Dynamic dync && dync.HasBound)
-				{
-					rids.Add(dync.GetBoundRid());
-				}
-#endif
-			}
+			AddRidsOfTree(instance, _excluded);
 		}
-		return rids;
+		return _excluded;
+	}
+
+	private static void AddRidsOfTree(Instance instance, Godot.Collections.Array<Rid> rids)
+	{
+		(instance as Physical)?.AddRids(rids);
+
+#if CREATOR
+		if (instance is Dynamic { HasBound: true } dyn)
+		{
+			rids.Add(dyn.GetBoundRid());
+		}
+#endif
+
+		foreach (Instance child in instance.Children)
+		{
+			AddRidsOfTree(child, rids);
+		}
 	}
 
 	public struct RayResult : IScriptObject

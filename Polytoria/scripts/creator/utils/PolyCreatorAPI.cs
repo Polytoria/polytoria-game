@@ -9,7 +9,6 @@ using Polytoria.Utils;
 using System;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Security.Authentication;
 using System.Threading.Tasks;
 
@@ -53,7 +52,7 @@ public static class PolyCreatorAPI
 		if (!IsUserAuthenticated) throw new AuthenticationException("User authentication required");
 		using HttpResponseMessage msg = await _client.GetAsync(Globals.ApiEndpoint.PathJoin("/v1/creator/get-places"));
 		msg.EnsureSuccessStatusCode();
-		return await msg.Content.ReadFromJsonAsync(CreatorAPIGenerationContext.Default.CreatorPlaceItemArray) ?? [];
+		return await PTHttpClient.ReadJsonAsync(msg.Content, CreatorAPIGenerationContext.Default.CreatorPlaceItemArray) ?? [];
 	}
 
 	public static async Task<CreatorPublishResponse> UploadWorld(byte[] placeData, int placeID = 0, string mainWorldPath = "")
@@ -73,7 +72,7 @@ public static class PolyCreatorAPI
 
 		using HttpResponseMessage msg = await _client.PostAsync(Globals.ApiEndpoint.PathJoin("/v1/creator/upload-place"), form);
 		msg.EnsureSuccessStatusCode();
-		return await msg.Content.ReadFromJsonAsync(CreatorAPIGenerationContext.Default.CreatorPublishResponse);
+		return await PTHttpClient.ReadJsonAsync(msg.Content, CreatorAPIGenerationContext.Default.CreatorPublishResponse);
 	}
 
 	public static async Task<CreatorPublishResponse> UploadModel(byte[] modelData, int modelId = 0)
@@ -92,6 +91,6 @@ public static class PolyCreatorAPI
 
 		using HttpResponseMessage msg = await _client.PostAsync(Globals.ApiEndpoint.PathJoin("/v1/creator/upload-model"), form);
 		msg.EnsureSuccessStatusCode();
-		return await msg.Content.ReadFromJsonAsync(CreatorAPIGenerationContext.Default.CreatorPublishResponse);
+		return await PTHttpClient.ReadJsonAsync(msg.Content, CreatorAPIGenerationContext.Default.CreatorPublishResponse);
 	}
 }

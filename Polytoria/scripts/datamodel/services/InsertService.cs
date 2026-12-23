@@ -108,17 +108,17 @@ public sealed partial class InsertService : Instance
 		using HttpResponseMessage msg = await _httpClient.GetAsync(Globals.ApiEndpoint.PathJoin("/v1/models/get-model?id=" + id));
 		byte[] modelBytes = await msg.Content.ReadAsByteArrayAsync();
 
+		ParsedModel parsedModel = await DatamodelLoader.ParseModel(modelBytes);
+
 		if (optionalName != null)
 		{
-			string importFolderName = await DatamodelLoader.GetImportFolderName(modelBytes);
-
-			if (Root.LinkedSession.FileExists(Globals.ToolboxFolderName + "/" + importFolderName + "/"))
+			if (Root.LinkedSession.FileExists(Globals.ToolboxFolderName + "/" + parsedModel.Name + "/"))
 			{
-				if (!await CreatorService.Interface.PromptConfirmation(importFolderName + " already exists, do you want to update it?")) return null;
+				if (!await CreatorService.Interface.PromptConfirmation(parsedModel.Name + " already exists, do you want to update it?")) return null;
 			}
 		}
 
-		Instance? model = await DatamodelLoader.LoadModelBytes(Root, modelBytes, Root.TemporaryContainer, optionalName);
+		Instance? model = await DatamodelLoader.LoadParsedModel(Root, parsedModel, Root.TemporaryContainer, optionalName);
 		return model;
 	}
 #endif

@@ -5,7 +5,6 @@
 using Godot;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text;
 using static Polytoria.Scripting.LogDispatcher;
 
@@ -48,7 +47,7 @@ public partial class DebugConsole : Control
 	private readonly HashSet<LogFromEnum> _sourceFilters = [LogFromEnum.None, LogFromEnum.Client, LogFromEnum.Server, LogFromEnum.Addon];
 
 
-	// How many logs from the unfiltered list have been rendered
+	// How many logs from the unfiltered list have been rendered or skipped by the filters
 	private int _lastRenderedIndex = 0;
 	private bool _needsFullRebuild = false;
 	private bool _hasPendingAppend = false;
@@ -143,7 +142,6 @@ public partial class DebugConsole : Control
 	private void OnSearch()
 	{
 		SearchQuery = _searchEdit.Text;
-		// Search always requires a full rebuild, filtered view can't be incrementally appended
 		ForceFullRebuild();
 	}
 
@@ -207,39 +205,17 @@ public partial class DebugConsole : Control
 	public void NewLog(LogData data)
 	{
 		data.LoggedAt = DateTime.Now;
-
-
-
-
-		// Binary search insertion to maintain sorted order
-		var index = _logs.BinarySearch(data, Comparer<LogData>.Create((a, b) => a.LoggedAt.CompareTo(b.LoggedAt)));
-		if (index < 0) index = ~index;
-		_logs.Insert(index, data);
+		_logs.Add(data);
 
 		// Trim old logs if exceeding limit
 		if (_logs.Count > MaxLogLength)
 		{
 			_logs.RemoveRange(0, MaxLogLength / 4);
 			ForceFullRebuild();
-			return;
 		}
-
-		// Check for active Filter
-		if (IsSearching || _typeFilters.Count < 3 || _sourceFilters.Count < 4)
-		{
-			ForceFullRebuild();
-
-		}
-
-
-
-
 		else
 		{
-			if (IsVisibleInTree())
-				AppendSingleLog(data);
-			else
-				_hasPendingAppend = true;
+			_hasPendingAppend = true;
 		}
 	}
 
@@ -262,8 +238,12 @@ public partial class DebugConsole : Control
 	private void AppendPendingLogs()
 	{
 		for (var i = _lastRenderedIndex; i < _logs.Count; i++)
-			AppendSingleLog(_logs[i]);
+		{
+			if (IsShown(_logs[i]))
+				AppendSingleLog(_logs[i]);
+		}
 
+		_lastRenderedIndex = _logs.Count;
 		_hasPendingAppend = false;
 	}
 
@@ -272,32 +252,24 @@ public partial class DebugConsole : Control
 		_textBuilder.Clear();
 		BuildLogLine(_textBuilder, item);
 		_richLabel.AppendText(_textBuilder.ToString());
-		_lastRenderedIndex++;
+	}
+
+	private bool IsShown(LogData item)
+	{
+		return _typeFilters.Contains(item.LogType)
+			&& _sourceFilters.Contains(item.LogFrom)
+			&& (!IsSearching || item.Content.Find(SearchQuery, caseSensitive: false) != -1);
 	}
 
 	private void FullRebuild()
 	{
 		_textBuilder.Clear();
 
-		IEnumerable<LogData> logsToShow = _logs.Where(l =>
+		foreach (var item in _logs)
 		{
-			if (!_typeFilters.Contains(l.LogType))
-				return false;
-
-			if (!_sourceFilters.Contains(l.LogFrom))
-				return false;
-
-			if (!IsSearching)
-			{
-				return true;
-			}
-
-			return (l.Content.Find(SearchQuery, caseSensitive: false) != -1);
-
-		});
-
-		foreach (var item in logsToShow)
-			BuildLogLine(_textBuilder, item);
+			if (IsShown(item))
+				BuildLogLine(_textBuilder, item);
+		}
 
 		_richLabel.Text = _textBuilder.ToString();
 

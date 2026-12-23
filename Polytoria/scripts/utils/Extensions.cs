@@ -41,6 +41,28 @@ public static class Node3DExtension
 	}
 }
 
+public static class Texture2DExtension
+{
+	private const string AlphaModeMeta = "alpha_mode";
+
+	/// <summary>
+	/// Store the alpha mode of the image this texture was created from, so that it doesn't have to be read back
+	/// </summary>
+	public static void SetAlphaMode(this Texture2D texture, Image.AlphaMode alphaMode)
+	{
+		texture.SetMeta(AlphaModeMeta, (int)alphaMode);
+	}
+
+	public static Image.AlphaMode GetAlphaMode(this Texture2D texture)
+	{
+		if (!texture.HasMeta(AlphaModeMeta) && texture.GetImage() is Image image)
+		{
+			texture.SetAlphaMode(image.DetectAlpha());
+		}
+		return (Image.AlphaMode)texture.GetMeta(AlphaModeMeta, (int)Image.AlphaMode.None).AsInt32();
+	}
+}
+
 public static class Vector3Extension
 {
 	public static Vector3 Pow(this Vector3 vector, float exponent)
@@ -256,7 +278,17 @@ public static class StringExtension
 		if (string.IsNullOrEmpty(s))
 			return s;
 
-		return new string([.. s.Where(c => char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || c == '_' || c == '-')]);
+		foreach (char c in s)
+		{
+			if (!IsNameChar(c)) return new string([.. s.Where(IsNameChar)]);
+		}
+
+		return s;
+	}
+
+	private static bool IsNameChar(char c)
+	{
+		return char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || c == '_' || c == '-';
 	}
 }
 

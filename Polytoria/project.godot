@@ -1643,7 +1643,6 @@ textures/vram_compression/import_etc2_astc=true
 lights_and_shadows/directional_shadow/size.mobile=512
 reflections/sky_reflections/ggx_samples.mobile=2
 anti_aliasing/quality/msaa_3d=2
-limits/global_shader_variables/buffer_size=524288
 environment/defaults/default_clear_color=Color(0.15, 0.15, 0.15, 1)
 occlusion_culling/use_occlusion_culling=true
 mesh_lod/lod_change/threshold_pixels=0.0

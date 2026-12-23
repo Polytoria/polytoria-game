@@ -12,4 +12,19 @@ function Entry()
 
 	wait(0)
 	assert(passes)
+
+	-- A function passed through the event gets exactly the given arguments
+	local functions: BindableEvent = BindableEvent.New(Environment)
+	local counts = {}
+
+	functions.Invoked:Connect(function(f)
+		f()
+		f(1)
+		f(1, nil, 3)
+	end)
+	functions:Invoke(function(...)
+		table.insert(counts, select("#", ...))
+	end)
+	wait(0)
+	assert(table.concat(counts, ",") == "0,1,3")
 end

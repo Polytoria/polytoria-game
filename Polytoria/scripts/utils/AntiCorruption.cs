@@ -105,7 +105,7 @@ public static class AntiCorruption
 		[CallerArgumentExpression(nameof(value))] string? paramName = null
 	) where T : INumber<T>
 	{
-		if (value != T.Zero)
+		if (value == T.Zero)
 			throw new ArgumentException($"{paramName} must be non-zero.", paramName);
 	}
 

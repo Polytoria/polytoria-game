@@ -83,11 +83,13 @@ internal sealed class AutoOwnership
 			}
 		}
 
+		if (players.Length == 0 && _autoOwned.Count == 0) return;
+
 		foreach (RigidBody body in _autoOwnables)
 		{
+			if (players.Length == 0 && body.NetTransformAuthority == 1) continue;
 			if (!body.NetworkOwnershipAuto || body.Anchored || body.PhysicalRoot != null || body.IsHidden || !body.ExistInNetwork) continue;
 			if (now - body.NetTransformAuthorityChangedAt < OwnershipMinHold || now - body.LastServerPush < ServerPushHold) continue;
-			if (body.HasConstantForce) continue;
 
 			Vector3 position = body.GetGlobalPosition();
 			int owner = 1;
@@ -112,7 +114,8 @@ internal sealed class AutoOwnership
 				owner = body.NetTransformAuthority;
 			}
 			if (owner != body.NetTransformAuthority &&
-				(!auto || ownerDistance < OwnershipRestRadius || !(body.NetTransformAuthority == 1 ? body.IsAsleep : body.IsNetResting)))
+				(!auto || ownerDistance < OwnershipRestRadius || !(body.NetTransformAuthority == 1 ? body.IsAsleep : body.IsNetResting)) &&
+				!body.HasConstantForce)
 			{
 				_ownerChanges.Add((body, owner));
 				if (body.NetTransformAuthority != 1) _autoOwned[body.NetTransformAuthority]--;
