@@ -21,25 +21,25 @@ public partial class Animator : Instance
 
 	private AnimationNodeBlendTree _blendTreeRoot = null!;
 	private AnimationNodeBlendTree _blendTree = null!;
-	private AnimationNodeBlend2? _dynBlend = null!;
+	private AnimationNodeBlend2? _dynBlend;
 	private AnimationNodeStateMachine _dynTrack = null!;
 	private AnimationNodeStateMachinePlayback _dynPlayback = null!;
 	private static readonly StringName DynBlendPath = "parameters/DynBlend/blend_amount";
 	private static readonly Dictionary<string, StringName> _oneShotActiveParams = [];
-	private float _targetDynBlendValue = 0f;
-	public HashSet<string> AnimationList = [];
-	public Dictionary<string, MeshAnimationAsset> AnimationAssetList = [];
+	private float _targetDynBlendValue;
+	public readonly HashSet<string> AnimationList = [];
+	//public Dictionary<string, MeshAnimationAsset> AnimationAssetList = []; // see OnPeerPreInit
 
 	private string _lastNodeName = null!;
 	private string _lastNodeNameInDynState = null!;
-	private bool _hasDynBlend = false;
+	private bool _hasDynBlend;
 
 	private string? _currentOneShot;
 	private string? _pendingOneShot;
 
-	private bool _queuePostAnimationImport = false;
-	private readonly HashSet<string> _impluseOneShots = [];
-	private int _customAnimCounter = 0;
+	private bool _queuePostAnimationImport;
+	private readonly HashSet<string> _impulseOneShots = [];
+	private int _customAnimCounter;
 
 	public float BlendSpeed = 10f;
 
@@ -135,7 +135,7 @@ public partial class Animator : Instance
 
 	internal void AnimatorInit()
 	{
-		AnimationTree ??= GDNode.GetNode<AnimationTree>("AnimationTree");
+		AnimationTree = GDNode.GetNode<AnimationTree>("AnimationTree");
 		// Get the TreeRoot
 		if (AnimationTree.TreeRoot is not AnimationNodeBlendTree tree)
 		{
@@ -211,9 +211,7 @@ public partial class Animator : Instance
 	public override void Process(double delta)
 	{
 		base.Process(delta);
-		if (_dynBlend == null || AnimationTree == null)
-			return;
-		if (!Node.IsInstanceValid(AnimationTree)) return;
+		if (_dynBlend == null || AnimationTree == null || !Node.IsInstanceValid(AnimationTree)) return;
 
 		// Smooth step toward target
 		float currentValue = (float)AnimationTree.Get(DynBlendPath);
@@ -298,7 +296,7 @@ public partial class Animator : Instance
 		_customAnimCounter++;
 		AnimationLibrary? prevLib = null;
 		string internalKey = "custom_" + _customAnimCounter;
-		AnimationAssetList.Add(key, asset);
+		//AnimationAssetList.Add(key, asset); // see OnPeerPreInit
 		asset.LinkTo(this);
 
 		// TODO: Untangle this so it allows for delete animation
@@ -356,7 +354,7 @@ public partial class Animator : Instance
 		asset.LoadResource();
 	}
 
-	internal void ImportAnimationRaw(string animationKey, string animationName, Godot.Animation.LoopModeEnum loopMode = Godot.Animation.LoopModeEnum.Linear)
+	internal void ImportAnimationRaw(string animationKey, string animationName, Animation.LoopModeEnum loopMode = Animation.LoopModeEnum.Linear)
 	{
 		string filteredAnimKey = animationKey.Replace('/', '_');
 		if (_dynTrack.HasNode(filteredAnimKey))
@@ -387,7 +385,7 @@ public partial class Animator : Instance
 		});
 	}
 
-	internal void ImportOneShotAnimationRaw(string animationKey, string animationName, bool impluse = false)
+	internal void ImportOneShotAnimationRaw(string animationKey, string animationName, bool impulse = false)
 	{
 		string oneshotKey = animationKey.Replace('/', '_') + "_oneshot";
 		string animKey = animationKey.Replace('/', '_') + "_anim";
@@ -402,13 +400,13 @@ public partial class Animator : Instance
 
 		AnimationNodeBlendTree targetTree = _blendTreeRoot;
 
-		if (!impluse)
+		if (!impulse)
 		{
 			targetTree = _blendTree;
 		}
 		else
 		{
-			_impluseOneShots.Add(animationKey);
+			_impulseOneShots.Add(animationKey);
 		}
 
 		// Animation -> OneShot
@@ -419,7 +417,7 @@ public partial class Animator : Instance
 
 		// Disconnect previous output
 		targetTree.DisconnectNode("output", 0);
-		if (!impluse)
+		if (!impulse)
 		{
 			// OneShot -> Last node in DynState
 			targetTree.ConnectNode(oneshotKey, 0, _lastNodeNameInDynState);
@@ -429,10 +427,10 @@ public partial class Animator : Instance
 			// OneShot -> Last node
 			targetTree.ConnectNode(oneshotKey, 0, _lastNodeName);
 		}
-		// Oneshot -> output
+		// OneShot -> output
 		targetTree.ConnectNode("output", 0, oneshotKey);
 
-		Godot.Animation anim = AnimationTree.GetAnimation(animationName);
+		var anim = AnimationTree.GetAnimation(animationName);
 		animationOneShot.FilterEnabled = true;
 
 		// Filter only nodes that have at least one track with more than 1 key
@@ -444,7 +442,7 @@ public partial class Animator : Instance
 			}
 		}
 
-		if (impluse)
+		if (impulse)
 		{
 			_lastNodeName = oneshotKey;
 		}
@@ -484,7 +482,7 @@ public partial class Animator : Instance
 		string[] anims = AnimationTree.GetAnimationList();
 		foreach (string animName in anims)
 		{
-			Godot.Animation anim = AnimationTree.GetAnimation(animName);
+			Animation anim = AnimationTree.GetAnimation(animName);
 			for (int i = 0; i < anim.GetTrackCount(); i++)
 			{
 				string path = anim.TrackGetPath(i).ToString();
@@ -546,7 +544,7 @@ public partial class Animator : Instance
 		string filteredAnimKey = animationKey.Replace('/', '_');
 
 		string oneshotPath = "parameters/" + filteredAnimKey + "_oneshot";
-		if (!_impluseOneShots.Contains(animationKey))
+		if (!_impulseOneShots.Contains(animationKey))
 		{
 			// Non impluse animation
 			oneshotPath = "parameters/DynBlendTree/" + filteredAnimKey + "_oneshot";
