@@ -17,7 +17,7 @@ public sealed partial class Environment : Instance
 {
 	private const int MaxOverlaps = 2048;
 
-	// Array of spawnpioints
+	// Array of spawnpoints
 	public List<Entity> SpawnPoints = [];
 
 	private bool _navBaking = false;
@@ -620,7 +620,7 @@ public sealed partial class Environment : Instance
 		// Build navigation mesh
 		foreach (Instance i in GetDescendants())
 		{
-			if (i is Part part && part.CanCollide is true)
+			if (i is Part part && part.CanCollide)
 			{
 				StaticBody3D staticBody = new();
 				_navRegion.AddChild(staticBody);
@@ -634,7 +634,7 @@ public sealed partial class Environment : Instance
 				collisionShape.GlobalTransform = part.GetGlobalTransform();
 
 			}
-			else if (i is Mesh m && m.CanCollide is true)
+			else if (i is Mesh m && m.CanCollide)
 			{
 				Node3D md = (Node3D)m.GDNode.Duplicate();
 				_navRegion.AddChild(md);
