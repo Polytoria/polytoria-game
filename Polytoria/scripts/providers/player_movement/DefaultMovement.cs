@@ -229,7 +229,9 @@ public class DefaultMovement : IPlayerMovement
 
 		Target.ApplyInternalVelocity(Target.CharacterVelocity);
 		Target.CharBody3D.Velocity = Target.CharacterVelocity;
+		float altitudeBefore = Target.CharBody3D.GlobalPosition.Dot(vertical);
 		Target.CharBody3D.MoveAndSlide();
+		Target.TrackSnapDrop(altitudeBefore, isOnFloor);
 
 		if (isOnFloor && Target.IsMoving && !Target.IsClimbing && !Target.IsSitting)
 		{
