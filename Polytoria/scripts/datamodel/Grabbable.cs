@@ -76,8 +76,8 @@ public partial class Grabbable : Instance
 
 	[ScriptProperty] public Player? Dragger { get; private set; }
 	[ScriptProperty] public PTFunction? PermissionPredicate { get; set; }
-	[ScriptProperty] public PTSignal<Player> Grabbed { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Player> Released { get; private set; } = new();
+	[ScriptProperty] public PTSignal<Player> Grabbed { get; } = new();
+	[ScriptProperty] public PTSignal<Player> Released { get; } = new();
 
 	public override void EnterTree()
 	{
