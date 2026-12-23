@@ -14,10 +14,9 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class Grabbable : Instance
 {
-	private bool _dragging = false;
-	private Physical? _parent = null!;
+	private bool _dragging;
+	private Physical? _parent;
 
-	private Player? _dragger;
 	private bool _parentOwnershipAuto = true;
 
 	[Editable, ScriptProperty, DefaultValue(10)]
@@ -75,7 +74,7 @@ public partial class Grabbable : Instance
 		}
 	} = GrabbablePermissionModeEnum.Everyone;
 
-	[ScriptProperty] public Player? Dragger => _dragger;
+	[ScriptProperty] public Player? Dragger { get; private set; }
 	[ScriptProperty] public PTFunction? PermissionPredicate { get; set; }
 	[ScriptProperty] public PTSignal<Player> Grabbed { get; private set; } = new();
 	[ScriptProperty] public PTSignal<Player> Released { get; private set; } = new();
@@ -94,7 +93,7 @@ public partial class Grabbable : Instance
 
 	public override void ExitTree()
 	{
-		_dragger?.ReleaseGrabbing();
+		Dragger?.ReleaseGrabbing();
 		_parent?.Clicked.Disconnect(OnClicked);
 		_parent?.MouseEnter.Disconnect(OnMouseEnter);
 		_parent?.MouseExit.Disconnect(OnMouseExit);
@@ -111,7 +110,7 @@ public partial class Grabbable : Instance
 
 	public override void PreDelete()
 	{
-		if (_dragging && _dragger == Root.Players.LocalPlayer)
+		if (_dragging && Dragger == Root.Players.LocalPlayer)
 		{
 			Root.PlayerGUI.SetCursorShape(Control.CursorShape.Arrow);
 		}
@@ -149,7 +148,7 @@ public partial class Grabbable : Instance
 
 	private async void OnClicked(Player by)
 	{
-		if (_dragger != null) return;
+		if (Dragger != null) return;
 		if (_parent != null)
 		{
 			// Check grabbable range
@@ -187,9 +186,9 @@ public partial class Grabbable : Instance
 
 	private void GiveDragTo(Player plr)
 	{
-		if (_parent == null || _dragger != null) return;
-		_dragger = plr;
-		_dragger.SetGrabbing(_parent);
+		if (_parent == null || Dragger != null) return;
+		Dragger = plr;
+		Dragger.SetGrabbing(_parent);
 		_parentOwnershipAuto = _parent.NetworkOwnershipAuto;
 		_parent.SetNetworkAuthority(plr);
 		Grabbed.Invoke(plr);
@@ -211,13 +210,13 @@ public partial class Grabbable : Instance
 
 	internal void InternalGiveGrab()
 	{
-		_dragger = Root.Players.LocalPlayer;
+		Dragger = Root.Players.LocalPlayer;
 		if (_parent != null)
 		{
-			_dragger.SetGrabbing(_parent);
+			Dragger.SetGrabbing(_parent);
 		}
 		_dragging = true;
-		Grabbed.Invoke(_dragger);
+		Grabbed.Invoke(Dragger);
 		Root.PlayerGUI.SetCursorShape(Control.CursorShape.CanDrop);
 	}
 
@@ -226,7 +225,7 @@ public partial class Grabbable : Instance
 	{
 		Player? p = Root.Players.GetPlayerFromPeerID(RemoteSenderId);
 
-		if (p == _dragger)
+		if (p == Dragger)
 		{
 			InternalReleaseDrag();
 
@@ -250,20 +249,20 @@ public partial class Grabbable : Instance
 	private void InternalReleaseDrag()
 	{
 		_dragging = false;
-		_dragger?.ReleaseGrabbing();
-		_dragger = null;
+		Dragger?.ReleaseGrabbing();
+		Dragger = null;
 		Released.Invoke();
 	}
 
 	public override void PhysicsProcess(double delta)
 	{
 		if (Parent == null) return;
-		if (_dragger == null) return;
+		if (Dragger == null) return;
 
 		// Set to null when deleted
-		if (_dragger.IsDeleted)
+		if (Dragger.IsDeleted)
 		{
-			_dragger = null;
+			Dragger = null;
 			if (Root.Network.IsServer && _parent != null)
 			{
 				_parent.NetworkOwnershipAuto = _parentOwnershipAuto;
@@ -303,7 +302,7 @@ public partial class Grabbable : Instance
 
 					if (targetPos == null) return;
 
-					Vector3 anchorPos = _dragger.Position;
+					Vector3 anchorPos = Dragger.Position;
 					Vector3 direction = targetPos.Value - anchorPos;
 					float distance = direction.Length();
 
