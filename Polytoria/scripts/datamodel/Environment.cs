@@ -301,10 +301,11 @@ public sealed partial class Environment : Instance
 			ignoreRids.Add(colliderRid);
 
 			Node collider = (Node)(GodotObject)result["collider"];
-			Instance? instance = ColliderToInstance(collider);
-			if (instance is Physical p)
+			int shape = (int)result["shape"];
+			Physical? hit = ColliderToInstance(collider, shape);
+			if (hit is not null)
 			{
-				if ((p.RayPassthrough & passthroughMask) != 0) continue;
+				if ((hit.RayPassthrough & passthroughMask) != 0) continue;
 			}
 
 			Vector3 hitPos = (Vector3)result["position"];
@@ -316,7 +317,7 @@ public sealed partial class Environment : Instance
 				Position = hitPos,
 				Normal = normal,
 				Distance = (origin - hitPos).Length(),
-				Instance = instance,
+				Hit = hit,
 			};
 		}
 
@@ -354,6 +355,7 @@ public sealed partial class Environment : Instance
 			Rid colliderRid = (Rid)result["rid"];
 			ignoreRids.Add(colliderRid);
 			Node collider = (Node)(GodotObject)result["collider"];
+			int shape = (int)result["shape"];
 
 			rayResults.Add(new()
 			{
@@ -362,7 +364,7 @@ public sealed partial class Environment : Instance
 				Position = hitPos,
 				Normal = normal,
 				Distance = (origin - hitPos).Length(),
-				Instance = ColliderToInstance(collider)
+				Hit = ColliderToInstance(collider, shape)
 			});
 		}
 
@@ -398,13 +400,14 @@ public sealed partial class Environment : Instance
 			if (result.Count == 0) break;
 
 			Node collider = (Node)(GodotObject)result["collider"];
-			Instance? instance = ColliderToInstance(collider);
+			int shape = (int)result["shape"];
+			Physical? hit = ColliderToInstance(collider, shape);
 			Rid colliderRid = (Rid)result["rid"];
 			ignoreRids.Add(colliderRid);
 
 			// possibly janky workaround for CanCollide=true parts being hit twice
-			if (instance != null && instance == prevInstance) continue;
-			prevInstance = instance;
+			if (hit != null && hit == prevInstance) continue;
+			prevInstance = hit;
 
 			Vector3 hitPos = (Vector3)result["position"];
 			Vector3 normal = (Vector3)result["normal"];
@@ -415,12 +418,12 @@ public sealed partial class Environment : Instance
 				Position = hitPos,
 				Normal = normal,
 				Distance = (origin - hitPos).Length(),
-				Instance = instance,
+				Hit = hit,
 			});
 
-			if (instance is Physical p)
+			if (hit is not null)
 			{
-				if ((p.RayPassthrough & passthroughMask) != 0) continue;
+				if ((hit.RayPassthrough & passthroughMask) != 0) continue;
 			}
 			break;
 		}
@@ -428,18 +431,16 @@ public sealed partial class Environment : Instance
 		return [.. rayResults];
 	}
 
-	private static Instance? ColliderToInstance(Node collider)
+	internal static Physical? ColliderToInstance(Node collider, int shape)
 	{
-		Instance? instance = null;
+		Physical? instance = null;
 
-		if (collider is Area3D a3d)
+		if (collider is CollisionObject3D col)
 		{
-			instance = Physical.GetPhysicalFromCollider(a3d);
-		}
-
-		if (collider is PhysicsBody3D r)
-		{
-			instance = (Instance?)GetNetObjFromProxy(r);
+			CollisionShape3D colshape = (CollisionShape3D)col.ShapeOwnerGetOwner(col.ShapeFindOwner(shape));
+			Physical? p = null;
+			Physical.ShapeToPhysical.TryGetValue(colshape, out p);
+			instance = p;
 		}
 
 		return instance;
@@ -493,12 +494,13 @@ public sealed partial class Environment : Instance
 		}
 
 		Godot.Collections.Array<Godot.Collections.Dictionary> results = spaceState.IntersectShape(query, MaxOverlaps);
-		HashSet<Instance> intersects = [];
+		List<Instance> intersects = [];
 
 		foreach (Godot.Collections.Dictionary result in results)
 		{
 			Node collider = (Node)(GodotObject)result["collider"];
-			Instance? i = ColliderToInstance(collider);
+			int shape = (int)result["shape"];
+			Instance? i = ColliderToInstance(collider, shape);
 
 			if (i != null)
 			{
@@ -574,7 +576,7 @@ public sealed partial class Environment : Instance
 
 			// GetRestInfo doesn't provide the collider, grab it manually
 			Node collider = (Node)GodotObject.InstanceFromId((ulong)result["collider_id"])!;
-			Instance? instance = ColliderToInstance(collider);
+			Physical? instance = ColliderToInstance(collider, (int)result["shape"]);
 
 			Vector3 hitPos = (Vector3)result["point"];
 			Vector3 normal = (Vector3)result["normal"];
@@ -585,7 +587,7 @@ public sealed partial class Environment : Instance
 				Position = hitPos,
 				Normal = normal,
 				Distance = maxDistance * collisionFraction,
-				Instance = instance,
+				Hit = instance,
 			});
 		}
 
@@ -704,7 +706,10 @@ public sealed partial class Environment : Instance
 		[ScriptProperty] public Vector3 Position { get; set; }
 		[ScriptProperty] public Vector3 Normal { get; set; }
 		[ScriptProperty] public float Distance { get; set; }
-		[ScriptProperty] public Instance? Instance { get; set; }
+		[ScriptProperty] public Physical? Hit { get; set; }
+
+		[ScriptProperty, Attributes.Obsolete("Use Hit or Hit.PhysicalRoot instead")]
+		public Physical? Instance => Hit?.PhysicalRoot;
 
 		public override readonly int GetHashCode()
 		{
