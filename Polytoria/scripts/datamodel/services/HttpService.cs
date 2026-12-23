@@ -181,7 +181,7 @@ public sealed partial class HttpService : Instance
 			throw new InvalidOperationException("URL is required");
 		}
 
-		CheckURLPass(data.URL, Root.IsLocalTest);
+		await CheckURLPassAsync(data.URL, Root.IsLocalTest);
 
 		var trusted = IsTrusted(data);
 		if (!RateLimit(trusted))
@@ -269,7 +269,7 @@ public sealed partial class HttpService : Instance
 		return resData;
 	}
 
-	public static void CheckURLPass(string url, bool isLocalTest)
+	public static async Task CheckURLPassAsync(string url, bool isLocalTest)
 	{
 		// Check valid URL
 		if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? parsedUri))
@@ -304,7 +304,7 @@ public sealed partial class HttpService : Instance
 				throw new InvalidOperationException("Access to raw IP addresses is not allowed in production");
 			}
 
-			var addresses = Dns.GetHostAddresses(host);
+			var addresses = await Dns.GetHostAddressesAsync(host).ConfigureAwait(false);
 			if (addresses.Any(ip => ip.IsPrivate()))
 			{
 				throw new InvalidOperationException("Access to private IP addresses is not allowed in production");
@@ -447,7 +447,7 @@ public sealed partial class HttpService : Instance
 	{
 		try
 		{
-			CheckURLPass(url, Root.IsLocalTest);
+			await CheckURLPassAsync(url, Root.IsLocalTest);
 		}
 		catch (Exception ex)
 		{
