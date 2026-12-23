@@ -384,7 +384,10 @@ public sealed partial class Properties : TabContainer
 					networkedObjects.ConvertAll(item => oldValues[item]).ToArray(),
 					val,
 					(item, value) => property.SetValue(item, value),
-					value => input.SetValue(value));
+					value =>
+					{
+						if (IsInstanceValid((Node)input)) input.SetValue(value);
+					});
 
 				if (input is ColorProperty)
 				{
