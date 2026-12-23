@@ -58,7 +58,6 @@ public sealed partial class Environment : Instance
 
 	public int PartCount = 0;
 
-	private float _maximumVelocity;
 	private float _partDestroyHeight;
 	private bool _autoGenerateNavMesh;
 	private Lighting.SkyboxEnum _skybox = Lighting.SkyboxEnum.Day1;
@@ -108,10 +107,10 @@ public sealed partial class Environment : Instance
 	[Editable, ScriptProperty, DefaultValue(500f)]
 	public float MaximumVelocity
 	{
-		get => _maximumVelocity;
+		get;
 		set
 		{
-			_maximumVelocity = value;
+			field = value;
 			ProjectSettings.SetSetting("physics/jolt_physics_3d/limits/max_linear_velocity", value);
 			OnPropertyChanged();
 		}
