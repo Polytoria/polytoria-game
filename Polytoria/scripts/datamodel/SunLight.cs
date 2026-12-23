@@ -45,7 +45,7 @@ public sealed partial class SunLight : Light
 	public override void InitOverrides()
 	{
 		// Default sun properties
-		Brightness = 1;
+		Brightness = 2;
 		Color = Color.FromString("#FFF4D6", new());
 		Shadows = true;
 		Position = new(0, 15, 0);
