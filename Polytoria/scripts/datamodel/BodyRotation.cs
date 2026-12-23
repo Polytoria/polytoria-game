@@ -12,8 +12,6 @@ namespace Polytoria.Datamodel;
 public partial class BodyRotation : Instance
 {
 	private Quaternion _targetQuaternion = Quaternion.Identity;
-	private float _force = 0;
-	private float _acceptanceAngle = 5;
 
 	[Editable, ScriptProperty]
 	public Vector3 TargetRotation
@@ -29,24 +27,24 @@ public partial class BodyRotation : Instance
 	[Editable, ScriptProperty, DefaultValue(0)]
 	public float Force
 	{
-		get => _force;
+		get;
 		set
 		{
-			_force = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	[Editable, ScriptProperty, DefaultValue(5)]
 	public float AcceptanceAngle
 	{
-		get => _acceptanceAngle;
+		get;
 		set
 		{
-			_acceptanceAngle = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 5;
 
 	public override void Init()
 	{

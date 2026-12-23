@@ -39,24 +39,9 @@ public sealed partial class Player : NPC
 	internal Vector3 LastVelocity;
 	internal Vector3 ExternalVelocity;
 
-	private float _respawnTime = 5.0f;
-	private bool _canMove = true;
 	private bool _canJumpWhileClimbing = true;
-	private float _sprintSpeed;
-	private float _stamina = 0;
-	private float _maxStamina = 3;
-	private bool _useStamina = true;
-	private float _staminaRegen = 1.2f;
-	private float _staminaBurn = 1.2f;
-	private bool _keepInventory = false;
-	private bool _useHeadTurning = false;
-	private int _userID;
 	private bool _useBubbleChat = true;
 	private bool _chatBubbleVisible = true;
-	private bool _autoLoadAppearance = true;
-	private bool _allowAnimationWhileMoving = false;
-	private PlayerRotationModeEnum _rotationMode = PlayerRotationModeEnum.Automatic;
-	private Team? _team;
 	private Color _chatColorBeforeTeam;
 
 	internal bool SprintOverride = false;
@@ -113,11 +98,11 @@ public sealed partial class Player : NPC
 	[SyncVar, ScriptProperty]
 	public int UserID
 	{
-		get => _userID;
+		get;
 		internal set
 		{
-			_userID = value;
-			if (_userID != 0)
+			field = value;
+			if (field != 0)
 			{
 				FetchUserInfo();
 			}
@@ -127,21 +112,21 @@ public sealed partial class Player : NPC
 	[Editable, ScriptProperty]
 	public bool CanMove
 	{
-		get => _canMove;
+		get;
 		set
 		{
-			_canMove = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public float SprintSpeed
 	{
-		get => _sprintSpeed;
+		get;
 		set
 		{
-			_sprintSpeed = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -149,90 +134,90 @@ public sealed partial class Player : NPC
 	[Editable, ScriptProperty, SyncVar(Unreliable = true, AllowAuthorWrite = true)]
 	public float Stamina
 	{
-		get => _stamina;
+		get;
 		set
 		{
-			_stamina = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	[Editable, ScriptProperty]
 	public float MaxStamina
 	{
-		get => _maxStamina;
+		get;
 		set
 		{
-			_maxStamina = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 3;
 
 	[Editable, ScriptProperty, ScriptLegacyProperty("StaminaEnabled")]
 	public bool UseStamina
 	{
-		get => _useStamina;
+		get;
 		set
 		{
-			_useStamina = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public float StaminaRegen
 	{
-		get => _staminaRegen;
+		get;
 		set
 		{
-			_staminaRegen = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 1.2f;
 
 	[Editable, ScriptProperty]
 	public float StaminaBurn
 	{
-		get => _staminaBurn;
+		get;
 		set
 		{
-			_staminaBurn = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 1.2f;
 
 	[Editable, ScriptProperty]
 	public float RespawnTime
 	{
-		get => _respawnTime;
+		get;
 		set
 		{
-			_respawnTime = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 5.0f;
 
 	[Editable, ScriptProperty]
 	public bool KeepInventory
 	{
-		get => _keepInventory;
+		get;
 		set
 		{
-			_keepInventory = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public bool UseHeadTurning
 	{
-		get => _useHeadTurning;
+		get;
 		set
 		{
-			_useHeadTurning = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public bool UseBubbleChat
@@ -249,36 +234,36 @@ public sealed partial class Player : NPC
 	[Editable, ScriptProperty]
 	public bool AutoLoadAppearance
 	{
-		get => _autoLoadAppearance;
+		get;
 		set
 		{
-			_autoLoadAppearance = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public bool AllowAnimationWhileMoving
 	{
-		get => _allowAnimationWhileMoving;
+		get;
 		set
 		{
-			_allowAnimationWhileMoving = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public Team? Team
 	{
-		get => _team;
+		get;
 		set
 		{
-			var old = _team;
-			_team = value;
-			if (_team != old)
+			var old = field;
+			field = value;
+			if (field != old)
 			{
-				TeamChanged.Invoke(_team);
+				TeamChanged.Invoke(field);
 				Root.Teams.DispatchTeamUpdate();
 				if (value != null)
 				{
@@ -288,6 +273,7 @@ public sealed partial class Player : NPC
 				else
 					ChatColor = _chatColorBeforeTeam;
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -295,13 +281,13 @@ public sealed partial class Player : NPC
 	[Editable, ScriptProperty]
 	public PlayerRotationModeEnum RotationMode
 	{
-		get => _rotationMode;
+		get;
 		set
 		{
-			_rotationMode = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = PlayerRotationModeEnum.Automatic;
 
 	[Editable, ScriptProperty]
 	public bool ChatBubbleVisible
@@ -925,16 +911,14 @@ public sealed partial class Player : NPC
 
 	internal bool IsMuted
 	{
-		get => _isMuted;
+		get;
 		set
 		{
-			if (_isMuted == value) return;
-			_isMuted = value;
+			if (field == value) return;
+			field = value;
 			MutedChanged?.Invoke();
 		}
 	}
-
-	private bool _isMuted;
 
 	internal void InvokeChatted(string msg)
 	{

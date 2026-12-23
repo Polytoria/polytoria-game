@@ -11,9 +11,6 @@ namespace Polytoria.Datamodel.Resources;
 [Instantiable]
 public partial class PTImageAsset : ImageAsset
 {
-	private uint _imageID;
-	private ImageTypeEnum _imageType;
-
 	[ScriptMethod]
 	public static PTImageAsset FromID([ScriptingCaller] Script caller, uint id)
 	{
@@ -25,10 +22,10 @@ public partial class PTImageAsset : ImageAsset
 	[Editable, ScriptProperty]
 	public uint ImageID
 	{
-		get => _imageID;
+		get;
 		set
 		{
-			_imageID = value;
+			field = value;
 			QueueLoadResource();
 			OnPropertyChanged();
 		}
@@ -37,10 +34,10 @@ public partial class PTImageAsset : ImageAsset
 	[Editable, ScriptProperty]
 	public ImageTypeEnum ImageType
 	{
-		get => _imageType;
+		get;
 		set
 		{
-			_imageType = value;
+			field = value;
 			QueueLoadResource();
 			OnPropertyChanged();
 		}

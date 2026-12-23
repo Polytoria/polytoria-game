@@ -18,12 +18,6 @@ public sealed partial class ImageSky : Sky
 	private static readonly Shader _linearShader = GD.Load<Shader>("res://resources/shaders/imagesky_linear.gdshader");
 	private static readonly Shader _nearestShader = GD.Load<Shader>("res://resources/shaders/imagesky_nearest.gdshader");
 
-	private int _topId = 14168;
-	private int _bottomId = 14166;
-	private int _leftId = 14154;
-	private int _rightId = 14155;
-	private int _frontId = 14153;
-	private int _backId = 14151;
 	private ImageAsset? _topImage;
 	private ImageAsset? _bottomImage;
 	private ImageAsset? _leftImage;
@@ -228,74 +222,74 @@ public sealed partial class ImageSky : Sky
 	[Editable, Obsolete("Use Image instead"), NoSync, ScriptLegacyProperty(nameof(TopId))]
 	public int TopId
 	{
-		get => _topId;
+		get;
 		set
 		{
-			_topId = value;
+			field = value;
 			TopImage = Root.Assets.NewPTImage((uint)value);
 			OnPropertyChanged();
 		}
-	}
+	} = 14168;
 
 	[Editable, Obsolete("Use Image instead"), NoSync, ScriptLegacyProperty(nameof(BottomId))]
 	public int BottomId
 	{
-		get => _bottomId;
+		get;
 		set
 		{
-			_bottomId = value;
+			field = value;
 			BottomImage = Root.Assets.NewPTImage((uint)value);
 			OnPropertyChanged();
 		}
-	}
+	} = 14166;
 
 	[Editable, Obsolete("Use Image instead"), NoSync, ScriptLegacyProperty(nameof(LeftId))]
 	public int LeftId
 	{
-		get => _leftId;
+		get;
 		set
 		{
-			_leftId = value;
+			field = value;
 			LeftImage = Root.Assets.NewPTImage((uint)value);
 			OnPropertyChanged();
 		}
-	}
+	} = 14154;
 
 	[Editable, Obsolete("Use Image instead"), NoSync, ScriptLegacyProperty(nameof(RightId))]
 	public int RightId
 	{
-		get => _rightId;
+		get;
 		set
 		{
-			_rightId = value;
+			field = value;
 			RightImage = Root.Assets.NewPTImage((uint)value);
 			OnPropertyChanged();
 		}
-	}
+	} = 14155;
 
 	[Editable, Obsolete("Use Image instead"), NoSync, ScriptLegacyProperty(nameof(FrontId))]
 	public int FrontId
 	{
-		get => _frontId;
+		get;
 		set
 		{
-			_frontId = value;
+			field = value;
 			FrontImage = Root.Assets.NewPTImage((uint)value);
 			OnPropertyChanged();
 		}
-	}
+	} = 14153;
 
 	[Editable, Obsolete("Use Image instead"), NoSync, ScriptLegacyProperty(nameof(BackId))]
 	public int BackId
 	{
-		get => _backId;
+		get;
 		set
 		{
-			_backId = value;
+			field = value;
 			BackImage = Root.Assets.NewPTImage((uint)value);
 			OnPropertyChanged();
 		}
-	}
+	} = 14151;
 
 	private void OnTopImageLoaded(Resource? resource)
 	{

@@ -48,10 +48,6 @@ public partial class Physical : Dynamic
 	private bool _canCollide = true;
 	private uint _collisionLayers = 1, _collisionMask = 1;
 	private Vector3 _velocity = Vector3.Zero;
-	private Vector3 _angularVelocity = Vector3.Zero;
-	private uint _rayPassthrough = 0;
-
-	private bool _netEnsureTouchArea = false;
 
 	private CollisionObject3D? _registeredCollisionBody;
 	private CollisionObject3D? _appliedLayersBody;
@@ -83,18 +79,19 @@ public partial class Physical : Dynamic
 	[SyncVar]
 	public bool NetEnsureTouchArea
 	{
-		get => _netEnsureTouchArea;
+		get;
 		set
 		{
-			_netEnsureTouchArea = value;
+			field = value;
 
-			if (_netEnsureTouchArea)
+			if (field)
 			{
 				EnsureTouchArea();
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public virtual bool Anchored
@@ -354,25 +351,25 @@ public partial class Physical : Dynamic
 	{
 		get
 		{
-			return _angularVelocity;
+			return field;
 		}
 		set
 		{
-			_angularVelocity = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = Vector3.Zero;
 
 	[Editable(CustomPropertyControl = "Bitmap32"), ScriptProperty]
 	public uint RayPassthrough
 	{
-		get => _rayPassthrough;
+		get;
 		set
 		{
-			_rayPassthrough = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	public Physical? PhysicalRoot { get; private set; }
 

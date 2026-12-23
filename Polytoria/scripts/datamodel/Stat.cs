@@ -15,7 +15,6 @@ namespace Polytoria.Datamodel;
 public partial class Stat : Instance
 {
 	private string _displayName = "";
-	private bool _visible = true;
 
 	internal Dictionary<Player, object?> PlayerToStat = [];
 	public PTSignal<Player, object?> PlayerStatChanged = new();
@@ -37,18 +36,18 @@ public partial class Stat : Instance
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool Visible
 	{
-		get => _visible;
+		get;
 		set
 		{
-			if (_visible == value)
+			if (field == value)
 			{
 				return;
 			}
 
-			_visible = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[ScriptMethod]
 	public string GetDisplayName()

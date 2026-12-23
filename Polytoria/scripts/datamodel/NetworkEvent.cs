@@ -14,8 +14,6 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public sealed partial class NetworkEvent : Instance
 {
-	private bool _reliable;
-
 	/// <summary>
 	/// Fires when the server receives a message from a client.
 	/// </summary>
@@ -40,10 +38,10 @@ public sealed partial class NetworkEvent : Instance
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool Reliable
 	{
-		get => _reliable;
+		get;
 		set
 		{
-			_reliable = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}

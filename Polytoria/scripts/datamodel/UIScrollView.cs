@@ -12,16 +12,14 @@ namespace Polytoria.Datamodel;
 public partial class UIScrollView : UIContainer
 {
 	private TouchScrollContainer _scrollContainer = null!;
-	private ScrollModeEnum _horizontalScrollMode = ScrollModeEnum.Auto;
-	private ScrollModeEnum _verticalScrollMode = ScrollModeEnum.Auto;
 
 	[Editable, ScriptProperty, DefaultValue(ScrollModeEnum.Auto)]
 	public ScrollModeEnum HorizontalScrollMode
 	{
-		get => _horizontalScrollMode;
+		get;
 		set
 		{
-			_horizontalScrollMode = value;
+			field = value;
 
 			_scrollContainer.HorizontalScrollMode = value switch
 			{
@@ -34,15 +32,15 @@ public partial class UIScrollView : UIContainer
 
 			OnPropertyChanged();
 		}
-	}
+	} = ScrollModeEnum.Auto;
 
 	[Editable, ScriptProperty, DefaultValue(ScrollModeEnum.Auto)]
 	public ScrollModeEnum VerticalScrollMode
 	{
-		get => _verticalScrollMode;
+		get;
 		set
 		{
-			_verticalScrollMode = value;
+			field = value;
 
 			_scrollContainer.VerticalScrollMode = value switch
 			{
@@ -55,7 +53,7 @@ public partial class UIScrollView : UIContainer
 
 			OnPropertyChanged();
 		}
-	}
+	} = ScrollModeEnum.Auto;
 
 	public override Node CreateGDNode()
 	{

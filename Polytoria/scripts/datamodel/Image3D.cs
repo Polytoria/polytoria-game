@@ -14,7 +14,6 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public sealed partial class Image3D : Dynamic
 {
-	private ImageAsset? _asset;
 	private string _imageID = "";
 	private ImageTypeEnum _imageType;
 	private readonly StandardMaterial3D _material = new();
@@ -23,45 +22,37 @@ public sealed partial class Image3D : Dynamic
 
 	private Texture2D? _prevImg;
 
-	private Vector2 _textureScale = Vector2.One;
-	private Vector2 _textureOffset = Vector2.Zero;
 	private Color _color = new(1, 1, 1);
-	private bool _castShadows;
-	private bool _shaded;
-	private bool _faceCamera;
-	private bool _doubleSided;
-	private bool _fixedSize;
-	private bool _alwaysOnTop;
-	private bool _visible;
-	private TextureFilterEnum _textureFilter;
 
 	[Editable, ScriptProperty]
 	public ImageAsset? Image
 	{
-		get => _asset;
+		get;
 		set
 		{
-			if (_asset != null && _asset != value)
+			if (field != null && field != value)
 			{
-				_asset.ResourceLoaded -= OnResourceLoaded;
-				_asset.UnlinkFrom(this);
+				field.ResourceLoaded -= OnResourceLoaded;
+				field.UnlinkFrom(this);
 			}
-			_asset = value;
+
+			field = value;
 			_prevImg = null;
 			_material.AlbedoTexture = null;
-			if (_asset != null)
+			if (field != null)
 			{
-				_asset.LinkTo(this);
-				_asset.ResourceLoaded += OnResourceLoaded;
-				if (_asset.IsResourceLoaded && _asset.Resource != null)
+				field.LinkTo(this);
+				field.ResourceLoaded += OnResourceLoaded;
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnResourceLoaded(_asset.Resource);
+					OnResourceLoaded(field.Resource);
 				}
 				else
 				{
-					_asset.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -94,26 +85,26 @@ public sealed partial class Image3D : Dynamic
 	[Editable, ScriptProperty]
 	public Vector2 TextureScale
 	{
-		get => _textureScale;
+		get;
 		set
 		{
-			_textureScale = value;
+			field = value;
 			_material.Uv1Scale = new(value.X, value.Y, 1);
 			OnPropertyChanged();
 		}
-	}
+	} = Vector2.One;
 
 	[Editable, ScriptProperty]
 	public Vector2 TextureOffset
 	{
-		get => _textureOffset;
+		get;
 		set
 		{
-			_textureOffset = value;
+			field = value;
 			_material.Uv1Offset = new(value.X, value.Y, 1);
 			OnPropertyChanged();
 		}
-	}
+	} = Vector2.Zero;
 
 	[Editable, ScriptProperty]
 	public Color Color
@@ -131,11 +122,12 @@ public sealed partial class Image3D : Dynamic
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool CastShadows
 	{
-		get => _castShadows;
+		get;
 		set
 		{
-			_castShadows = value;
-			_mesh.CastShadow = value ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
+			field = value;
+			_mesh.CastShadow =
+				value ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
 			OnPropertyChanged();
 		}
 	}
@@ -144,11 +136,12 @@ public sealed partial class Image3D : Dynamic
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool Shaded
 	{
-		get => _shaded;
+		get;
 		set
 		{
-			_shaded = value;
-			_material.ShadingMode = value ? BaseMaterial3D.ShadingModeEnum.PerPixel : BaseMaterial3D.ShadingModeEnum.Unshaded;
+			field = value;
+			_material.ShadingMode =
+				value ? BaseMaterial3D.ShadingModeEnum.PerPixel : BaseMaterial3D.ShadingModeEnum.Unshaded;
 			OnPropertyChanged();
 		}
 	}
@@ -156,11 +149,12 @@ public sealed partial class Image3D : Dynamic
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool FaceCamera
 	{
-		get => _faceCamera;
+		get;
 		set
 		{
-			_faceCamera = value;
-			_material.BillboardMode = value ? BaseMaterial3D.BillboardModeEnum.Enabled : BaseMaterial3D.BillboardModeEnum.Disabled;
+			field = value;
+			_material.BillboardMode =
+				value ? BaseMaterial3D.BillboardModeEnum.Enabled : BaseMaterial3D.BillboardModeEnum.Disabled;
 			OnPropertyChanged();
 		}
 	}
@@ -168,10 +162,10 @@ public sealed partial class Image3D : Dynamic
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool DoubleSided
 	{
-		get => _doubleSided;
+		get;
 		set
 		{
-			_doubleSided = value;
+			field = value;
 			_material.CullMode = value ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Back;
 			OnPropertyChanged();
 		}
@@ -180,10 +174,10 @@ public sealed partial class Image3D : Dynamic
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool FixedSize
 	{
-		get => _fixedSize;
+		get;
 		set
 		{
-			_fixedSize = value;
+			field = value;
 			_material.FixedSize = value;
 			OnPropertyChanged();
 		}
@@ -192,10 +186,10 @@ public sealed partial class Image3D : Dynamic
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool AlwaysOnTop
 	{
-		get => _alwaysOnTop;
+		get;
 		set
 		{
-			_alwaysOnTop = value;
+			field = value;
 			_material.NoDepthTest = value;
 			OnPropertyChanged();
 		}
@@ -204,10 +198,10 @@ public sealed partial class Image3D : Dynamic
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool Visible
 	{
-		get => _visible;
+		get;
 		set
 		{
-			_visible = value;
+			field = value;
 			_mesh.Visible = value;
 			OnPropertyChanged();
 		}
@@ -216,10 +210,10 @@ public sealed partial class Image3D : Dynamic
 	[Editable, ScriptProperty, DefaultValue(TextureFilterEnum.Linear)]
 	public TextureFilterEnum TextureFilter
 	{
-		get => _textureFilter;
+		get;
 		set
 		{
-			_textureFilter = value;
+			field = value;
 			_material.TextureFilter = value switch
 			{
 				TextureFilterEnum.Nearest => BaseMaterial3D.TextureFilterEnum.NearestWithMipmaps,

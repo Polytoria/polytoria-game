@@ -37,7 +37,6 @@ public partial class Animator : Instance
 	private string? _currentOneShot;
 	private string? _pendingOneShot;
 
-	private string _currentAnimation = "";
 	private bool _queuePostAnimationImport = false;
 	private readonly HashSet<string> _impluseOneShots = [];
 	private int _customAnimCounter = 0;
@@ -50,15 +49,15 @@ public partial class Animator : Instance
 	[ScriptProperty, SyncVar]
 	public string CurrentAnimation
 	{
-		get => _currentAnimation;
+		get;
 		set
 		{
-			string oldA = _currentAnimation;
-			_currentAnimation = value;
+			string oldA = field;
+			field = value;
 
-			if (oldA != _currentAnimation)
+			if (oldA != field)
 			{
-				if (_currentAnimation == "")
+				if (field == "")
 				{
 					// Stop animation if is empty
 					InternalStopAnimation();
@@ -66,12 +65,13 @@ public partial class Animator : Instance
 				else
 				{
 					// Play new animation
-					InternalPlayAnimation(_currentAnimation);
+					InternalPlayAnimation(field);
 				}
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = "";
 
 	public override Node CreateGDNode()
 	{

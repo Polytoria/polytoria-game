@@ -61,9 +61,6 @@ public sealed partial class CreatorAddons : Instance
 
 	public class AddonObject : IScriptObject
 	{
-		private string _addonName = "No name";
-		private PTImageAsset? _addonIcon;
-
 		public World Root = null!;
 		public Script ScriptSource = null!;
 
@@ -73,21 +70,21 @@ public sealed partial class CreatorAddons : Instance
 		[ScriptProperty]
 		public string AddonName
 		{
-			get => _addonName;
+			get;
 			set
 			{
-				_addonName = value;
+				field = value;
 				Menu.Singleton.UpdateAddonMenu(this);
 			}
-		}
+		} = "No name";
 
 		[ScriptProperty]
 		public PTImageAsset? AddonIcon
 		{
-			get => _addonIcon;
+			get;
 			set
 			{
-				_addonIcon = value;
+				field = value;
 				Menu.Singleton.UpdateAddonMenu(this);
 			}
 		}

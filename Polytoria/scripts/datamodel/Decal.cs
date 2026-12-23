@@ -11,38 +11,36 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public sealed partial class Decal : Dynamic
 {
-	private ImageAsset? _asset;
 	private Godot.Decal _decal = null!;
-
-	private Color _color = new(1, 1, 1);
-	private float _energy;
 
 	[Editable, ScriptProperty]
 	public ImageAsset? Image
 	{
-		get => _asset;
+		get;
 		set
 		{
-			if (_asset != null && _asset != value)
+			if (field != null && field != value)
 			{
-				_asset.ResourceLoaded -= OnResourceLoaded;
-				_asset.UnlinkFrom(this);
+				field.ResourceLoaded -= OnResourceLoaded;
+				field.UnlinkFrom(this);
 			}
-			_asset = value;
+
+			field = value;
 			OnResourceLoaded(null);
-			if (_asset != null)
+			if (field != null)
 			{
-				_asset.LinkTo(this);
-				_asset.ResourceLoaded += OnResourceLoaded;
-				if (_asset.IsResourceLoaded && _asset.Resource != null)
+				field.LinkTo(this);
+				field.ResourceLoaded += OnResourceLoaded;
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnResourceLoaded(_asset.Resource);
+					OnResourceLoaded(field.Resource);
 				}
 				else
 				{
-					_asset.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -51,10 +49,10 @@ public sealed partial class Decal : Dynamic
 	[Editable, ScriptProperty, DefaultValue(1)]
 	public float Energy
 	{
-		get => _energy;
+		get;
 		set
 		{
-			_energy = value;
+			field = value;
 			_decal.EmissionEnergy = value;
 			OnPropertyChanged();
 		}
@@ -63,14 +61,14 @@ public sealed partial class Decal : Dynamic
 	[Editable, ScriptProperty]
 	public Color Color
 	{
-		get => _color;
+		get;
 		set
 		{
-			_color = value;
+			field = value;
 			_decal.Modulate = value;
 			OnPropertyChanged();
 		}
-	}
+	} = new(1, 1, 1);
 
 	public override void Init()
 	{

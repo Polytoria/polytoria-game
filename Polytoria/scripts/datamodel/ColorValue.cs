@@ -10,21 +10,20 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class ColorValue : ValueBase
 {
-	private Color _val = new(1, 1, 1);
-
 	[Editable, ScriptProperty]
 	public Color Value
 	{
-		get => _val;
+		get;
 		set
 		{
-			Color oldVal = _val;
-			_val = value;
-			if (_val != oldVal)
+			Color oldVal = field;
+			field = value;
+			if (field != oldVal)
 			{
 				InvokeChanged();
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = new(1, 1, 1);
 }

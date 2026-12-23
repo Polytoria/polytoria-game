@@ -16,7 +16,6 @@ public sealed partial class PointLight : Light
 {
 	internal OmniLight3D GDOmniLight = null!;
 	private const float RangeConversion = 3.0f;
-	private float _range;
 #if CREATOR
 	private SphereSpatial _sphere = null!;
 #endif
@@ -52,10 +51,10 @@ public sealed partial class PointLight : Light
 	[Editable, ScriptProperty, DefaultValue(30f)]
 	public float Range
 	{
-		get => _range;
+		get;
 		set
 		{
-			_range = value;
+			field = value;
 			float v = value / RangeConversion;
 			GDOmniLight.OmniRange = v;
 			UpdateFade();

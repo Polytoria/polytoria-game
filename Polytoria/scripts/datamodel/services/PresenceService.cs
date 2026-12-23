@@ -16,7 +16,6 @@ public sealed partial class PresenceService : Instance
 {
 	private const long DiscordAppID = 715468601540476959;
 	private string? _state;
-	private PTImageAsset? _coverImage;
 	private ActivityManager? _activityManager;
 	private Discord.Discord? _discord;
 	private bool _updateDirty = false;
@@ -40,28 +39,29 @@ public sealed partial class PresenceService : Instance
 	[ScriptProperty, SyncVar]
 	public PTImageAsset? CoverImage
 	{
-		get => _coverImage;
+		get;
 		set
 		{
-			if (_coverImage != null && _coverImage != value)
+			if (field != null && field != value)
 			{
-				_coverImage.ResourceLoaded -= OnCoverImageLoaded;
-				_coverImage.UnlinkFrom(this);
+				field.ResourceLoaded -= OnCoverImageLoaded;
+				field.UnlinkFrom(this);
 			}
-			_coverImage = value;
 
-			if (_coverImage != null)
+			field = value;
+
+			if (field != null)
 			{
-				_coverImage.ResourceLoaded += OnCoverImageLoaded;
-				_coverImage.LinkTo(this);
+				field.ResourceLoaded += OnCoverImageLoaded;
+				field.LinkTo(this);
 
-				if (_coverImage.IsResourceLoaded && _coverImage.Resource != null)
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnCoverImageLoaded(_coverImage.Resource);
+					OnCoverImageLoaded(field.Resource);
 				}
 				else
 				{
-					_coverImage.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
 

@@ -24,8 +24,6 @@ public sealed partial class AchievementsService : Instance
 
 	private readonly PTHttpClient _client = new();
 
-	private bool _useAchievementSound = true;
-	private bool _notifyAchievements = true;
 	private readonly HashSet<int> _gotAchievements = [];
 	private int _requestsThisMinute = 0;
 	private int _currentMinute = 0;
@@ -35,24 +33,24 @@ public sealed partial class AchievementsService : Instance
 	[Editable, ScriptProperty]
 	public bool UseAchievementSound
 	{
-		get => _useAchievementSound;
+		get;
 		set
 		{
-			_useAchievementSound = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public bool NotifyAchievements
 	{
-		get => _notifyAchievements;
+		get;
 		set
 		{
-			_notifyAchievements = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	private bool UseRequest()
 	{

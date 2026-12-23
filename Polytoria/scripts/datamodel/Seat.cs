@@ -10,33 +10,28 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class Seat : Part
 {
-	private bool _canPlayerSit;
-	private bool _canNPCSit;
-	private bool _sitDirectionLocked;
-
-	private NPC? _occupant = null;
-
 	[SyncVar, ScriptProperty]
 	public NPC? Occupant
 	{
 		get
 		{
-			if (_occupant != null && _occupant.IsDeleted)
+			if (field != null && field.IsDeleted)
 			{
-				_occupant = null;
+				field = null;
 			}
-			return _occupant;
+
+			return field;
 		}
-		set => _occupant = value;
-	}
+		set;
+	} = null;
 
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool CanPlayerSit
 	{
-		get => _canPlayerSit;
+		get;
 		set
 		{
-			_canPlayerSit = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -44,20 +39,21 @@ public partial class Seat : Part
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool CanNPCSit
 	{
-		get => _canNPCSit;
+		get;
 		set
 		{
-			_canNPCSit = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
+
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool SitDirectionLocked
 	{
-		get => _sitDirectionLocked;
+		get;
 		set
 		{
-			_sitDirectionLocked = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}

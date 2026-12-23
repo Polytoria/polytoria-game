@@ -24,8 +24,6 @@ public sealed partial class InputService : Instance
 
 	private bool _cursorLocked = false;
 	private bool _cursorVisible = true;
-	private InputMapData _mapData = new();
-	private string _mapDataRaw = "";
 
 	private InputMapData MapData
 	{
@@ -37,28 +35,25 @@ public sealed partial class InputService : Instance
 				return Root.LinkedSession.InputMap;
 			}
 #endif
-			return _mapData;
+			return field;
 		}
-		set
-		{
-			_mapData = value;
-		}
-	}
+		set;
+	} = new();
 
 	[SyncVar(ServerOnly = true)]
 	public string MapDataRaw
 	{
-		get => _mapDataRaw;
+		get;
 		set
 		{
-			if (_mapDataRaw == value) return;
+			if (field == value) return;
 
-			_mapDataRaw = value;
+			field = value;
 			MapData = InputMapData.LoadFromString(value);
 
 			OnPropertyChanged();
 		}
-	}
+	} = "";
 
 	[ScriptProperty] public bool IsWindowFocused { get; private set; } = true;
 	[ScriptProperty] public bool IsTouchscreen { get; private set; } = false;

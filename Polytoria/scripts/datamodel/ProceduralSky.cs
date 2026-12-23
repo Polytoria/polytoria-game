@@ -12,75 +12,69 @@ public sealed partial class ProceduralSky : Sky
 {
 	private ProceduralSkyMaterial _mat = null!;
 
-	private float _sunSize = 0.04f;
-	private Color _skyTint = new(168 / 255f, 168 / 255f, 168 / 255f, 1);
-	private Color _groundColor = new(185 / 255f, 185 / 255f, 185 / 255f, 1);
-	private Color _horizonColor = new(185 / 255f, 185 / 255f, 185 / 255f, 1);
-	private float _exposure = 1.2f;
-
 	private const float SunSizeConversion = 750;
 
 	[Editable, ScriptProperty]
 	public float SunSize
 	{
-		get => _sunSize;
+		get;
 		set
 		{
-			_sunSize = value;
-			_mat.SunAngleMax = _sunSize * SunSizeConversion;
+			field = value;
+			_mat.SunAngleMax = field * SunSizeConversion;
 			OnPropertyChanged();
 		}
-	}
+	} = 0.04f;
 
 	[Editable, ScriptProperty]
 	public Color SkyTint
 	{
-		get => _skyTint;
+		get;
 		set
 		{
-			_skyTint = value;
+			field = value;
 			_mat.SkyTopColor = value;
 			OnPropertyChanged();
 		}
-	}
+	} = new(168 / 255f, 168 / 255f, 168 / 255f, 1);
 
 	[Editable, ScriptProperty]
 	public Color HorizonColor
 	{
-		get => _horizonColor;
+		get;
 		set
 		{
-			_horizonColor = value;
+			field = value;
 			_mat.SkyHorizonColor = value;
 			_mat.GroundBottomColor = value;
 			OnPropertyChanged();
 		}
-	}
+	} = new(185 / 255f, 185 / 255f, 185 / 255f, 1);
 
 
 	[Editable, ScriptProperty]
 	public Color GroundColor
 	{
-		get => _groundColor;
+		get;
 		set
 		{
-			_groundColor = value;
+			field = value;
 			_mat.GroundBottomColor = value;
 			OnPropertyChanged();
 		}
-	}
+	} = new(185 / 255f, 185 / 255f, 185 / 255f, 1);
 
 	[Editable, ScriptProperty]
 	public float Exposure
 	{
-		get => _exposure;
+		get;
 		set
 		{
-			_exposure = value;
+			field = value;
 			_mat.EnergyMultiplier = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 1.2f;
 
 	public override void Init()
 	{

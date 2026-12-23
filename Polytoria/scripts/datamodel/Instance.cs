@@ -32,13 +32,8 @@ public partial class Instance : NetworkedObject
 	private const float WaitChildWarningSec = 10.0f;
 
 	private string? _legacyName = null;
-	private string[] _tags = [];
-	private bool _archivable;
 	internal readonly Dictionary<string, Instance> legacyChild = [];
 	private bool _isHidden = false;
-	private bool _editableChildren;
-	private FileLinkAsset? _linkedModel;
-	private Instance? _modelRoot;
 
 	internal Dictionary<string, Instance> NameToChild = [];
 	internal HashSet<string>? DuplicateNames;
@@ -281,17 +276,18 @@ public partial class Instance : NetworkedObject
 	[CloneInclude]
 	public FileLinkAsset? LinkedModel
 	{
-		get => _linkedModel;
+		get;
 		set
 		{
-			if (_linkedModel != null && _linkedModel != value)
+			if (field != null && field != value)
 			{
-				_linkedModel.UnlinkFrom(this);
+				field.UnlinkFrom(this);
 			}
-			_linkedModel = value;
-			if (_linkedModel != null)
+
+			field = value;
+			if (field != null)
 			{
-				_linkedModel.LinkTo(this);
+				field.LinkTo(this);
 #if CREATOR
 				Explorer.RefreshLinked(this);
 			}
@@ -305,15 +301,16 @@ public partial class Instance : NetworkedObject
 
 	public Instance? ModelRoot
 	{
-		get => _modelRoot;
+		get;
 		set
 		{
-			if (_modelRoot != null && _modelRoot != value)
+			if (field != null && field != value)
 			{
-				_modelRoot.UnregisterModelChild(this);
+				field.UnregisterModelChild(this);
 			}
-			_modelRoot = value;
-			_modelRoot?.RegisterModelChild(this);
+
+			field = value;
+			field?.RegisterModelChild(this);
 #if CREATOR
 			Explorer.RefreshLinked(this);
 #endif
@@ -326,10 +323,10 @@ public partial class Instance : NetworkedObject
 	[Editable(IsHidden = true), DefaultValue(false)]
 	public bool EditableChildren
 	{
-		get => _editableChildren;
+		get;
 		set
 		{
-			_editableChildren = value;
+			field = value;
 #if CREATOR
 			Explorer.RefreshLinked(this);
 #endif
@@ -339,16 +336,16 @@ public partial class Instance : NetworkedObject
 	[Editable(IsHidden = true), ScriptProperty]
 	public string[] Tags
 	{
-		get => _tags;
+		get;
 		set
 		{
-			if (_tags.SequenceEqual(value))
+			if (field.SequenceEqual(value))
 			{
 				return;
 			}
 
-			string[] oldTags = _tags;
-			_tags = value;
+			string[] oldTags = field;
+			field = value;
 
 			foreach (string tag in value.Except(oldTags))
 			{
@@ -362,20 +359,20 @@ public partial class Instance : NetworkedObject
 
 			OnPropertyChanged();
 		}
-	}
+	} = [];
 
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool Archivable
 	{
-		get => _archivable;
+		get;
 		set
 		{
-			if (_archivable == value)
+			if (field == value)
 			{
 				return;
 			}
 
-			_archivable = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}

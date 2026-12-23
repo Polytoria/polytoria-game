@@ -15,18 +15,6 @@ public sealed partial class CoreUIService : Instance
 {
 	private const string CoreUIPath = "res://scenes/client/ui/core_ui.tscn";
 
-	private int _chatBubbleRenderDistance = 40;
-	private bool _useUserCard = true;
-	private bool _useChat = true;
-	private bool _useHealthBar = true;
-	private bool _useLeaderboard = true;
-	private bool _useHotBar = true;
-	private bool _useBackpack = true;
-	private bool _useMenuButton = true;
-	private bool _useEmoteWheel = true;
-	private bool _canRespawn = true;
-	private CtrlLockCursorEnum _ctrlLockCursor = CtrlLockCursorEnum.Chevron;
-
 	public CoreUIRoot CoreUI = null!;
 
 	public PTSignal CtrlLockCursorChanged { get; private set; } = new();
@@ -37,85 +25,124 @@ public sealed partial class CoreUIService : Instance
 	[Editable, ScriptProperty]
 	public CtrlLockCursorEnum CtrlLockCursor
 	{
-		get => _ctrlLockCursor;
+		get;
 		set
 		{
-			_ctrlLockCursor = value;
+			field = value;
 			RefreshCoreUIsVisibility();
 			OnPropertyChanged();
 			CtrlLockCursorChanged.Invoke();
 		}
-	}
+	} = CtrlLockCursorEnum.Chevron;
 
 	[Editable, ScriptProperty]
 	public int ChatBubbleRenderDistance
 	{
-		get => _chatBubbleRenderDistance;
-		set { _chatBubbleRenderDistance = value; }
-	}
+		get;
+		set { field = value; }
+	} = 40;
 
 	[Editable, ScriptProperty, ScriptLegacyProperty("UserCardEnabled")]
 	public bool UseUserCard
 	{
-		get => _useUserCard;
-		set { _useUserCard = value; RefreshCoreUIsVisibility(); OnPropertyChanged(); }
-	}
+		get;
+		set
+		{
+			field = value;
+			RefreshCoreUIsVisibility();
+			OnPropertyChanged();
+		}
+	} = true;
 
 	[Editable, ScriptProperty, ScriptLegacyProperty("ChatEnabled")]
 	public bool UseChat
 	{
-		get => _useChat && ClientSettingsService.Instance?.Get<bool>(ClientSettingKeys.Chat.ChatEnabled) != false;
-		set { _useChat = value; RefreshCoreUIsVisibility(); OnPropertyChanged(); }
-	}
+		get => field && ClientSettingsService.Instance?.Get<bool>(ClientSettingKeys.Chat.ChatEnabled) != false;
+		set { field = value; RefreshCoreUIsVisibility(); OnPropertyChanged(); }
+	} = true;
 
 	[Editable, ScriptProperty, ScriptLegacyProperty("HealthBarEnabled")]
 	public bool UseHealthBar
 	{
-		get => _useHealthBar;
-		set { _useHealthBar = value; RefreshCoreUIsVisibility(); OnPropertyChanged(); }
-	}
+		get;
+		set
+		{
+			field = value;
+			RefreshCoreUIsVisibility();
+			OnPropertyChanged();
+		}
+	} = true;
 
 	[Editable, ScriptProperty, ScriptLegacyProperty("LeaderboardEnabled")]
 	public bool UseLeaderboard
 	{
-		get => _useLeaderboard;
-		set { _useLeaderboard = value; RefreshCoreUIsVisibility(); OnPropertyChanged(); }
-	}
+		get;
+		set
+		{
+			field = value;
+			RefreshCoreUIsVisibility();
+			OnPropertyChanged();
+		}
+	} = true;
 
 	[Editable, ScriptProperty, ScriptLegacyProperty("HotbarEnabled")]
 	public bool UseHotbar
 	{
-		get => _useHotBar;
-		set { _useHotBar = value; RefreshCoreUIsVisibility(); OnPropertyChanged(); }
-	}
+		get;
+		set
+		{
+			field = value;
+			RefreshCoreUIsVisibility();
+			OnPropertyChanged();
+		}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public bool UseBackpack
 	{
-		get => _useBackpack;
-		set { _useBackpack = value; RefreshCoreUIsVisibility(); OnPropertyChanged(); }
-	}
+		get;
+		set
+		{
+			field = value;
+			RefreshCoreUIsVisibility();
+			OnPropertyChanged();
+		}
+	} = true;
 
 	[Editable, ScriptProperty, ScriptLegacyProperty("MenuButtonEnabled")]
 	public bool UseMenuButton
 	{
-		get => _useMenuButton;
-		set { _useMenuButton = value; RefreshCoreUIsVisibility(); OnPropertyChanged(); }
-	}
+		get;
+		set
+		{
+			field = value;
+			RefreshCoreUIsVisibility();
+			OnPropertyChanged();
+		}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public bool UseEmoteWheel
 	{
-		get => _useEmoteWheel;
-		set { _useEmoteWheel = value; RefreshCoreUIsVisibility(); OnPropertyChanged(); }
-	}
+		get;
+		set
+		{
+			field = value;
+			RefreshCoreUIsVisibility();
+			OnPropertyChanged();
+		}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public bool CanRespawn
 	{
-		get => _canRespawn;
-		set { _canRespawn = value; OnPropertyChanged(); }
-	}
+		get;
+		set
+		{
+			field = value;
+			OnPropertyChanged();
+		}
+	} = true;
 
 	public override void Init()
 	{

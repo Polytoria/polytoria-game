@@ -10,21 +10,20 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class RangeValue : ValueBase
 {
-	private NumberRange _val = new();
-
 	[Editable, ScriptProperty]
 	public NumberRange Value
 	{
-		get => _val;
+		get;
 		set
 		{
-			NumberRange oldVal = _val;
-			_val = value;
-			if (_val.Min != oldVal.Min || _val.Max != oldVal.Max)
+			NumberRange oldVal = field;
+			field = value;
+			if (field.Min != oldVal.Min || field.Max != oldVal.Max)
 			{
 				InvokeChanged();
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = new();
 }

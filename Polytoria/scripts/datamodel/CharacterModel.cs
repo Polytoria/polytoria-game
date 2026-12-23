@@ -13,10 +13,7 @@ public partial class CharacterModel : Dynamic
 {
 	private static readonly int BlendCount = Enum.GetValues<CharacterModelBlendEnum>().Length;
 
-	private CharacterModelStateEnum _currentState = CharacterModelStateEnum.Idle;
-	private float _currentSpeed = 1;
 	private readonly float[] _blendValues = new float[BlendCount];
-	private Animator? _animator = null;
 
 	/// <remarks>
 	/// this is only for replication!!! use <a cref="SetBlendValue" />
@@ -56,39 +53,40 @@ public partial class CharacterModel : Dynamic
 	[ScriptProperty, SyncVar(AllowAuthorWrite = true)]
 	public CharacterModelStateEnum CurrentState
 	{
-		get => _currentState;
+		get;
 		set
 		{
-			_currentState = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = CharacterModelStateEnum.Idle;
 
 	[ScriptProperty, SyncVar(AllowAuthorWrite = true, Unreliable = true)]
 	public float CurrentSpeed
 	{
-		get => _currentSpeed;
+		get;
 		set
 		{
-			_currentSpeed = value;
+			field = value;
 			RecvSpeedValue(value);
 			OnPropertyChanged();
 		}
-	}
+	} = 1;
 
 	[Editable, ScriptProperty]
 	public Animator? Animator
 	{
 		get
 		{
-			if (_animator != null && _animator.IsDeleted)
+			if (field != null && field.IsDeleted)
 			{
-				_animator = null;
+				field = null;
 			}
-			return _animator;
+
+			return field;
 		}
-		set => _animator = value;
-	}
+		set;
+	} = null;
 
 	[Editable, ScriptProperty]
 	public bool Visible

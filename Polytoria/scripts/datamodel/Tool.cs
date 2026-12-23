@@ -17,9 +17,6 @@ namespace Polytoria.Datamodel;
 [Instantiable, PhysicalRootStop]
 public sealed partial class Tool : RigidBody
 {
-	private string _displayName = "";
-	private bool _droppable = true;
-	private ImageAsset? _iconImage;
 	private NPC? _holder = null;
 
 	private double _dropEquipCooldown;
@@ -28,44 +25,46 @@ public sealed partial class Tool : RigidBody
 	[Editable, ScriptProperty]
 	public bool Droppable
 	{
-		get => _droppable;
+		get;
 		set
 		{
-			_droppable = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public ImageAsset? IconImage
 	{
-		get => _iconImage;
+		get;
 		set
 		{
-			if (_iconImage != null)
+			if (field != null)
 			{
-				_iconImage.ResourceLoaded -= OnToolImageLoaded;
-				if (_iconImage != value)
+				field.ResourceLoaded -= OnToolImageLoaded;
+				if (field != value)
 				{
-					_iconImage.UnlinkFrom(this);
+					field.UnlinkFrom(this);
 				}
 			}
-			OnToolImageLoaded(null);
-			_iconImage = value;
-			if (_iconImage != null)
-			{
-				_iconImage.LinkTo(this);
-				_iconImage.ResourceLoaded += OnToolImageLoaded;
 
-				if (_iconImage.IsResourceLoaded && _iconImage.Resource != null)
+			OnToolImageLoaded(null);
+			field = value;
+			if (field != null)
+			{
+				field.LinkTo(this);
+				field.ResourceLoaded += OnToolImageLoaded;
+
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnToolImageLoaded(_iconImage.Resource);
+					OnToolImageLoaded(field.Resource);
 				}
 				else
 				{
-					_iconImage.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -103,13 +102,13 @@ public sealed partial class Tool : RigidBody
 	[Editable, ScriptProperty, DefaultValue("")]
 	public string DisplayName
 	{
-		get => _displayName;
+		get;
 		set
 		{
-			_displayName = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = "";
 
 	[ScriptProperty]
 	public PTSignal Equipped { get; private set; } = new();

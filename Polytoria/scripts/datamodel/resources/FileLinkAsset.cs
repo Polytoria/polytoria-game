@@ -13,20 +13,19 @@ namespace Polytoria.Datamodel.Resources;
 [Instantiable, SaveIgnore]
 public partial class FileLinkAsset : BaseAsset
 {
-	private string _fileID = "";
-
 	[Editable, ScriptProperty]
 	public string LinkedID
 	{
-		get => _fileID; set
+		get;
+		set
 		{
-			_fileID = value;
-			if (_fileID != "")
+			field = value;
+			if (field != "")
 			{
 				Root.Assets.RegisterFileLink(this);
 			}
 		}
-	}
+	} = "";
 
 	public string? LinkedPath => Root.IO.GetPathFromID(LinkedID);
 

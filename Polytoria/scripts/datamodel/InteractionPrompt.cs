@@ -34,13 +34,11 @@ public sealed partial class InteractionPrompt : Dynamic
 	private float _maxDistance = 10.0f;
 	private bool _requireFacing = true;
 	private bool _requiresLineOfSight = false;
-	private bool _clickable = true;
 	private float _losThreshold = 0.5f;
 	private float _activationTime = 0.5f;
 	private string _title = "Interact";
 	private string _subtitle = "[color=#a3a3a3]Subtitle[/color]";
 	private PromptStyleEnum _style = PromptStyleEnum.Classic;
-	private PromptExclusivityEnum _exclusivity = PromptExclusivityEnum.OnePerButton;
 	private KeyCodeEnum _keyCode = KeyCodeEnum.E;
 	private KeyCodeEnum _gamepadKeyCode = KeyCodeEnum.GamepadX;
 	private Vector2 _uiOffset = Vector2.Zero;
@@ -108,13 +106,13 @@ public sealed partial class InteractionPrompt : Dynamic
 	[Editable, ScriptProperty, DefaultValue(PromptExclusivityEnum.OnePerButton)]
 	public PromptExclusivityEnum Exclusivity
 	{
-		get => _exclusivity;
+		get;
 		set
 		{
-			_exclusivity = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = PromptExclusivityEnum.OnePerButton;
 
 	[Editable(CustomPropertyControl = "KeyCode"), ScriptProperty, DefaultValue(KeyCodeEnum.E)]
 	public KeyCodeEnum KeyCode
@@ -285,13 +283,13 @@ public sealed partial class InteractionPrompt : Dynamic
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool Clickable
 	{
-		get => _clickable;
+		get;
 		set
 		{
-			_clickable = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 
 	[ScriptProperty]

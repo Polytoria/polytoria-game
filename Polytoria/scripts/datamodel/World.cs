@@ -39,10 +39,8 @@ public sealed partial class World : Instance
 	private double _vitalTimer = 0;
 
 	private static ulong _clockFrame = ulong.MaxValue;
-	private static double _clock;
 	private static double _previousClock;
 	private static ulong _physicsClockFrame;
-	private static double _physicsClock;
 
 	private double _clockOffset;
 	private double _clockOffsetTarget;
@@ -57,14 +55,9 @@ public sealed partial class World : Instance
 	private readonly Dictionary<int, NetTimeline> _netTimelines = [];
 	private readonly HashSet<int> _removedTimelinePeers = [];
 	private uint _nextId = 0;
-	private long _vitalAssetMemory = 0;
-
-	private bool _isLegacyWorld = false;
 
 	private const int ServerHighLoadThreshold = 10;
-	private static World? _current;
 	private int _worldID = 0;
-	private bool _serverUnderLoad = false;
 	private readonly ConcurrentDictionary<string, List<TaskCompletionSource<NetworkedObject?>>> _pendingRequests = [];
 	private readonly ConcurrentDictionary<string, List<TaskCompletionSource<NetworkedObject?>>> _pendingReadyRequests = [];
 
@@ -85,24 +78,24 @@ public sealed partial class World : Instance
 	[ScriptProperty, SyncVar]
 	public bool IsLegacyWorld
 	{
-		get => _isLegacyWorld;
+		get;
 		internal set
 		{
-			_isLegacyWorld = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[SyncVar]
 	public long VitalAssetMemory
 	{
-		get => _vitalAssetMemory;
+		get;
 		set
 		{
-			_vitalAssetMemory = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	public bool IsLoaded { get; private set; }
 
@@ -160,10 +153,10 @@ public sealed partial class World : Instance
 
 	public static World? Current
 	{
-		get => _current;
+		get;
 		set
 		{
-			_current = value;
+			field = value;
 
 #if CREATOR
 			Menu.Singleton?.SwitchTo(value);
@@ -174,7 +167,8 @@ public sealed partial class World : Instance
 			// Set window title
 			if (value != null && value.LinkedSession != null)
 			{
-				DisplayServer.WindowSetTitle($"{value.LinkedSession.Metadata.ProjectName} - Polytoria Creator v{Globals.AppVersion}");
+				DisplayServer.WindowSetTitle(
+					$"{value.LinkedSession.Metadata.ProjectName} - Polytoria Creator v{Globals.AppVersion}");
 				CreatorService.CurrentSession = value.LinkedSession;
 			}
 #endif
@@ -215,10 +209,10 @@ public sealed partial class World : Instance
 			if (frame != _clockFrame)
 			{
 				_clockFrame = frame;
-				_previousClock = _clock;
-				_clock = Time.GetTicksUsec() / 1e6;
+				_previousClock = field;
+				field = Time.GetTicksUsec() / 1e6;
 			}
-			return _clock;
+			return field;
 		}
 	}
 
@@ -231,11 +225,11 @@ public sealed partial class World : Instance
 			{
 				double now = Time.GetTicksUsec() / 1e6;
 				double step = 1.0 / Engine.PhysicsTicksPerSecond;
-				double next = _physicsClock + (frame - _physicsClockFrame) * step;
-				_physicsClock = _physicsClockFrame == 0 || next < now - 0.1 ? now : Mathf.Min(next, now);
+				double next = field + (frame - _physicsClockFrame) * step;
+				field = _physicsClockFrame == 0 || next < now - 0.1 ? now : Mathf.Min(next, now);
 				_physicsClockFrame = frame;
 			}
-			return _physicsClock;
+			return field;
 		}
 	}
 
@@ -301,16 +295,16 @@ public sealed partial class World : Instance
 	[SyncVar]
 	public bool ServerUnderLoad
 	{
-		get => _serverUnderLoad;
+		get;
 		set
 		{
-			if (_serverUnderLoad != value)
+			if (field != value)
 			{
-				_serverUnderLoad = value;
+				field = value;
 				OnPropertyChanged();
 			}
 		}
-	}
+	} = false;
 
 	internal APIPlaceInfo? WorldInfo { get; private set; }
 	internal APIPlaceMedia[]? WorldMedia { get; private set; }

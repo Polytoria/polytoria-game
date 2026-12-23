@@ -17,9 +17,6 @@ public partial class Explosion : Dynamic
 
 	private GpuParticles3D _particle = null!;
 	private float _radius = 10;
-	private float _force = 5000;
-	private bool _affectAnchored = false;
-	private float _damage = 100000;
 	private bool _affectWelds;
 	private bool _useEffects = true;
 
@@ -37,35 +34,35 @@ public partial class Explosion : Dynamic
 	[Editable, ScriptProperty]
 	public float Force
 	{
-		get => _force;
+		get;
 		set
 		{
-			_force = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 5000;
 
 	[Editable, ScriptProperty]
 	public bool AffectAnchored
 	{
-		get => _affectAnchored;
+		get;
 		set
 		{
-			_affectAnchored = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public float Damage
 	{
-		get => _damage;
+		get;
 		set
 		{
-			_damage = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 100000;
 
 	[Editable, ScriptProperty]
 	public bool AffectWelds

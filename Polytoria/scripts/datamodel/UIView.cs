@@ -11,24 +11,21 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class UIView : UIField
 {
-	private Color _borderColor;
-	private Color _color;
 	private BorderModeEnum _borderMode;
 	private float _borderWidth;
-	private float _cornerRadius;
 
 
 	[Editable, ScriptProperty]
 	public Color BorderColor
 	{
-		get => _borderColor;
+		get;
 		set
 		{
-			_borderColor = value;
+			field = value;
 			if (StrokeControllerCount == 0)
-				_styleBox.BorderColor = _borderColor;
+				_styleBox.BorderColor = field;
 			else
-				SavedBorderColor = _borderColor;
+				SavedBorderColor = field;
 			OnPropertyChanged();
 		}
 	}
@@ -36,11 +33,11 @@ public partial class UIView : UIField
 	[Editable, ScriptProperty]
 	public Color Color
 	{
-		get => _color;
+		get;
 		set
 		{
-			_color = value;
-			_styleBox.BgColor = _color;
+			field = value;
+			_styleBox.BgColor = field;
 			OnPropertyChanged();
 		}
 	}
@@ -113,10 +110,10 @@ public partial class UIView : UIField
 	[Editable, ScriptProperty]
 	public float CornerRadius
 	{
-		get => _cornerRadius;
+		get;
 		set
 		{
-			_cornerRadius = value;
+			field = value;
 			int rounded = Mathf.RoundToInt(value);
 			if (CornerControllerCount == 0)
 			{
@@ -130,6 +127,7 @@ public partial class UIView : UIField
 				var c = SavedCorners;
 				c[0] = c[1] = c[2] = c[3] = rounded;
 			}
+
 			OnPropertyChanged();
 		}
 	}

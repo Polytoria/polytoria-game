@@ -26,20 +26,14 @@ public sealed partial class Sound : Dynamic
 	private AudioStreamPlayer? _audioPlayer;
 	private AudioStreamPlayer3D? _audioPlayer3D;
 	private bool _playAfterLoad = false;
-	private bool _serverIsPlaying = false;
 	private Resource? _prevAsset;
 	private string _audioBusName = "Master";
 	private AudioEffectPanner? _efPanner;
 
-	private AudioAsset? _asset;
 	private int _soundID = 0;
-	private bool _autoplay = false;
 	private float _volume = 1f;
-	private float _time = 0f;
 	private bool _loop = false;
 	private float _loopStart = 0f;
-	private bool _playInWorld = false;
-	private bool _paused = false;
 	private float _pitch = 1f;
 	private float _maxDistance = 60f;
 	private float _pan = 0f;
@@ -49,35 +43,37 @@ public sealed partial class Sound : Dynamic
 	[Editable, ScriptProperty]
 	public AudioAsset? Audio
 	{
-		get => _asset;
+		get;
 		set
 		{
-			if (_asset != null && _asset != value)
+			if (field != null && field != value)
 			{
-				_asset.ResourceLoaded -= OnResourceLoaded;
-				_asset.UnlinkFrom(this);
+				field.ResourceLoaded -= OnResourceLoaded;
+				field.UnlinkFrom(this);
 			}
-			_asset = value;
+
+			field = value;
 
 			_audioPlayer?.Stream = null;
 			_audioPlayer3D?.Stream = null;
 			_prevAsset = null;
 
-			if (_asset != null)
+			if (field != null)
 			{
 				Loading = true;
-				_asset.LinkTo(this);
-				_asset.ResourceLoaded += OnResourceLoaded;
+				field.LinkTo(this);
+				field.ResourceLoaded += OnResourceLoaded;
 
-				if (_asset.IsResourceLoaded && _asset.Resource != null)
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnResourceLoaded(_asset.Resource);
+					OnResourceLoaded(field.Resource);
 				}
 				else
 				{
-					_asset.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -133,13 +129,13 @@ public sealed partial class Sound : Dynamic
 	[Editable, ScriptProperty]
 	public bool Autoplay
 	{
-		get => _autoplay;
+		get;
 		set
 		{
-			_autoplay = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public bool Loop
@@ -176,28 +172,28 @@ public sealed partial class Sound : Dynamic
 	[Editable, ScriptProperty]
 	public bool PlayInWorld
 	{
-		get => _playInWorld;
+		get;
 		set
 		{
-			if (_playInWorld == value) return;
-			_playInWorld = value;
+			if (field == value) return;
+			field = value;
 			CreateAudioPlayer();
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public bool Paused
 	{
-		get => _paused;
+		get;
 		set
 		{
-			_paused = value;
+			field = value;
 			_audioPlayer?.StreamPaused = value;
 			_audioPlayer3D?.StreamPaused = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public float MaxDistance
@@ -253,15 +249,15 @@ public sealed partial class Sound : Dynamic
 		get => _audioPlayer != null ? _audioPlayer.GetPlaybackPosition() : _audioPlayer3D != null ? _audioPlayer3D.GetPlaybackPosition() : 0;
 		set
 		{
-			_time = value;
-			InternalSeek(_time);
+			field = value;
+			InternalSeek(field);
 
 			if (HasAuthority)
 			{
-				Rpc(nameof(NetSoundSeek), _time);
+				Rpc(nameof(NetSoundSeek), field);
 			}
 		}
-	}
+	} = 0f;
 
 	[ScriptProperty] public bool Playing { get; private set; } = false;
 	[ScriptProperty] public bool Loading { get; private set; } = false;
@@ -275,13 +271,13 @@ public sealed partial class Sound : Dynamic
 	[SyncVar]
 	public bool ServerIsPlaying
 	{
-		get => _serverIsPlaying;
+		get;
 		set
 		{
-			_serverIsPlaying = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	public override void Init()
 	{

@@ -5,44 +5,43 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class UIAspectRatioRestraint : Instance
 {
-	private DominantAxisEnum _dominantAxis = default;
-	private AspectRatioScaleTypeEnum _scaleType = default;
-	private float _aspectRatio = 1;
 	private UIField? oldParent = null;
 
 	[Editable, ScriptProperty]
 	public DominantAxisEnum DominantAxis
 	{
-		get => _dominantAxis;
+		get;
 		set
 		{
-			_dominantAxis = value;
+			field = value;
 			OnPropertyChanged();
 			UpdateParentSize();
 		}
-	}
+	} = default;
+
 	[Editable, ScriptProperty]
 	public AspectRatioScaleTypeEnum ScaleType
 	{
-		get => _scaleType;
+		get;
 		set
 		{
-			_scaleType = value;
+			field = value;
 			OnPropertyChanged();
 			UpdateParentSize();
 		}
-	}
+	} = default;
+
 	[Editable, ScriptProperty]
 	public float AspectRatio
 	{
-		get => _aspectRatio;
+		get;
 		set
 		{
-			if (value == _aspectRatio) return;
-			_aspectRatio = value;
+			if (value == field) return;
+			field = value;
 			UpdateParentSize();
 		}
-	}
+	} = 1;
 
 	private void UpdateParentSize()
 	{

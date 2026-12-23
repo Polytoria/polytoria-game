@@ -68,16 +68,15 @@ public class InputButtonCollection : IEnumerable, IScriptObject
 [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
 public abstract class InputAction : IScriptObject
 {
-	private string _name = "";
 	public string Name
 	{
-		get => _name;
+		get;
 		set
 		{
-			_name = value;
+			field = value;
 			Renamed?.Invoke();
 		}
-	}
+	} = "";
 
 	public event Action? Renamed;
 	[JsonIgnore] public InputService InputService = null!;

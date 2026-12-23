@@ -60,7 +60,6 @@ public sealed partial class PolytorianModel : CharacterModel
 	private static readonly StringName _albedoTexParam = "albedo_texture";
 
 	private ImageAsset? _faceImage;
-	private MeshAsset? _bodyMesh;
 	private readonly ShaderMaterial _headMat = new() { Shader = _limbShader };
 	private readonly ShaderMaterial _torsoMat = new() { Shader = _limbShader };
 	private readonly ShaderMaterial _leftArmMat = new() { Shader = _limbShader };
@@ -209,31 +208,33 @@ public sealed partial class PolytorianModel : CharacterModel
 	[Editable, ScriptProperty]
 	public MeshAsset? BodyMesh
 	{
-		get => _bodyMesh;
+		get;
 		set
 		{
-			if (_bodyMesh != null && _bodyMesh != value)
+			if (field != null && field != value)
 			{
-				_bodyMesh.ResourceLoaded -= OnBodyLoaded;
-				_bodyMesh.UnlinkFrom(this);
+				field.ResourceLoaded -= OnBodyLoaded;
+				field.UnlinkFrom(this);
 			}
+
 			OnBodyLoaded(null);
-			_bodyMesh = value;
-			if (_bodyMesh != null)
+			field = value;
+			if (field != null)
 			{
 				AddLoadCount();
 				_bodyOverrided = true;
-				_bodyMesh.LinkTo(this);
-				_bodyMesh.ResourceLoaded += OnBodyLoaded;
-				if (_bodyMesh.IsResourceLoaded && _bodyMesh.Resource != null)
+				field.LinkTo(this);
+				field.ResourceLoaded += OnBodyLoaded;
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnBodyLoaded(_bodyMesh.Resource);
+					OnBodyLoaded(field.Resource);
 				}
 				else
 				{
-					_bodyMesh.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}

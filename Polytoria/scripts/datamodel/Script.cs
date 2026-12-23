@@ -43,10 +43,7 @@ public partial class Script : Instance
 	internal Task? LuauUpdateTask;
 	internal Task? LuauFixedUpdateTask;
 
-	private string? _source;
 	private FileLinkAsset? _linkedFile;
-	private bool _compatibility = false;
-	private bool _isEnabled = true;
 
 	private bool _isErrorSignaled = false;
 
@@ -64,12 +61,9 @@ public partial class Script : Instance
 				}
 			}
 
-			return _source ?? "";
+			return field ?? "";
 		}
-		set
-		{
-			_source = value;
-		}
+		set;
 	}
 
 	[Editable, ScriptProperty]
@@ -77,12 +71,12 @@ public partial class Script : Instance
 	{
 		get
 		{
-			return _isEnabled;
+			return field;
 		}
 		set
 		{
-			_isEnabled = value;
-			if (_isEnabled)
+			field = value;
+			if (field)
 			{
 				TryRun();
 			}
@@ -94,7 +88,7 @@ public partial class Script : Instance
 			Explorer.RefreshTreeItem(this);
 #endif
 		}
-	}
+	} = true;
 
 	[Editable, NoSync, CloneInclude, SaveInclude]
 	public FileLinkAsset? LinkedScript
@@ -114,12 +108,9 @@ public partial class Script : Instance
 	[Editable]
 	public bool Compatibility
 	{
-		get => _compatibility;
-		set
-		{
-			_compatibility = value;
-		}
-	}
+		get;
+		set { field = value; }
+	} = false;
 
 	/// <summary>
 	/// Determine if this script should execute

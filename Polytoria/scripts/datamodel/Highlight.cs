@@ -13,17 +13,13 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public sealed partial class Highlight : Instance
 {
-	private static Shader? _fillShader;
-	private static Shader FillShader => _fillShader ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_fill.gdshader");
+	private static Shader FillShader => field ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_fill.gdshader");
 
-	private static Shader? _fillOnTopShader;
-	private static Shader FillOnTopShader => _fillOnTopShader ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_fill_ontop.gdshader");
+	private static Shader FillOnTopShader => field ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_fill_ontop.gdshader");
 
-	private static Shader? _outlineShader;
-	private static Shader OutlineShader => _outlineShader ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_outline.gdshader");
+	private static Shader OutlineShader => field ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_outline.gdshader");
 
-	private static Shader? _outlineOnTopShader;
-	private static Shader OutlineOnTopShader => _outlineOnTopShader ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_outline_ontop.gdshader");
+	private static Shader OutlineOnTopShader => field ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_outline_ontop.gdshader");
 
 	private static readonly HashSet<Highlight> _allHighlights = [];
 	public static IReadOnlyCollection<Highlight> ActiveHighlights => _allHighlights;

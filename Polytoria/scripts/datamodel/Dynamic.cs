@@ -23,17 +23,16 @@ public partial class Dynamic : Instance
 {
 	internal Node3D GDNode3D = null!;
 
-	private Vector3 _nodeSize = Vector3.One; // NodeSize is global
 	internal Vector3 NodeSize
 	{
-		get => _nodeSize;
+		get;
 		set
 		{
-			if (_nodeSize == value) return;
-			_nodeSize = value;
+			if (field == value) return;
+			field = value;
 			OnNodeSizeChanged(value);
 		}
-	}
+	} = Vector3.One;
 
 	private const float MinScale = 0.001f;
 	private const float NetVelocitySlack = 50f;
@@ -45,7 +44,6 @@ public partial class Dynamic : Instance
 	public event Action? ReliableTransformChanged;
 	protected List<Node3D> excludedBoundNodes = [];
 	private bool _hasSyncedOnce = false;
-	private bool _locked;
 	private bool _isFirstUpdate = true;
 	private bool _isDirty = false;
 
@@ -202,15 +200,15 @@ public partial class Dynamic : Instance
 	[Editable(IsHidden = true), ScriptProperty, DefaultValue(false)]
 	public bool Locked
 	{
-		get => _locked;
+		get;
 		set
 		{
-			if (_locked == value)
+			if (field == value)
 			{
 				return;
 			}
 
-			_locked = value;
+			field = value;
 
 #if CREATOR
 			Explorer.RefreshLocked(this);
@@ -355,24 +353,24 @@ public partial class Dynamic : Instance
 	/// set this to false if you update them manually every frame via UpdateNetTransform()
 	/// </summary>
 	public bool AutoUpdateNetTransform { get; internal set; } = true;
-	private bool _overrideNetworkTransform = false;
 
 	/// <summary>
 	/// Set to true if transform will be overrided, essentially ignoring network transform
 	/// </summary>
 	public bool OverrideNetworkTransform
 	{
-		get => _overrideNetworkTransform;
+		get;
 		internal set
 		{
-			if (value && !_overrideNetworkTransform)
+			if (value && !field)
 			{
 				_isDirty = false;
 				netMotion?.Reset();
 			}
-			_overrideNetworkTransform = value;
+
+			field = value;
 		}
-	}
+	} = false;
 
 	/// <summary>
 	/// Virtual function to notify when node size changed

@@ -15,10 +15,6 @@ public partial class GUI3D : Dynamic
 	private readonly StandardMaterial3D _material = new();
 	private MeshInstance3D _mesh = null!;
 
-	private bool _shaded = true;
-	private bool _faceCamera = false;
-	private bool _transparent = false;
-
 	private bool _mouseInArea = false;
 	private Vector2? _lastPos;
 
@@ -29,42 +25,45 @@ public partial class GUI3D : Dynamic
 	[Editable, ScriptProperty]
 	public bool Shaded
 	{
-		get => _shaded;
+		get;
 		set
 		{
-			_shaded = value;
-			_material.ShadingMode = value ? BaseMaterial3D.ShadingModeEnum.PerPixel : BaseMaterial3D.ShadingModeEnum.Unshaded;
+			field = value;
+			_material.ShadingMode =
+				value ? BaseMaterial3D.ShadingModeEnum.PerPixel : BaseMaterial3D.ShadingModeEnum.Unshaded;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 
 	[Editable, ScriptProperty]
 	public bool FaceCamera
 	{
-		get => _faceCamera;
+		get;
 		set
 		{
-			_faceCamera = value;
-			_material.BillboardMode = value ? BaseMaterial3D.BillboardModeEnum.Enabled : BaseMaterial3D.BillboardModeEnum.Disabled;
+			field = value;
+			_material.BillboardMode =
+				value ? BaseMaterial3D.BillboardModeEnum.Enabled : BaseMaterial3D.BillboardModeEnum.Disabled;
 			UpdateSize();
 			SetProcess(value);
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public bool Transparent
 	{
-		get => _transparent;
+		get;
 		set
 		{
-			_transparent = value;
-			_material.Transparency = value ? BaseMaterial3D.TransparencyEnum.Alpha : BaseMaterial3D.TransparencyEnum.Disabled;
+			field = value;
+			_material.Transparency =
+				value ? BaseMaterial3D.TransparencyEnum.Alpha : BaseMaterial3D.TransparencyEnum.Disabled;
 			_subViewport.TransparentBg = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[ScriptProperty]
 	public Vector2 AbsoluteSize => _subViewport.Size;

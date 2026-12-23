@@ -31,13 +31,11 @@ public partial struct ShadowLayer : IScriptObject, IData
 		set => _radius = Mathf.Max(0, value);
 	}
 
-	private float _spread;
-
 	[ScriptProperty]
 	public float Spread
 	{
-		get => _spread;
-		set => _spread = Mathf.Max(0, value);
+		get;
+		set => field = Mathf.Max(0, value);
 	}
 
 	[ScriptProperty]

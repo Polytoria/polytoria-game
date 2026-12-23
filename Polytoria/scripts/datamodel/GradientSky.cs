@@ -12,165 +12,149 @@ public sealed partial class GradientSky : Sky
 {
 	private ShaderMaterial _mat = null!;
 
-	private Color _sunDiscColor = new(1, 1, 1, 1);
-	private float _sunDiscMultiplier = 25;
-	private float _sunDiscExponent = 125000;
-
-	private Color _sunHaloColor = new(0.8970588f, 0.7760561f, 0.6661981f, 1);
-	private float _sunHaloExponent = 125;
-	private float _sunHaloContribution = 0.75f;
-
-	private Color _horizonLineColor = new(0.9044118f, 0.8872592f, 0.7913603f, 1);
-	private float _horizonLineExponent = 4;
-	private float _horizonLineContribution = 0.25f;
-
-	private Color _skyGradientTop = new(0.172549f, 0.5686274f, 0.6941177f, 1);
-	private Color _skyGradientBottom = new(0.764706f, 0.8156863f, 0.8509805f);
-	private float _skyGradientExponent = 2.5f;
-
 	[Editable, ScriptProperty]
 	public Color SunDiscColor
 	{
-		get => _sunDiscColor;
+		get;
 		set
 		{
-			_sunDiscColor = value;
+			field = value;
 			_mat.SetShaderParameter("sun_disc_color", value);
 			OnPropertyChanged();
 		}
-	}
+	} = new(1, 1, 1, 1);
 
 	[Editable, ScriptProperty]
 	public float SunDiscMultiplier
 	{
-		get => _sunDiscMultiplier;
+		get;
 		set
 		{
-			_sunDiscMultiplier = value;
+			field = value;
 			_mat.SetShaderParameter("sun_disc_multiplier", value);
 			OnPropertyChanged();
 		}
-	}
+	} = 25;
 
 	[Editable, ScriptProperty]
 	public float SunDiscExponent
 	{
-		get => _sunDiscExponent;
+		get;
 		set
 		{
-			_sunDiscExponent = value;
+			field = value;
 			_mat.SetShaderParameter("sun_disc_exponent", value);
 			OnPropertyChanged();
 		}
-	}
+	} = 125000;
 
 	[Editable, ScriptProperty]
 	public Color SunHaloColor
 	{
-		get => _sunHaloColor;
+		get;
 		set
 		{
-			_sunHaloColor = value;
+			field = value;
 			_mat.SetShaderParameter("sun_halo_color", value);
 			OnPropertyChanged();
 		}
-	}
+	} = new(0.8970588f, 0.7760561f, 0.6661981f, 1);
 
 	[Editable, ScriptProperty]
 	public float SunHaloExponent
 	{
-		get => _sunHaloExponent;
+		get;
 		set
 		{
-			_sunHaloExponent = value;
+			field = value;
 			_mat.SetShaderParameter("sun_halo_exponent", value);
 			OnPropertyChanged();
 		}
-	}
+	} = 125;
 
 	[Editable, ScriptProperty]
 	public float SunHaloContribution
 	{
-		get => _sunHaloContribution;
+		get;
 		set
 		{
-			_sunHaloContribution = value;
+			field = value;
 			_mat.SetShaderParameter("sun_halo_contribution", value);
 			OnPropertyChanged();
 		}
-	}
+	} = 0.75f;
 
 	[Editable, ScriptProperty]
 	public Color HorizonLineColor
 	{
-		get => _horizonLineColor;
+		get;
 		set
 		{
-			_horizonLineColor = value;
+			field = value;
 			_mat.SetShaderParameter("horizon_line_color", value);
 			OnPropertyChanged();
 		}
-	}
+	} = new(0.9044118f, 0.8872592f, 0.7913603f, 1);
 
 	[Editable, ScriptProperty]
 	public float HorizonLineExponent
 	{
-		get => _horizonLineExponent;
+		get;
 		set
 		{
-			_horizonLineExponent = value;
+			field = value;
 			_mat.SetShaderParameter("horizon_line_exponent", value);
 			OnPropertyChanged();
 		}
-	}
+	} = 4;
 
 	[Editable, ScriptProperty]
 	public float HorizonLineContribution
 	{
-		get => _horizonLineContribution;
+		get;
 		set
 		{
-			_horizonLineContribution = value;
+			field = value;
 			_mat.SetShaderParameter("horizon_line_contribution", value);
 			OnPropertyChanged();
 		}
-	}
+	} = 0.25f;
 
 	[Editable, ScriptProperty]
 	public Color SkyGradientTop
 	{
-		get => _skyGradientTop;
+		get;
 		set
 		{
-			_skyGradientTop = value;
+			field = value;
 			_mat.SetShaderParameter("sky_gradient_top", value);
 			OnPropertyChanged();
 		}
-	}
+	} = new(0.172549f, 0.5686274f, 0.6941177f, 1);
 
 	[Editable, ScriptProperty]
 	public Color SkyGradientBottom
 	{
-		get => _skyGradientBottom;
+		get;
 		set
 		{
-			_skyGradientBottom = value;
+			field = value;
 			_mat.SetShaderParameter("sky_gradient_bottom", value);
 			OnPropertyChanged();
 		}
-	}
+	} = new(0.764706f, 0.8156863f, 0.8509805f);
 
 	[Editable, ScriptProperty]
 	public float SkyGradientExponent
 	{
-		get => _skyGradientExponent;
+		get;
 		set
 		{
-			_skyGradientExponent = value;
+			field = value;
 			_mat.SetShaderParameter("sky_gradient_exponent", value);
 			OnPropertyChanged();
 		}
-	}
+	} = 2.5f;
 
 	public override void Init()
 	{

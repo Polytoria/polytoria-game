@@ -15,24 +15,15 @@ public sealed partial class Text3D : Dynamic
 {
 	private const float FontSizeConversion = 10.5f;
 
-	private string _text = "";
 	private Label3D _label3D = null!;
 	private RichTextLabel _richLabel = null!;
 	private Sprite3D _sprite3D = null!;
 	private SubViewport? _subViewport;
-	private BuiltInFontAsset.BuiltInTextFontPresetEnum _fontPreset = BuiltInFontAsset.BuiltInTextFontPresetEnum.Montserrat;
-	private FontAsset? _fontAsset;
-	private int _outlineWidth;
-	private Color _outlineColor;
 
 	private bool _prevRichTxtEnabled = false;
 
-	private float _fontSize = 16;
 	private bool _useRichText = false;
-	private bool _shaded = false;
 	private bool _visible = false;
-	private bool _fixedSize = false;
-	private bool _alwaysOnTop = false;
 
 	private TextHorizontalAlignmentEnum _horizontalAlignment = TextHorizontalAlignmentEnum.Center;
 	private TextVerticalAlignmentEnum _verticalAlignment = TextVerticalAlignmentEnum.Middle;
@@ -40,24 +31,24 @@ public sealed partial class Text3D : Dynamic
 	[Editable, ScriptProperty]
 	public string Text
 	{
-		get => _text;
+		get;
 		set
 		{
-			_text = value;
-			_label3D.Text = _text;
-			_richLabel.Text = _text;
+			field = value;
+			_label3D.Text = field;
+			_richLabel.Text = field;
 			RecomputeSize();
 			OnPropertyChanged();
 		}
-	}
+	} = "";
 
 	[Editable, ScriptProperty]
 	public float FontSize
 	{
-		get => _fontSize;
+		get;
 		set
 		{
-			_fontSize = value;
+			field = value;
 			int setto = (int)(value * FontSizeConversion);
 			_label3D.FontSize = setto;
 			_richLabel.AddThemeFontSizeOverride("normal_font_size", setto);
@@ -68,7 +59,7 @@ public sealed partial class Text3D : Dynamic
 			RecomputeSize();
 			OnPropertyChanged();
 		}
-	}
+	} = 16;
 
 	[Editable, ScriptProperty]
 	public Color Color
@@ -85,11 +76,11 @@ public sealed partial class Text3D : Dynamic
 	[Editable, ScriptProperty]
 	public int OutlineWidth
 	{
-		get => _outlineWidth;
+		get;
 		set
 		{
-			_outlineWidth = value;
-			int setto = (int)(_outlineWidth * FontSizeConversion);
+			field = value;
+			int setto = (int)(field * FontSizeConversion);
 			_label3D.OutlineSize = setto;
 			_richLabel.AddThemeConstantOverride("outline_size", setto);
 			OnPropertyChanged();
@@ -99,10 +90,10 @@ public sealed partial class Text3D : Dynamic
 	[Editable, ScriptProperty]
 	public Color OutlineColor
 	{
-		get => _outlineColor;
+		get;
 		set
 		{
-			_outlineColor = value;
+			field = value;
 			_label3D.OutlineModulate = value;
 			_richLabel.AddThemeColorOverride("font_outline_color", value);
 			OnPropertyChanged();
@@ -178,31 +169,33 @@ public sealed partial class Text3D : Dynamic
 	[Editable, ScriptProperty]
 	public FontAsset? FontAsset
 	{
-		get => _fontAsset;
+		get;
 		set
 		{
-			if (_fontAsset != null && _fontAsset != value)
+			if (field != null && field != value)
 			{
-				_fontAsset.ResourceLoaded -= OnFontLoaded;
-				_fontAsset.UnlinkFrom(this);
+				field.ResourceLoaded -= OnFontLoaded;
+				field.UnlinkFrom(this);
 			}
-			_fontAsset = value;
+
+			field = value;
 			SetFontTo(null);
 
-			if (_fontAsset != null)
+			if (field != null)
 			{
-				_fontAsset.LinkTo(this);
-				_fontAsset.ResourceLoaded += OnFontLoaded;
+				field.LinkTo(this);
+				field.ResourceLoaded += OnFontLoaded;
 
-				if (_fontAsset.IsResourceLoaded && _fontAsset.Resource != null)
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnFontLoaded(_fontAsset.Resource);
+					OnFontLoaded(field.Resource);
 				}
 				else
 				{
-					_fontAsset.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -210,16 +203,16 @@ public sealed partial class Text3D : Dynamic
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use FontAsset instead"), CloneIgnore, SaveIgnore]
 	public BuiltInFontAsset.BuiltInTextFontPresetEnum Font
 	{
-		get => _fontPreset;
+		get;
 		set
 		{
-			_fontPreset = value;
+			field = value;
 			FontAsset = new BuiltInFontAsset()
 			{
-				FontPreset = _fontPreset
+				FontPreset = field
 			};
 		}
-	}
+	} = BuiltInFontAsset.BuiltInTextFontPresetEnum.Montserrat;
 
 	/// <summary>
 	/// NOTE: This is experimental
@@ -241,44 +234,44 @@ public sealed partial class Text3D : Dynamic
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool Shaded
 	{
-		get => _shaded;
+		get;
 		set
 		{
-			_shaded = value;
+			field = value;
 
 			_label3D.Shaded = value;
 			_sprite3D.Shaded = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool AlwaysOnTop
 	{
-		get => _alwaysOnTop;
+		get;
 		set
 		{
-			_alwaysOnTop = value;
+			field = value;
 
 			_label3D.NoDepthTest = value;
 			_sprite3D.NoDepthTest = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public bool FixedSize
 	{
-		get => _fixedSize;
+		get;
 		set
 		{
-			_fixedSize = value;
+			field = value;
 
 			_label3D.FixedSize = value;
 			_sprite3D.FixedSize = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public bool Visible

@@ -17,13 +17,8 @@ public partial class RigidBody : Physical
 	internal RigidBody3D GDRigidBody = null!;
 	private PhysicsMaterial? _appliedPhysicsMaterial;
 
-	private float _gravityScale = 1f;
-	private bool _lockRotation = false;
 	private bool _frozen;
-	private float _mass = 1f;
 	private float _friction = 0.6f;
-	private float _drag;
-	private float _angularDrag;
 	private float _bounciness;
 	private Vector3 _frozenVelocity;
 	private Vector3 _frozenAngularVelocity;
@@ -87,21 +82,21 @@ public partial class RigidBody : Physical
 	[Editable, ScriptProperty, DefaultValue(1f)]
 	public float GravityScale
 	{
-		get => _gravityScale;
+		get;
 		set
 		{
-			if (_gravityScale == value)
+			if (field == value)
 			{
 				return;
 			}
 
-			_gravityScale = value;
+			field = value;
 
 			GDRigidBody.GravityScale = value * 2f;
 
 			OnPropertyChanged();
 		}
-	}
+	} = 1f;
 
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use GravityScale instead"), CloneIgnore, SaveIgnore]
 	public bool UseGravity
@@ -123,21 +118,21 @@ public partial class RigidBody : Physical
 	[Editable, ScriptProperty, DefaultValue(1f)]
 	public float Mass
 	{
-		get => _mass;
+		get;
 		set
 		{
-			if (_mass == value)
+			if (field == value)
 			{
 				return;
 			}
 
-			_mass = value;
+			field = value;
 
-			GDRigidBody.Mass = Math.Max(_mass, Physical.MinMass);
+			GDRigidBody.Mass = Math.Max(field, Physical.MinMass);
 
 			OnPropertyChanged();
 		}
-	}
+	} = 1f;
 
 	[Editable, ScriptProperty, DefaultValue(0.6f)]
 	public float Friction
@@ -159,15 +154,15 @@ public partial class RigidBody : Physical
 	[Editable, ScriptProperty, DefaultValue(0)]
 	public float Drag
 	{
-		get => _drag;
+		get;
 		set
 		{
-			if (_drag == value)
+			if (field == value)
 			{
 				return;
 			}
 
-			_drag = value;
+			field = value;
 			GDRigidBody.LinearDamp = value;
 			OnPropertyChanged();
 		}
@@ -176,15 +171,15 @@ public partial class RigidBody : Physical
 	[Editable, ScriptProperty, DefaultValue(0)]
 	public float AngularDrag
 	{
-		get => _angularDrag;
+		get;
 		set
 		{
-			if (_angularDrag == value)
+			if (field == value)
 			{
 				return;
 			}
 
-			_angularDrag = value;
+			field = value;
 			GDRigidBody.AngularDamp = value;
 			OnPropertyChanged();
 		}
@@ -212,21 +207,21 @@ public partial class RigidBody : Physical
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool LockRotation
 	{
-		get => _lockRotation;
+		get;
 		set
 		{
-			if (_lockRotation == value)
+			if (field == value)
 			{
 				return;
 			}
 
-			_lockRotation = value;
+			field = value;
 
 			GDRigidBody.LockRotation = value;
 
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	public override Node CreateGDNode()
 	{

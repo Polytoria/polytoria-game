@@ -22,37 +22,22 @@ public partial class NPC : Physical
 	public const float BodyRotateLerp = 10f;
 	private const float StepHeight = 1.5f;
 	private Tool? _holdingTool;
-	private Seat? _sittingIn;
 	private CharacterModel? _sitPoseModel;
 	private Node? _seatCollisionNode;
-	private CharacterModel? _character;
-	private Dynamic? _moveTarget;
 
 	public CharacterBody3D CharBody3D = null!;
 	public const float ForwardRaycastRange = 1;
 	public const float StairForwardRaycastRange = 4;
 	public const float NameTagHeightMinus = 3f;
-	private Vector3 _vertical = Vector3.Up;
-	private Vector3 _seatOffset = new(0, 1.7f, 0);
-	private float _health = 100;
 	private RemoteTransform3D? _toolRemoteTransform;
-	private float _maxHealth = 100;
-	private float _jumpPower = 36;
-	private float _walkSpeed = 16;
-	private PlayerMovementModeEnum _movementMode = PlayerMovementModeEnum.Default;
-	private string _displayName = "";
 	protected RayCast3D FootFwdRaycast = null!;
-	private Sound? _jumpSound;
 	private bool _lastOnFloorState = false;
 	private float _timeSinceGrounded = 0f;
 	private bool _coyoteUsed = false;
 	private Node3D? _navAgentContainer;
 	private NavigationAgent3D? _navAgent;
 
-	private Vector3 _nametagOffset = Vector3.Zero;
 	private Vector3 _fixedNametagOffset = new(0, 3, 0);
-	private float _nametagVisibleRadius = 40;
-	private bool _useNametag = true;
 	protected Nametag? Nametag;
 
 	// Pending properties to apply to character
@@ -225,69 +210,70 @@ public partial class NPC : Physical
 	[Editable, ScriptProperty]
 	public Vector3 SeatOffset
 	{
-		get => _seatOffset;
+		get;
 		set
 		{
-			_seatOffset = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = new(0, 1.7f, 0);
 
 	[Editable, ScriptProperty]
 	public float Health
 	{
-		get => _health;
+		get;
 		set
 		{
 			if (this is Player plr && !plr.IsReady) return;
-			float oldHealth = _health;
-			_health = value;
-			if (_health <= 0 && !IsDead)
+			float oldHealth = field;
+			field = value;
+			if (field <= 0 && !IsDead)
 			{
 				TriggerNPCDead();
 			}
+
 			Nametag?.UpdateNameTag();
 			OnPropertyChanged();
-			if (_health != oldHealth)
+			if (field != oldHealth)
 			{
-				HealthChanged.Invoke(_health, oldHealth);
+				HealthChanged.Invoke(field, oldHealth);
 			}
 		}
-	}
+	} = 100;
 
 	[Editable, ScriptProperty]
 	public float MaxHealth
 	{
-		get => _maxHealth;
+		get;
 		set
 		{
-			_maxHealth = value;
+			field = value;
 			Nametag?.UpdateNameTag();
 			OnPropertyChanged();
 		}
-	}
+	} = 100;
 
 	[Editable, ScriptProperty]
 	public float JumpPower
 	{
-		get => _jumpPower;
+		get;
 		set
 		{
-			_jumpPower = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 36;
 
 	[Editable, ScriptProperty]
 	public float WalkSpeed
 	{
-		get => _walkSpeed;
+		get;
 		set
 		{
-			_walkSpeed = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 16;
 
 	[Editable, ScriptProperty]
 	public float MaxSlopeAngle
@@ -303,14 +289,14 @@ public partial class NPC : Physical
 	[Editable, ScriptProperty]
 	public PlayerMovementModeEnum MovementMode
 	{
-		get => _movementMode;
+		get;
 		set
 		{
-			_movementMode = value;
+			field = value;
 
 			if (this is Player plr)
 			{
-				plr.PlayerMovement = _movementMode switch
+				plr.PlayerMovement = field switch
 				{
 					PlayerMovementModeEnum.Default => new DefaultMovement() { Root = Root, Target = plr },
 					_ => null,
@@ -319,64 +305,64 @@ public partial class NPC : Physical
 
 			OnPropertyChanged();
 		}
-	}
+	} = PlayerMovementModeEnum.Default;
 
 	[Editable, ScriptProperty]
 	public bool UseNametag
 	{
-		get => _useNametag;
+		get;
 		set
 		{
-			_useNametag = value;
+			field = value;
 			Nametag?.UpdateNameTag();
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 
 	[Editable, ScriptProperty]
 	public Vector3 NametagOffset
 	{
-		get => _nametagOffset;
+		get;
 		set
 		{
-			_nametagOffset = value;
+			field = value;
 			RecalculateNametagOffset();
 			OnPropertyChanged();
 		}
-	}
+	} = Vector3.Zero;
 
 	[Editable, ScriptProperty]
 	public float NametagVisibleRadius
 	{
-		get => _nametagVisibleRadius;
+		get;
 		set
 		{
-			_nametagVisibleRadius = value;
+			field = value;
 			Nametag?.UpdateNameTag();
 			OnPropertyChanged();
 		}
-	}
+	} = 40;
 
 	[Editable, ScriptProperty]
 	public string DisplayName
 	{
-		get => _displayName;
+		get;
 		set
 		{
-			_displayName = value;
+			field = value;
 			Nametag?.UpdateNameTag();
 			OnPropertyChanged();
 		}
-	}
+	} = "";
 
 	[Editable, ScriptProperty]
 	public Sound? JumpSound
 	{
-		get => _jumpSound;
+		get;
 		set
 		{
-			_jumpSound = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -406,13 +392,14 @@ public partial class NPC : Physical
 	{
 		get
 		{
-			if (_sittingIn != null && _sittingIn.IsDeleted)
+			if (field != null && field.IsDeleted)
 			{
-				_sittingIn = null;
+				field = null;
 			}
-			return _sittingIn;
+
+			return field;
 		}
-		internal set => _sittingIn = value;
+		internal set;
 	}
 
 	[Editable, ScriptProperty, SyncVar]
@@ -420,39 +407,41 @@ public partial class NPC : Physical
 	{
 		get
 		{
-			if (_character != null && _character.IsDeleted)
+			if (field != null && field.IsDeleted)
 			{
-				_character = null;
+				field = null;
 			}
-			return _character;
+
+			return field;
 		}
-		internal set => _character = value;
+		internal set;
 	}
 
 	[Editable, ScriptProperty, SyncVar]
 	public Vector3 Vertical
 	{
-		get => _vertical;
+		get;
 		set
 		{
-			_vertical = value;
+			field = value;
 			CharBody3D.UpDirection = value;
 			OnPropertyChanged();
 		}
-	}
+	} = Vector3.Up;
 
 	[SyncVar, ScriptProperty]
 	public Dynamic? MoveTarget
 	{
 		get
 		{
-			if (_moveTarget != null && _moveTarget.IsDeleted)
+			if (field != null && field.IsDeleted)
 			{
-				_moveTarget = null;
+				field = null;
 			}
-			return _moveTarget;
+
+			return field;
 		}
-		set => _moveTarget = value;
+		set;
 	}
 
 	[ScriptProperty, ScriptLegacyProperty("Grounded")]

@@ -15,16 +15,11 @@ public partial class UIImage : UIField
 {
 	public TextureRect GDTextureRect = null!;
 
-	private ImageAsset? _imageAsset;
 	private string _imageID = "";
 	private ImageTypeEnum _imageType;
-	private TextureFilterEnum _textureFilter;
 	private Vector2 _textureScale = Vector2.One;
 	private Vector2 _textureOffset = Vector2.Zero;
 	private Color _color = new(1, 1, 1, 1);
-	private ImageStretchModeEnum _stretchMode = ImageStretchModeEnum.Stretch;
-	private bool _flipH = false;
-	private bool _flipV = false;
 	private Texture2D? _loadedTexture;
 	private ShaderMaterial? _shaderMaterial;
 
@@ -43,33 +38,35 @@ public partial class UIImage : UIField
 	[Editable, ScriptProperty, Export]
 	public ImageAsset? Image
 	{
-		get => _imageAsset;
+		get;
 		set
 		{
-			if (_imageAsset != null && _imageAsset != value)
+			if (field != null && field != value)
 			{
-				_imageAsset.ResourceLoaded -= OnResourceLoaded;
-				_imageAsset.UnlinkFrom(this);
+				field.ResourceLoaded -= OnResourceLoaded;
+				field.UnlinkFrom(this);
 			}
-			_imageAsset = value;
+
+			field = value;
 
 			SetToDefaultImage();
 
-			if (_imageAsset != null)
+			if (field != null)
 			{
 				Loading = true;
-				_imageAsset.LinkTo(this);
-				_imageAsset.ResourceLoaded += OnResourceLoaded;
+				field.LinkTo(this);
+				field.ResourceLoaded += OnResourceLoaded;
 
-				if (_imageAsset.IsResourceLoaded && _imageAsset.Resource != null)
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnResourceLoaded(_imageAsset.Resource);
+					OnResourceLoaded(field.Resource);
 				}
 				else
 				{
-					_imageAsset.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -138,10 +135,10 @@ public partial class UIImage : UIField
 	[Editable, ScriptProperty]
 	public ImageStretchModeEnum StretchMode
 	{
-		get => _stretchMode;
+		get;
 		set
 		{
-			_stretchMode = value;
+			field = value;
 			GDTextureRect.StretchMode = value switch
 			{
 				ImageStretchModeEnum.Stretch => TextureRect.StretchModeEnum.Scale,
@@ -151,15 +148,15 @@ public partial class UIImage : UIField
 			};
 			OnPropertyChanged();
 		}
-	}
+	} = ImageStretchModeEnum.Stretch;
 
 	[Editable, ScriptProperty, DefaultValue(TextureFilterEnum.Linear)]
 	public TextureFilterEnum TextureFilter
 	{
-		get => _textureFilter;
+		get;
 		set
 		{
-			_textureFilter = value;
+			field = value;
 			GDTextureRect.TextureFilter = value switch
 			{
 				TextureFilterEnum.Nearest => CanvasItem.TextureFilterEnum.Nearest,
@@ -175,26 +172,26 @@ public partial class UIImage : UIField
 	[Editable, ScriptProperty]
 	public bool FlipHorizontal
 	{
-		get => _flipH;
+		get;
 		set
 		{
-			_flipH = value;
+			field = value;
 			GDTextureRect.FlipH = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public bool FlipVertical
 	{
-		get => _flipV;
+		get;
 		set
 		{
-			_flipV = value;
+			field = value;
 			GDTextureRect.FlipV = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[ScriptProperty]
 	public bool Loading { get; private set; } = false;

@@ -10,21 +10,20 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class Vector3Value : ValueBase
 {
-	private Vector3 _val = new(0, 0, 0);
-
 	[Editable, ScriptProperty]
 	public Vector3 Value
 	{
-		get => _val;
+		get;
 		set
 		{
-			Vector3 oldVal = _val;
-			_val = value;
-			if (_val != oldVal)
+			Vector3 oldVal = field;
+			field = value;
+			if (field != oldVal)
 			{
 				InvokeChanged();
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = new(0, 0, 0);
 }

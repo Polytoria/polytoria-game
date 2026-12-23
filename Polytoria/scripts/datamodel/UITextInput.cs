@@ -18,18 +18,11 @@ public partial class UITextInput : UIView
 	private readonly TextEdit _textEdit = new();
 	private readonly LineEdit _lineEdit = new();
 
-	private Color _textColor;
 	private float _fontSize;
 	private bool _autoSize;
 	private float _maxAutoSize;
-	private TextHorizontalAlignmentEnum _justify;
 	private bool _multiLine;
 	private string _placeholder = "";
-	private Color _placeholderColor;
-	private Color _readOnlyColor;
-	private bool _readOnly;
-	private BuiltInFontAsset.BuiltInTextFontPresetEnum _fontPreset;
-	private FontAsset? _fontAsset;
 
 	[Editable, ScriptProperty]
 	public string Text
@@ -58,12 +51,12 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public Color TextColor
 	{
-		get => _textColor;
+		get;
 		set
 		{
-			_textColor = value;
-			_textEdit.AddThemeColorOverride("font_color", _textColor);
-			_lineEdit.AddThemeColorOverride("font_color", _textColor);
+			field = value;
+			_textEdit.AddThemeColorOverride("font_color", field);
+			_lineEdit.AddThemeColorOverride("font_color", field);
 			OnPropertyChanged();
 		}
 	}
@@ -71,10 +64,10 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public TextHorizontalAlignmentEnum JustifyText
 	{
-		get => _justify;
+		get;
 		set
 		{
-			_justify = value;
+			field = value;
 
 			switch (value)
 			{
@@ -88,6 +81,7 @@ public partial class UITextInput : UIView
 					_lineEdit.Alignment = Godot.HorizontalAlignment.Center;
 					break;
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -164,12 +158,12 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public Color PlaceholderColor
 	{
-		get => _placeholderColor;
+		get;
 		set
 		{
-			_placeholderColor = value;
-			_textEdit.AddThemeColorOverride("font_placeholder_color", _placeholderColor);
-			_lineEdit.AddThemeColorOverride("font_placeholder_color", _placeholderColor);
+			field = value;
+			_textEdit.AddThemeColorOverride("font_placeholder_color", field);
+			_lineEdit.AddThemeColorOverride("font_placeholder_color", field);
 			OnPropertyChanged();
 		}
 	}
@@ -177,12 +171,12 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public Color ReadOnlyColor
 	{
-		get => _readOnlyColor;
+		get;
 		set
 		{
-			_readOnlyColor = value;
-			_textEdit.AddThemeColorOverride("font_readonly_color", _readOnlyColor);
-			_lineEdit.AddThemeColorOverride("font_uneditable_color", _readOnlyColor);
+			field = value;
+			_textEdit.AddThemeColorOverride("font_readonly_color", field);
+			_lineEdit.AddThemeColorOverride("font_uneditable_color", field);
 			OnPropertyChanged();
 		}
 	}
@@ -190,12 +184,12 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public bool ReadOnly
 	{
-		get => _readOnly;
+		get;
 		set
 		{
-			_readOnly = value;
-			_textEdit.Editable = !_readOnly;
-			_lineEdit.Editable = !_readOnly;
+			field = value;
+			_textEdit.Editable = !field;
+			_lineEdit.Editable = !field;
 			OnPropertyChanged();
 		}
 	}
@@ -203,29 +197,31 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public FontAsset? FontAsset
 	{
-		get => _fontAsset;
+		get;
 		set
 		{
-			if (_fontAsset != null && _fontAsset != value)
+			if (field != null && field != value)
 			{
-				_fontAsset.ResourceLoaded -= OnFontLoaded;
-				_fontAsset.UnlinkFrom(this);
+				field.ResourceLoaded -= OnFontLoaded;
+				field.UnlinkFrom(this);
 			}
-			_fontAsset = value;
-			if (_fontAsset != null)
-			{
-				_fontAsset.LinkTo(this);
-				_fontAsset.ResourceLoaded += OnFontLoaded;
 
-				if (_fontAsset.IsResourceLoaded && _fontAsset.Resource != null)
+			field = value;
+			if (field != null)
+			{
+				field.LinkTo(this);
+				field.ResourceLoaded += OnFontLoaded;
+
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnFontLoaded(_fontAsset.Resource);
+					OnFontLoaded(field.Resource);
 				}
 				else
 				{
-					_fontAsset.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -233,13 +229,13 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use FontAsset instead"), CloneIgnore]
 	public BuiltInFontAsset.BuiltInTextFontPresetEnum Font
 	{
-		get => _fontPreset;
+		get;
 		set
 		{
-			_fontPreset = value;
+			field = value;
 			FontAsset = new BuiltInFontAsset()
 			{
-				FontPreset = _fontPreset
+				FontPreset = field
 			};
 		}
 	}

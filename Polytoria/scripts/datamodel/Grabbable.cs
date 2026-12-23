@@ -17,21 +17,16 @@ public partial class Grabbable : Instance
 	private bool _dragging = false;
 	private Physical? _parent = null!;
 
-	private float _force;
-	private float _maxRange;
-	private float _maxGrabbableRange;
-	private bool _useDragForce;
 	private Player? _dragger;
 	private bool _parentOwnershipAuto = true;
-	private GrabbablePermissionModeEnum _permissionMode = GrabbablePermissionModeEnum.Everyone;
 
 	[Editable, ScriptProperty, DefaultValue(10)]
 	public float Force
 	{
-		get => _force;
+		get;
 		set
 		{
-			_force = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -39,10 +34,10 @@ public partial class Grabbable : Instance
 	[Editable, ScriptProperty, DefaultValue(8)]
 	public float MaxRange
 	{
-		get => _maxRange;
+		get;
 		set
 		{
-			_maxRange = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -50,10 +45,10 @@ public partial class Grabbable : Instance
 	[Editable, ScriptProperty, DefaultValue(12)]
 	public float MaxGrabbableRange
 	{
-		get => _maxGrabbableRange;
+		get;
 		set
 		{
-			_maxGrabbableRange = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -61,10 +56,10 @@ public partial class Grabbable : Instance
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool UseDragForce
 	{
-		get => _useDragForce;
+		get;
 		set
 		{
-			_useDragForce = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -72,13 +67,13 @@ public partial class Grabbable : Instance
 	[Editable, ScriptProperty]
 	public GrabbablePermissionModeEnum PermissionMode
 	{
-		get => _permissionMode;
+		get;
 		set
 		{
-			_permissionMode = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = GrabbablePermissionModeEnum.Everyone;
 
 	[ScriptProperty] public Player? Dragger => _dragger;
 	[ScriptProperty] public PTFunction? PermissionPredicate { get; set; }

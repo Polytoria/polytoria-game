@@ -33,10 +33,8 @@ public partial class NetworkedObject : IScriptObject
 	private const float DefaultUnreliableSyncInterval = 1;
 	private string _name = "Instance";
 	private int _sequence = 0;
-	private World _game = null!;
 	private bool _isReplicating = true;
 	internal bool IsApplyingNetProp => !_isReplicating;
-	private bool _isDeleted = false;
 	internal int LuauObjectID;
 
 	private bool _processRegistered = false;
@@ -49,29 +47,29 @@ public partial class NetworkedObject : IScriptObject
 	private static readonly ConcurrentDictionary<Node, NetworkedObject> _proxyToNetObj = new();
 
 	private Dictionary<string, double>? _lastUnreliableSyncTime;
-	private NetworkedObject? _networkParent;
 
 	internal bool InvokedEntry = false;
 	private HashSet<NetworkedObject>? _nonInstanceChildren;
-	private long[]? _propertySequence;
-	private long[] PropertySequence => _propertySequence ??= new long[PropSyncRegistry.GetProps(GetType()).Count];
+	private long[] PropertySequence => field ??= new long[PropSyncRegistry.GetProps(GetType()).Count];
 
 	public NetworkedObject? NetworkParent
 	{
-		get => _networkParent;
+		get;
 		set
 		{
-			if (value == _networkParent || value == this) return;
-			if (_networkParent != null)
+			if (value == field || value == this) return;
+			if (field != null)
 			{
 				InvokeExitTree();
 				TreeExited.Invoke();
 			}
-			if (_networkParent != null && this is not Instance)
+
+			if (field != null && this is not Instance)
 			{
-				_networkParent._nonInstanceChildren?.Remove(this);
+				field._nonInstanceChildren?.Remove(this);
 			}
-			if (_networkParent is Instance preI && this is Instance selfpreI)
+
+			if (field is Instance preI && this is Instance selfpreI)
 			{
 				selfpreI.RemoveNameFromParent();
 				selfpreI.RemoveLegacyNameFromParent();
@@ -82,22 +80,23 @@ public partial class NetworkedObject : IScriptObject
 				while (childIdx < siblings.Count && !ReferenceEquals(siblings[childIdx], selfpreI)) childIdx++;
 				if (childIdx < siblings.Count) siblings.RemoveAt(childIdx);
 				preI.ChildRemoved.Invoke(selfpreI);
-				if (Highlight.ActiveHighlights.Count > 0 && (selfpreI is Dynamic || selfpreI is Highlight || selfpreI is IGroup))
+				if (Highlight.ActiveHighlights.Count > 0 &&
+					(selfpreI is Dynamic || selfpreI is Highlight || selfpreI is IGroup))
 				{
 					Highlight.ScheduleHierarchyRefresh();
 				}
 			}
 
 			UnregisterName();
-			_networkParent = value;
+			field = value;
 			ReenforceName();
 
-			if (_networkParent != null && this is not Instance)
+			if (field != null && this is not Instance)
 			{
-				(_networkParent._nonInstanceChildren ??= []).Add(this);
+				(field._nonInstanceChildren ??= []).Add(this);
 			}
 
-			if (_networkParent != null)
+			if (field != null)
 			{
 				if (!InvokedEntry)
 				{
@@ -120,14 +119,15 @@ public partial class NetworkedObject : IScriptObject
 				TreeEntered.Invoke();
 			}
 
-			if (_networkParent is Instance postI && this is Instance selfpostI)
+			if (field is Instance postI && this is Instance selfpostI)
 			{
 				selfpostI.AddNameToParent();
 				selfpostI.AddLegacyNameToParent();
 				postI.Children.Add(selfpostI);
 				selfpostI.Index = postI.Children.Count - 1;
 				postI.ChildAdded.Invoke(selfpostI);
-				if (Highlight.ActiveHighlights.Count > 0 && (selfpostI is Dynamic || selfpostI is Highlight || selfpostI is IGroup))
+				if (Highlight.ActiveHighlights.Count > 0 &&
+					(selfpostI is Dynamic || selfpostI is Highlight || selfpostI is IGroup))
 				{
 					Highlight.ScheduleHierarchyRefresh();
 				}
@@ -234,16 +234,16 @@ public partial class NetworkedObject : IScriptObject
 	[IgnoreCleanup]
 	public World Root
 	{
-		get => _game;
+		get;
 		set
 		{
-			_game = value;
-			if (_game != null && _game.Network != null && _game.Network.IsServer)
+			field = value;
+			if (field != null && field.Network != null && field.Network.IsServer)
 			{
-				_game.RegisterNewNetworkedObject(this);
+				field.RegisterNewNetworkedObject(this);
 			}
 		}
-	}
+	} = null!;
 
 	public event Action? NetPropertiesReady;
 	public event Action? Deleted;
@@ -251,42 +251,36 @@ public partial class NetworkedObject : IScriptObject
 	[ScriptProperty] public PTSignal<string> PropertyChanged { get; private set; } = new();
 	[ScriptProperty] public PTSignal Renamed { get; private set; } = new();
 
-	private string _networkedObjectID = "";
-	private string _objectID = "";
-
 	[ScriptProperty, CloneIgnore, SaveIgnore]
 	public string NetworkedObjectID
 	{
-		get => _networkedObjectID;
+		get;
 		internal set
 		{
-			_networkedObjectID = value;
+			field = value;
 			Root?.RegisterNetworkedObject(this);
 		}
-	}
+	} = "";
 
 	[ScriptProperty, CloneIgnore, SaveIgnore]
 	public string ObjectID
 	{
-		get => _objectID;
+		get;
 		internal set
 		{
-			_objectID = value;
+			field = value;
 			Root?.RegisterObject(this);
 		}
-	}
+	} = "";
 
 	private Dictionary<string, object?>? _lastSyncedValues;
 	protected bool isInitialized = false;
 
 	public bool IsDeleted
 	{
-		get => _isDeleted;
-		private set
-		{
-			_isDeleted = value;
-		}
-	}
+		get;
+		private set { field = value; }
+	} = false;
 
 	public bool IsProcessRegistered => _processRegistered;
 	public bool IsPhysicsProcessRegistered => _physicsProcessRegistered;
@@ -352,8 +346,7 @@ public partial class NetworkedObject : IScriptObject
 	internal int NetPropAuthority { get; set; } = 1; // Network authority for changing properties
 
 
-	private Dictionary<string, NetworkedObject>? _uniqueNames;
-	internal Dictionary<string, NetworkedObject> UniqueNames => _uniqueNames ??= [];
+	internal Dictionary<string, NetworkedObject> UniqueNames => field ??= [];
 	private Dictionary<string, int>? _nameCounters;
 
 	[ScriptProperty] public PTSignal TreeEntered { get; private set; } = new();

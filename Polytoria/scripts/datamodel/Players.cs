@@ -16,45 +16,41 @@ namespace Polytoria.Datamodel;
 [Static("Players")]
 public sealed partial class Players : Instance
 {
-	private bool _playerCollisionEnabled = true;
-	private bool _useServerAuthority = true;
-	private bool _autoNetworkOwnership = false;
-
 	[ScriptProperty]
 	public Player LocalPlayer { get; private set; } = null!;
 
 	[Editable, ScriptProperty]
 	public bool PlayerCollisionEnabled
 	{
-		get => _playerCollisionEnabled;
+		get;
 		set
 		{
-			_playerCollisionEnabled = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable]
 	public bool UseServerAuthority
 	{
-		get => _useServerAuthority;
+		get;
 		set
 		{
-			_useServerAuthority = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool AutoNetworkOwnership
 	{
-		get => _autoNetworkOwnership;
+		get;
 		set
 		{
-			_autoNetworkOwnership = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[ScriptProperty]
 	public PTSignal<Player> PlayerAdded { get; private set; } = new();

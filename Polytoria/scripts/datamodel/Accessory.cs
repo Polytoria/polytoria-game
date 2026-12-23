@@ -11,16 +11,15 @@ namespace Polytoria.Datamodel;
 public partial class Accessory : Dynamic
 {
 	private CharacterModel? _targetCharacter;
-	private PolytorianModel.CharacterAttachmentEnum _targetAttachment;
 	private RemoteTransform3D? remoteTransform;
 
 	[Editable, ScriptProperty]
 	public PolytorianModel.CharacterAttachmentEnum TargetAttachment
 	{
-		get => _targetAttachment;
+		get;
 		set
 		{
-			_targetAttachment = value;
+			field = value;
 			RefreshAttachment();
 			OnPropertyChanged();
 		}

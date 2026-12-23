@@ -20,9 +20,6 @@ public sealed partial class Environment : Instance
 	// Array of spawnpioints
 	public List<Entity> SpawnPoints = [];
 
-	private Vector3 _gravity = new(0, -85, 0);
-	private Camera? _currentCamera;
-	private Camera3D? _cameraOverride;
 	private bool _navBaking = false;
 	private readonly List<Node3D> _navTemps = [];
 
@@ -33,38 +30,30 @@ public sealed partial class Environment : Instance
 	{
 		get
 		{
-			if (_currentCamera != null && _currentCamera.IsDeleted)
+			if (field != null && field.IsDeleted)
 			{
-				_currentCamera = null;
+				field = null;
 			}
-			return _currentCamera;
+			return field;
 		}
 		set
 		{
-			_currentCamera = value;
+			field = value;
 			EnforceCamera();
 		}
 	}
 
 	internal Camera3D? CameraOverride
 	{
-		get => _cameraOverride;
+		get;
 		set
 		{
-			_cameraOverride = value;
+			field = value;
 			EnforceCamera();
 		}
 	}
 
 	public int PartCount = 0;
-
-	private float _partDestroyHeight;
-	private bool _autoGenerateNavMesh;
-	private Lighting.SkyboxEnum _skybox = Lighting.SkyboxEnum.Day1;
-	private bool _fogEnabled = false;
-	private Color _fogColor = new(1, 1, 1);
-	private float _fogStartDistance = 0;
-	private float _fogEndDistance = 250;
 
 	private NavigationRegion3D _navRegion = null!;
 	private NavigationMesh _navMesh = null!;
@@ -72,34 +61,34 @@ public sealed partial class Environment : Instance
 	[Editable, ScriptProperty]
 	public Vector3 Gravity
 	{
-		get => _gravity;
+		get;
 		set
 		{
-			_gravity = value;
+			field = value;
 
 			Rid space = Root.World3D.Space;
-			if (_gravity == Vector3.Zero)
+			if (field == Vector3.Zero)
 			{
 				PhysicsServer3D.AreaSetParam(space, PhysicsServer3D.AreaParameter.Gravity, 0);
 			}
 			else
 			{
-				float strength = _gravity.Length();
+				float strength = field.Length();
 				PhysicsServer3D.AreaSetParam(space, PhysicsServer3D.AreaParameter.Gravity, strength / 5f);
-				PhysicsServer3D.AreaSetParam(space, PhysicsServer3D.AreaParameter.GravityVector, _gravity / strength);
+				PhysicsServer3D.AreaSetParam(space, PhysicsServer3D.AreaParameter.GravityVector, field / strength);
 			}
 
 			OnPropertyChanged();
 		}
-	}
+	} = new(0, -85, 0);
 
 	[Editable, ScriptProperty, DefaultValue(-2000f)]
 	public float PartDestroyHeight
 	{
-		get => _partDestroyHeight;
+		get;
 		set
 		{
-			_partDestroyHeight = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -107,10 +96,10 @@ public sealed partial class Environment : Instance
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool AutoGenerateNavMesh
 	{
-		get => _autoGenerateNavMesh;
+		get;
 		set
 		{
-			_autoGenerateNavMesh = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -118,62 +107,62 @@ public sealed partial class Environment : Instance
 	[Editable, ScriptProperty, Attributes.Obsolete("Replaced with Lighting.Skybox")]
 	public Lighting.SkyboxEnum Skybox
 	{
-		get => _skybox;
+		get;
 		set
 		{
-			_skybox = value;
+			field = value;
 			Lighting.Skybox = value;
 			OnPropertyChanged();
 		}
-	}
+	} = Lighting.SkyboxEnum.Day1;
 
 	[Editable, ScriptProperty, Attributes.Obsolete("Replaced with Lighting.FogEnabled")]
 	public bool FogEnabled
 	{
-		get => _fogEnabled;
+		get;
 		set
 		{
-			_fogEnabled = value;
+			field = value;
 			Lighting.FogEnabled = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty, Attributes.Obsolete("Replaced with Lighting.FogColor")]
 	public Color FogColor
 	{
-		get => _fogColor;
+		get;
 		set
 		{
-			_fogColor = value;
+			field = value;
 			Lighting.FogColor = value;
 			OnPropertyChanged();
 		}
-	}
+	} = new(1, 1, 1);
 
 	[Editable, ScriptProperty, Attributes.Obsolete("Replaced with Lighting.FogStartDistance")]
 	public float FogStartDistance
 	{
-		get => _fogStartDistance;
+		get;
 		set
 		{
-			_fogStartDistance = value;
+			field = value;
 			Lighting.FogStartDistance = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	[Editable, ScriptProperty, Attributes.Obsolete("Replaced with Lighting.FogEndDistance")]
 	public float FogEndDistance
 	{
-		get => _fogEndDistance;
+		get;
 		set
 		{
-			_fogEndDistance = value;
+			field = value;
 			Lighting.FogEndDistance = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 250;
 
 	private Lighting Lighting
 	{

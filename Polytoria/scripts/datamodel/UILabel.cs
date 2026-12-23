@@ -17,19 +17,10 @@ public partial class UILabel : UIView
 	private readonly RichTextLabel _richLabel = new();
 
 	private string _text = "";
-	private Color _textColor;
 	private float _fontSize;
 	private int _appliedTextSize = -1;
 	private bool _autoSize;
 	private float _maxAutoSize;
-	private bool _useRichText;
-	private TextHorizontalAlignmentEnum _justify;
-	private TextVerticalAlignmentEnum _verticalAlign;
-	private BuiltInFontAsset.BuiltInTextFontPresetEnum _fontPreset;
-	private FontAsset? _fontAsset;
-	private float _outlineWidth;
-	private Color _outlineColor;
-	private TextTrimmingEnum _textTrimming;
 	private bool _textWrapped;
 
 	public const float FontScaleConversion = 1.35f;
@@ -52,12 +43,12 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public Color TextColor
 	{
-		get => _textColor;
+		get;
 		set
 		{
-			_textColor = value;
-			_label.AddThemeColorOverride("font_color", _textColor);
-			_richLabel.AddThemeColorOverride("default_color", _textColor);
+			field = value;
+			_label.AddThemeColorOverride("font_color", field);
+			_richLabel.AddThemeColorOverride("default_color", field);
 			OnPropertyChanged();
 		}
 	}
@@ -65,10 +56,10 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public float OutlineWidth
 	{
-		get => _outlineWidth;
+		get;
 		set
 		{
-			_outlineWidth = value;
+			field = value;
 			_label.AddThemeConstantOverride("outline_size", (int)value);
 			_richLabel.AddThemeConstantOverride("outline_size", (int)value);
 			OnPropertyChanged();
@@ -78,10 +69,10 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public Color OutlineColor
 	{
-		get => _outlineColor;
+		get;
 		set
 		{
-			_outlineColor = value;
+			field = value;
 			_label.AddThemeColorOverride("font_outline_color", value);
 			_richLabel.AddThemeColorOverride("font_outline_color", value);
 			OnPropertyChanged();
@@ -91,10 +82,10 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public TextHorizontalAlignmentEnum HorizontalAlignment
 	{
-		get => _justify;
+		get;
 		set
 		{
-			_justify = value;
+			field = value;
 
 			switch (value)
 			{
@@ -117,10 +108,10 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public TextVerticalAlignmentEnum VerticalAlignment
 	{
-		get => _verticalAlign;
+		get;
 		set
 		{
-			_verticalAlign = value;
+			field = value;
 
 			switch (value)
 			{
@@ -134,6 +125,7 @@ public partial class UILabel : UIView
 					_label.VerticalAlignment = Godot.VerticalAlignment.Bottom;
 					break;
 			}
+
 			;
 
 			_richLabel.VerticalAlignment = _label.VerticalAlignment;
@@ -185,12 +177,12 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public bool UseRichText
 	{
-		get => _useRichText;
+		get;
 		set
 		{
-			_useRichText = value;
-			_label.Visible = !_useRichText;
-			_richLabel.Visible = _useRichText;
+			field = value;
+			_label.Visible = !field;
+			_richLabel.Visible = field;
 			OnPropertyChanged();
 		}
 	}
@@ -198,29 +190,31 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty, Export]
 	public FontAsset? FontAsset
 	{
-		get => _fontAsset;
+		get;
 		set
 		{
-			if (_fontAsset != null && _fontAsset != value)
+			if (field != null && field != value)
 			{
-				_fontAsset.ResourceLoaded -= OnFontLoaded;
-				_fontAsset.UnlinkFrom(this);
+				field.ResourceLoaded -= OnFontLoaded;
+				field.UnlinkFrom(this);
 			}
-			_fontAsset = value;
-			if (_fontAsset != null)
-			{
-				_fontAsset.LinkTo(this);
-				_fontAsset.ResourceLoaded += OnFontLoaded;
 
-				if (_fontAsset.IsResourceLoaded && _fontAsset.Resource != null)
+			field = value;
+			if (field != null)
+			{
+				field.LinkTo(this);
+				field.ResourceLoaded += OnFontLoaded;
+
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnFontLoaded(_fontAsset.Resource);
+					OnFontLoaded(field.Resource);
 				}
 				else
 				{
-					_fontAsset.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -228,13 +222,13 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use FontAsset instead"), CloneIgnore]
 	public BuiltInFontAsset.BuiltInTextFontPresetEnum Font
 	{
-		get => _fontPreset;
+		get;
 		set
 		{
-			_fontPreset = value;
+			field = value;
 			FontAsset = new BuiltInFontAsset()
 			{
-				FontPreset = _fontPreset
+				FontPreset = field
 			};
 		}
 	}
@@ -242,10 +236,10 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty, DefaultValue(TextTrimmingEnum.None)]
 	public TextTrimmingEnum TextTrimming
 	{
-		get => _textTrimming;
+		get;
 		set
 		{
-			_textTrimming = value;
+			field = value;
 			_label.TextOverrunBehavior = value switch
 			{
 				TextTrimmingEnum.None => TextServer.OverrunBehavior.NoTrimming,

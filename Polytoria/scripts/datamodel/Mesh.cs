@@ -22,15 +22,11 @@ public sealed partial class Mesh : Entity
 	private MeshAsset? _asset;
 
 	private int _assetID = 0;
-	private bool _includeOffset;
 
 	private Node3D _meshContainer = null!; // scaled
 	private Node3D? _meshNode = null; // offset only
 
-	private CollisionTypeEnum _collisionType = CollisionTypeEnum.Bounds;
 	private TextureFilterEnum _textureFilter;
-	private bool _playAnimationOnStart;
-	private bool _usePartColor;
 	private Color _color = new(1, 1, 1);
 	private bool _castShadows;
 	private AnimationPlayer? _animPlay;
@@ -119,10 +115,10 @@ public sealed partial class Mesh : Entity
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool IncludeOffset
 	{
-		get => _includeOffset;
+		get;
 		set
 		{
-			_includeOffset = value;
+			field = value;
 			UpdateMeshOffset();
 		}
 	}
@@ -130,14 +126,14 @@ public sealed partial class Mesh : Entity
 	[Editable, ScriptProperty]
 	public CollisionTypeEnum CollisionType
 	{
-		get => _collisionType;
+		get;
 		set
 		{
-			_collisionType = value;
+			field = value;
 			RecalculateCollision();
 			OnPropertyChanged();
 		}
-	}
+	} = CollisionTypeEnum.Bounds;
 
 	[Editable, ScriptProperty, DefaultValue(TextureFilterEnum.Linear)]
 	public TextureFilterEnum TextureFilter
@@ -154,10 +150,10 @@ public sealed partial class Mesh : Entity
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool PlayAnimationOnStart
 	{
-		get => _playAnimationOnStart;
+		get;
 		set
 		{
-			_playAnimationOnStart = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -165,10 +161,10 @@ public sealed partial class Mesh : Entity
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool UsePartColor
 	{
-		get => _usePartColor;
+		get;
 		set
 		{
-			_usePartColor = value;
+			field = value;
 			UpdateColor();
 			OnPropertyChanged();
 		}

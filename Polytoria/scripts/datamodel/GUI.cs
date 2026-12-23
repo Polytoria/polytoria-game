@@ -16,8 +16,6 @@ public partial class GUI : Instance
 {
 	private Control _control = null!;
 	private bool _visible = true;
-	private int _zIndex = 0;
-	private bool _avoidCoreUI = false;
 
 	[Editable, ScriptProperty]
 	public bool Visible
@@ -35,29 +33,30 @@ public partial class GUI : Instance
 	[Editable, ScriptProperty]
 	public int ZIndex
 	{
-		get => _zIndex;
+		get;
 		set
 		{
-			_zIndex = value;
+			field = value;
 			_control.ZIndex = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	[Editable, ScriptProperty]
 	public bool AvoidCoreUI
 	{
-		get => _avoidCoreUI;
+		get;
 		set
 		{
-			_avoidCoreUI = value;
+			field = value;
 			if (Root.SessionType != World.SessionTypeEnum.Creator)
 			{
 				_control.OffsetTop = value ? CoreUIService.TopInset : 0;
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	public Vector2 AbsoluteSize => _control.Size;
 

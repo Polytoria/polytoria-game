@@ -28,13 +28,8 @@ public partial class UIField : Instance
 	private Vector2 _sizeOffset = new(100, 100);
 	private Vector2 _sizeRelative = new(0, 0);
 	private Vector2 _pivotPoint = new(0.5f, 0.5f);
-	private Vector2 _scale = new(1f, 1f);
 	private float _rotation = 0;
-	private bool _clipDescendants = false;
 	private bool _queuedRecomputeTransform = false;
-	private MaskModeEnum _maskModeEnum = MaskModeEnum.Disabled;
-	private bool _ignoreMouse = false;
-	private int _zIndex = 0;
 
 	internal bool OverrideAbsSize;
 	internal Vector2 OverrideAbsSizeTo;
@@ -104,14 +99,14 @@ public partial class UIField : Instance
 	[Editable, ScriptProperty]
 	public bool ClipDescendants
 	{
-		get => _clipDescendants;
+		get;
 		set
 		{
-			_clipDescendants = value;
+			field = value;
 			NodeControl.ClipContents = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public Vector2 PivotPoint
@@ -128,14 +123,14 @@ public partial class UIField : Instance
 	[Editable, ScriptProperty]
 	public Vector2 Scale
 	{
-		get => _scale;
+		get;
 		set
 		{
-			_scale = value;
+			field = value;
 			NodeControl.Scale = value;
 			OnPropertyChanged();
 		}
-	}
+	} = new(1f, 1f);
 
 	[Editable, ScriptProperty]
 	public bool Visible
@@ -152,10 +147,10 @@ public partial class UIField : Instance
 	[Editable, ScriptProperty]
 	public MaskModeEnum MaskMode
 	{
-		get => _maskModeEnum;
+		get;
 		set
 		{
-			_maskModeEnum = value;
+			field = value;
 			NodeControl.ClipChildren = value switch
 			{
 				MaskModeEnum.Disabled => Control.ClipChildrenMode.Disabled,
@@ -165,31 +160,31 @@ public partial class UIField : Instance
 			};
 			OnPropertyChanged();
 		}
-	}
+	} = MaskModeEnum.Disabled;
 
 	[Editable, ScriptProperty]
 	public bool IgnoreMouse
 	{
-		get => _ignoreMouse;
+		get;
 		set
 		{
-			_ignoreMouse = value;
+			field = value;
 			OnPropertyChanged();
 			NodeControl.MouseFilter = value ? Control.MouseFilterEnum.Ignore : Control.MouseFilterEnum.Stop;
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public int ZIndex
 	{
-		get => _zIndex;
+		get;
 		set
 		{
-			_zIndex = value;
+			field = value;
 			NodeControl.ZIndex = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	[ScriptProperty] public Vector2 AbsolutePosition => NodeControl.GlobalPosition;
 	[ScriptProperty] public Vector2 AbsoluteSize => OverrideAbsSize ? OverrideAbsSizeTo : NodeControl.Size;
