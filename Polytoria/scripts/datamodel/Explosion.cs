@@ -88,7 +88,7 @@ public partial class Explosion : Dynamic
 
 	[ScriptProperty] public PTFunction? AffectPredicate { get; set; }
 
-	[ScriptProperty] public PTSignal<Instance> Touched { get; private set; } = new();
+	[ScriptProperty] public PTSignal<Instance> Touched { get; } = new();
 
 	public override Node CreateGDNode()
 	{
