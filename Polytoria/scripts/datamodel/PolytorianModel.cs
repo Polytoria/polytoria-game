@@ -238,7 +238,26 @@ public sealed partial class PolytorianModel : CharacterModel
 		}
 	}
 
-	[ScriptProperty] public bool Ragdolling { get; private set; } = false;
+	private bool RagdollingInternal = false;
+
+	[ScriptProperty]
+	public bool Ragdolling
+	{
+		get => RagdollingInternal;
+		set
+		{
+			if (value == Ragdolling) return;
+			if (value)
+			{
+				StartRagdoll();
+			}
+			else
+			{
+				StopRagdoll();
+			}
+		}
+	}
+
 	[ScriptProperty] public Vector3 RagdollPosition => VelocityPhysicalBone == null ? Vector3.Zero : VelocityPhysicalBone.GlobalPosition;
 	[ScriptProperty] public Vector3 RagdollRotation => VelocityPhysicalBone == null ? Vector3.Zero : VelocityPhysicalBone.GlobalRotationDegrees.FlipEuler();
 
@@ -630,7 +649,7 @@ public sealed partial class PolytorianModel : CharacterModel
 		_lastPhysicalBoneSim = s;
 
 		VelocityPhysicalBone.LinearVelocity = force / VelocityPhysicalBone.GravityScale;
-		Ragdolling = true;
+		RagdollingInternal = true;
 		RagdollStarted.Invoke();
 	}
 
@@ -645,7 +664,7 @@ public sealed partial class PolytorianModel : CharacterModel
 		_lastPhysicalBoneSim = null;
 		VelocityPhysicalBone = null;
 
-		Ragdolling = false;
+		RagdollingInternal = false;
 		RagdollStopped.Invoke();
 	}
 
