@@ -25,6 +25,7 @@ public partial class RigidBody : Physical
 	private float _drag;
 	private float _angularDrag;
 	private float _bounciness;
+	private bool _canSleep;
 	private Vector3 _frozenVelocity;
 	private Vector3 _frozenAngularVelocity;
 	private double _frozenVelocityTime = double.MinValue;
@@ -223,6 +224,22 @@ public partial class RigidBody : Physical
 			_lockRotation = value;
 
 			GDRigidBody.LockRotation = value;
+
+			OnPropertyChanged();
+		}
+	}
+
+	[Editable, ScriptProperty, DefaultValue(true)]
+	public bool CanSleep
+	{
+		get => _canSleep;
+		set
+		{
+			if (_canSleep == value) return;
+
+			_canSleep = value;
+
+			GDRigidBody.CanSleep = value;
 
 			OnPropertyChanged();
 		}
