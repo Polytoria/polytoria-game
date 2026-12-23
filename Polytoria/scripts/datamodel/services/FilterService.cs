@@ -17,6 +17,7 @@ namespace Polytoria.Datamodel.Services;
 public sealed partial class FilterService : Instance
 {
 	private static List<string> _profanityList = [];
+	private static bool _loading;
 	public static event Action? Loaded;
 
 	private static bool IsRegexEntry(string entry)
@@ -44,6 +45,9 @@ public sealed partial class FilterService : Instance
 
 	private static async void LoadFilter()
 	{
+		if (_loading) return;
+		_loading = true;
+
 		try
 		{
 			if (OS.HasFeature("offline"))
@@ -59,6 +63,10 @@ public sealed partial class FilterService : Instance
 		catch (Exception err)
 		{
 			PT.PrintErr("Failed to get profanity list: ", err);
+		}
+		finally
+		{
+			_loading = false;
 		}
 	}
 
