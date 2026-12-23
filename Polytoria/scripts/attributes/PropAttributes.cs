@@ -10,7 +10,7 @@ namespace Polytoria.Attributes;
 /// Mark this property as ignored by the cleanup process
 /// </summary>
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class IgnoreCleanupAttribute : Attribute { }
+public sealed class IgnoreCleanupAttribute : Attribute;
 
 /// <summary>
 /// Default value for this property

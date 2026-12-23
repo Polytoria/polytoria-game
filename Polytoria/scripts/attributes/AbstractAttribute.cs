@@ -10,4 +10,4 @@ namespace Polytoria.Attributes;
 /// Mark this class as abstract
 /// </summary>
 [AttributeUsage(AttributeTargets.Class)]
-public sealed class AbstractAttribute : Attribute { }
+public sealed class AbstractAttribute : Attribute;

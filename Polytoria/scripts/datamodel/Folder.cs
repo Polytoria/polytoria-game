@@ -8,4 +8,4 @@ using Polytoria.Datamodel.Interfaces;
 namespace Polytoria.Datamodel;
 
 [Instantiable]
-public sealed partial class Folder : Instance, IGroup { }
+public sealed partial class Folder : Instance, IGroup;

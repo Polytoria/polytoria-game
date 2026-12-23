@@ -7,4 +7,4 @@ using Polytoria.Attributes;
 namespace Polytoria.Datamodel;
 
 [Static, ExplorerExclude, SaveIgnore]
-public sealed partial class Temporary : ServerHidden { }
+public sealed partial class Temporary : ServerHidden;

@@ -28,11 +28,11 @@ public partial class MessageClientData : IDebugMessage
 }
 
 [MemoryPackable]
-public partial class MessageShutdown : IDebugMessage { }
+public partial class MessageShutdown : IDebugMessage;
 
 
 [MemoryPackable]
-public partial class MessageLaunchWorld : IDebugMessage { }
+public partial class MessageLaunchWorld : IDebugMessage;
 
 [MemoryPackable]
 public partial class MessageNewServerRequest : IDebugMessage

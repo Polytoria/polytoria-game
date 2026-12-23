@@ -5,4 +5,4 @@
 namespace Polytoria.Datamodel;
 
 // Class for invalid instances created by PolyFormat
-public partial class MissingInstance : Instance { }
+public partial class MissingInstance : Instance;

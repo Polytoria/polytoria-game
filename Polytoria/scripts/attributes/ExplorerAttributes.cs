@@ -10,4 +10,4 @@ namespace Polytoria.Attributes;
 /// Exclude this class from explorer
 /// </summary>
 [AttributeUsage(AttributeTargets.Class)]
-public sealed class ExplorerExcludeAttribute : Attribute { }
+public sealed class ExplorerExcludeAttribute : Attribute;

@@ -240,4 +240,4 @@ public class InputButtonCollectionJsonConverter : JsonConverter<InputButtonColle
 
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(KeyCodeEnum))]
-public partial class InputActionsGenerationContext : JsonSerializerContext { }
+public partial class InputActionsGenerationContext : JsonSerializerContext;

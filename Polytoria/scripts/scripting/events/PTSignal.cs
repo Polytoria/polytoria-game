@@ -535,7 +535,7 @@ public struct PTSignalConnection() : IScriptObject
 	}
 }
 
-public class PTSignal<T1> : PTSignal { }
-public class PTSignal<T1, T2> : PTSignal { }
-public class PTSignal<T1, T2, T3> : PTSignal { }
-public class PTSignal<T1, T2, T3, T4> : PTSignal { }
+public class PTSignal<T1> : PTSignal;
+public class PTSignal<T1, T2> : PTSignal;
+public class PTSignal<T1, T2, T3> : PTSignal;
+public class PTSignal<T1, T2, T3, T4> : PTSignal;
