@@ -22,7 +22,7 @@ public sealed partial class GradientSky : Sky
 			_mat.SetShaderParameter("sun_disc_color", value);
 			OnPropertyChanged();
 		}
-	} = new(1, 1, 1, 1);
+	} = new(1, 1, 1);
 
 	[Editable, ScriptProperty]
 	public float SunDiscMultiplier
@@ -58,7 +58,7 @@ public sealed partial class GradientSky : Sky
 			_mat.SetShaderParameter("sun_halo_color", value);
 			OnPropertyChanged();
 		}
-	} = new(0.8970588f, 0.7760561f, 0.6661981f, 1);
+	} = new(0.8970588f, 0.7760561f, 0.6661981f);
 
 	[Editable, ScriptProperty]
 	public float SunHaloExponent
@@ -94,7 +94,7 @@ public sealed partial class GradientSky : Sky
 			_mat.SetShaderParameter("horizon_line_color", value);
 			OnPropertyChanged();
 		}
-	} = new(0.9044118f, 0.8872592f, 0.7913603f, 1);
+	} = new(0.9044118f, 0.8872592f, 0.7913603f);
 
 	[Editable, ScriptProperty]
 	public float HorizonLineExponent
@@ -130,7 +130,7 @@ public sealed partial class GradientSky : Sky
 			_mat.SetShaderParameter("sky_gradient_top", value);
 			OnPropertyChanged();
 		}
-	} = new(0.172549f, 0.5686274f, 0.6941177f, 1);
+	} = new(0.172549f, 0.5686274f, 0.6941177f);
 
 	[Editable, ScriptProperty]
 	public Color SkyGradientBottom
