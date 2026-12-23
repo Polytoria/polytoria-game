@@ -10,19 +10,15 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class ColorAdjustModifier : LightingModifier
 {
-	private float _brightness;
-	private float _contrast;
-	private float _saturation;
-	private Color _tintColor = new(1, 1, 1);
 	private GradientTexture1D _tintColorGradient = null!;
 
 	[Editable, ScriptProperty, DefaultValue(1f)]
 	public float Brightness
 	{
-		get => _brightness;
+		get;
 		set
 		{
-			_brightness = value;
+			field = value;
 			ApplyEffects();
 			OnPropertyChanged();
 		}
@@ -31,10 +27,10 @@ public partial class ColorAdjustModifier : LightingModifier
 	[Editable, ScriptProperty, DefaultValue(1f)]
 	public float Contrast
 	{
-		get => _contrast;
+		get;
 		set
 		{
-			_contrast = value;
+			field = value;
 			ApplyEffects();
 			OnPropertyChanged();
 		}
@@ -43,10 +39,10 @@ public partial class ColorAdjustModifier : LightingModifier
 	[Editable, ScriptProperty, DefaultValue(1f)]
 	public float Saturation
 	{
-		get => _saturation;
+		get;
 		set
 		{
-			_saturation = value;
+			field = value;
 			ApplyEffects();
 			OnPropertyChanged();
 		}
@@ -55,14 +51,14 @@ public partial class ColorAdjustModifier : LightingModifier
 	[Editable, ScriptProperty]
 	public Color TintColor
 	{
-		get => _tintColor;
+		get;
 		set
 		{
-			_tintColor = value;
+			field = value;
 			ApplyEffects();
 			OnPropertyChanged();
 		}
-	}
+	} = new(1, 1, 1);
 
 	public override void Init()
 	{
@@ -89,11 +85,11 @@ public partial class ColorAdjustModifier : LightingModifier
 			Root.Lighting.environment.EmitChanged();
 			return;
 		}
-		_tintColorGradient.Gradient.SetColor(1, _tintColor);
+		_tintColorGradient.Gradient.SetColor(1, TintColor);
 		Root.Lighting.environment.AdjustmentEnabled = true;
-		Root.Lighting.environment.AdjustmentBrightness = _brightness;
-		Root.Lighting.environment.AdjustmentContrast = _contrast;
-		Root.Lighting.environment.AdjustmentSaturation = _saturation;
+		Root.Lighting.environment.AdjustmentBrightness = Brightness;
+		Root.Lighting.environment.AdjustmentContrast = Contrast;
+		Root.Lighting.environment.AdjustmentSaturation = Saturation;
 		Root.Lighting.environment.AdjustmentColorCorrection = _tintColorGradient;
 		Root.Lighting.environment.EmitChanged();
 	}
