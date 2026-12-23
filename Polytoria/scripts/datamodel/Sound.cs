@@ -20,23 +20,15 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public sealed partial class Sound : Dynamic
 {
-	public const float SoundDistanceMultipler = 1.25f;
+	public const float SoundDistanceMultiplier = 1.25f;
 	private const float MinPitch = 1.17549435E-38f; // smallest float above denormals
 	private const float MaxVolume = 2f;
 	private AudioStreamPlayer? _audioPlayer;
 	private AudioStreamPlayer3D? _audioPlayer3D;
-	private bool _playAfterLoad = false;
+	private bool _playAfterLoad;
 	private Resource? _prevAsset;
 	private string _audioBusName = "Master";
 	private AudioEffectPanner? _efPanner;
-
-	private int _soundID = 0;
-	private float _volume = 1f;
-	private bool _loop = false;
-	private float _loopStart = 0f;
-	private float _pitch = 1f;
-	private float _maxDistance = 60f;
-	private float _pan = 0f;
 
 	private AudioStream? _currentStream;
 
@@ -81,50 +73,50 @@ public sealed partial class Sound : Dynamic
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use Audio instead"), CloneIgnore]
 	public int SoundID
 	{
-		get => _soundID;
+		get;
 		set
 		{
-			_soundID = value;
+			field = value;
 			CreatePTAudioAsset();
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	[Editable, ScriptProperty]
 	public float Volume
 	{
-		get => _volume;
+		get;
 		set
 		{
-			_volume = Mathf.Clamp(value, 0, MaxVolume);
+			field = Mathf.Clamp(value, 0, MaxVolume);
 			UpdateVolume();
 			OnPropertyChanged();
 		}
-	}
+	} = 1f;
 
 	[Editable, ScriptProperty]
 	public float Pitch
 	{
-		get => _pitch;
+		get;
 		set
 		{
-			_pitch = Mathf.Max(value, MinPitch);
+			field = Mathf.Max(value, MinPitch);
 			UpdatePitch();
 			OnPropertyChanged();
 		}
-	}
+	} = 1f;
 
 	[Editable, ScriptProperty]
 	public float Pan
 	{
-		get => _pan;
+		get;
 		set
 		{
-			_pan = Mathf.Clamp(value, -1f, 1f);
+			field = Mathf.Clamp(value, -1f, 1f);
 			UpdatePan();
 			OnPropertyChanged();
 		}
-	}
+	} = 0f;
 
 	[Editable, ScriptProperty]
 	public bool Autoplay
@@ -140,20 +132,20 @@ public sealed partial class Sound : Dynamic
 	[Editable, ScriptProperty]
 	public bool Loop
 	{
-		get => _loop;
+		get;
 		set
 		{
-			_loop = value;
+			field = value;
 
 			SetStreamLoop(_currentStream, value);
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public float LoopStart
 	{
-		get => _loopStart;
+		get;
 		set
 		{
 			// unclamped value is reapplied and clamped when Sound is loaded
@@ -162,12 +154,12 @@ public sealed partial class Sound : Dynamic
 				value = (float)Mathf.Clamp(value, 0, _currentStream.GetLength());
 			}
 
-			_loopStart = value;
+			field = value;
 
 			SetStreamLoopStart(_currentStream, value);
 			OnPropertyChanged();
 		}
-	}
+	} = 0f;
 
 	[Editable, ScriptProperty]
 	public bool PlayInWorld
@@ -198,11 +190,12 @@ public sealed partial class Sound : Dynamic
 	[Editable, ScriptProperty]
 	public float MaxDistance
 	{
-		get => _maxDistance;
+		get;
 		set
 		{
-			_maxDistance = value;
+			field = value;
 			UpdateMaxDistance();
+			OnPropertyChanged();
 		}
 	}
 
@@ -246,7 +239,7 @@ public sealed partial class Sound : Dynamic
 	[ScriptProperty]
 	public float Time
 	{
-		get => _audioPlayer != null ? _audioPlayer.GetPlaybackPosition() : _audioPlayer3D != null ? _audioPlayer3D.GetPlaybackPosition() : 0;
+		get => _audioPlayer?.GetPlaybackPosition() ?? _audioPlayer3D?.GetPlaybackPosition() ?? 0;
 		set
 		{
 			InternalSeek(value);
@@ -258,14 +251,14 @@ public sealed partial class Sound : Dynamic
 		}
 	}
 
-	[ScriptProperty] public bool Playing { get; private set; } = false;
-	[ScriptProperty] public bool Loading { get; private set; } = false;
+	[ScriptProperty] public bool Playing { get; private set; }
+	[ScriptProperty] public bool Loading { get; private set; }
 
 	[ScriptProperty]
-	public float Length => (_currentStream != null ? (float)_currentStream.GetLength() : 0);
+	public float Length => _currentStream != null ? (float)_currentStream.GetLength() : 0;
 
-	[ScriptProperty] public PTSignal Loaded { get; private set; } = new();
-	[ScriptProperty] public PTSignal Finished { get; private set; } = new();
+	[ScriptProperty] public PTSignal Loaded { get; } = new();
+	[ScriptProperty] public PTSignal Finished { get; } = new();
 
 	[SyncVar]
 	public bool ServerIsPlaying
@@ -354,25 +347,25 @@ public sealed partial class Sound : Dynamic
 
 	private void UpdateMaxDistance()
 	{
-		_audioPlayer3D?.MaxDistance = _maxDistance * SoundDistanceMultipler;
+		_audioPlayer3D?.MaxDistance = MaxDistance * SoundDistanceMultiplier;
 	}
 
 	private void UpdateVolume()
 	{
-		_audioPlayer?.VolumeLinear = _volume;
-		_audioPlayer3D?.VolumeLinear = _volume;
+		_audioPlayer?.VolumeLinear = Volume;
+		_audioPlayer3D?.VolumeLinear = Volume;
 	}
 
 	private void UpdatePitch()
 	{
-		_audioPlayer?.PitchScale = _pitch;
-		_audioPlayer3D?.PitchScale = _pitch;
+		_audioPlayer?.PitchScale = Pitch;
+		_audioPlayer3D?.PitchScale = Pitch;
 	}
 
 	private void UpdatePan()
 	{
 		// Pan does not apply to in-world sounds
-		_efPanner?.Pan = _pan;
+		_efPanner?.Pan = Pan;
 	}
 
 	private void CreatePTAudioAsset()
@@ -383,7 +376,7 @@ public sealed partial class Sound : Dynamic
 			Name = "AudioAsset"
 		};
 		Audio = audioAsset;
-		audioAsset.AudioID = (uint)_soundID;
+		audioAsset.AudioID = (uint)SoundID;
 	}
 
 	private void OnPlayerFinished()
@@ -421,7 +414,7 @@ public sealed partial class Sound : Dynamic
 
 		if (HasAuthority)
 		{
-			Rpc(nameof(NetPlayOneshot), volume);
+			Rpc(nameof(NetPlayOneShot), volume);
 		}
 	}
 
@@ -456,7 +449,7 @@ public sealed partial class Sound : Dynamic
 	}
 
 	[NetRpc(AuthorityMode.Authority, TransferMode = TransferMode.Reliable)]
-	private void NetPlayOneshot(float volume)
+	private void NetPlayOneShot(float volume)
 	{
 		Mathf.Clamp(volume, 0f, 1f);
 
@@ -575,8 +568,8 @@ public sealed partial class Sound : Dynamic
 		_audioPlayer?.Stream = (AudioStream)audio;
 		_audioPlayer3D?.Stream = (AudioStream)audio;
 		// reapply to new stream
-		LoopStart = _loopStart;
-		Loop = _loop;
+		SetStreamLoopStart(_currentStream, LoopStart);
+		SetStreamLoop(_currentStream, Loop);
 
 		Loaded.Invoke();
 
