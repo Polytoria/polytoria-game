@@ -99,23 +99,23 @@ public partial class CharacterModel : Dynamic
 		}
 	}
 
-	public override void Init()
-	{
-		base.Init();
-		// if (HasAuthority)
-		// {
-		// 	Root.Network.PeerPreInit += OnPeerPreInit;
-		// }
-	}
+	//public override void Init()
+	//{
+	//	base.Init();
+	//	 if (HasAuthority)
+	//	 {
+	//	 	Root.Network.PeerPreInit += OnPeerPreInit;
+	//	 }
+	//}
 
-	public override void PreDelete()
-	{
-		// if (HasAuthority)
-		// {
-		// 	Root.Network.PeerPreInit -= OnPeerPreInit;
-		// }
-		base.PreDelete();
-	}
+	//public override void PreDelete()
+	//{
+	//	 if (HasAuthority)
+	//	 {
+	//	 	Root.Network.PeerPreInit -= OnPeerPreInit;
+	//	 }
+	//	base.PreDelete();
+	//}
 
 	// private void OnPeerPreInit(int id)
 	// {

@@ -25,11 +25,10 @@ public sealed partial class Camera : Dynamic
 	private static readonly float PitchMax = Mathf.DegToRad(89f);
 
 	// override default +Z forward orientation as that would be incorrect for the camera
-	[ScriptProperty] new public Vector3 Forward => -GetGlobalTransform().Basis.Z.Normalized();
+	[ScriptProperty] new public Vector3 Forward => -base.Forward;
 
 	private PhysicsRayQueryParameters3D? _clipQuery;
-	private float _sensitivityMultipler = 1f;
-	private bool _dragPanning = false;
+	private bool _dragPanning;
 
 	private float _moveSpeed = 8f;
 
@@ -37,14 +36,14 @@ public sealed partial class Camera : Dynamic
 	private Vector2I _lastMousePosition;
 
 	private Quaternion _lastRotationOffset = Quaternion.Identity;
-	private float _deltaPitch = 0f;
+	private float _deltaPitch;
 	// flip camera around immediately
 	private float _deltaYaw = Mathf.Pi;
 
 	private float _targetZoom = DefaultZoomDistance;
 	private float _currentZoom = DefaultZoomDistance;
 	private float _distance = DefaultZoomDistance;
-	private bool _turning = false;
+	private bool _turning;
 	private Vector2 _turnStartPos;
 	private InputHelper _inputHelper = null!;
 
@@ -57,7 +56,7 @@ public sealed partial class Camera : Dynamic
 		get;
 		set
 		{
-			// Matching EnterFirstPerson is ran in CameraProcess
+			// Matching EnterFirstPerson is run in CameraProcess
 			if (IsFirstPerson && value != CameraModeEnum.Follow)
 				ExitFirstPerson();
 
@@ -276,30 +275,38 @@ public sealed partial class Camera : Dynamic
 	[Editable, ScriptProperty]
 	public float SensitivityMultiplier
 	{
-		get => _sensitivityMultipler;
+		get;
 		set
 		{
-			_sensitivityMultipler = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 1f;
 
 	// TODO: shared sensitivity?
 	[ScriptProperty]
-	public float Sensitivity => Root.SessionType == World.SessionTypeEnum.Creator ? 1 : ClientSettingsService.Instance.Get<float>(ClientSettingKeys.General.CameraSensitivity) * _sensitivityMultipler;
+	public float Sensitivity => Root.SessionType == World.SessionTypeEnum.Creator ? 1 : ClientSettingsService.Instance.Get<float>(ClientSettingKeys.General.CameraSensitivity) * SensitivityMultiplier;
 
 	[ScriptProperty]
 	public float HorizontalSpeed
 	{
 		get;
-		set => field = value;
+		set
+		{
+			field = value;
+			OnPropertyChanged();
+		}
 	} = 120.0f;
 
 	[ScriptProperty]
 	public float VerticalSpeed
 	{
 		get;
-		set => field = value;
+		set
+		{
+			field = value;
+			OnPropertyChanged();
+		}
 	} = 120.0f;
 
 	[Editable, ScriptProperty, DefaultValue(15f)]
@@ -386,10 +393,10 @@ public sealed partial class Camera : Dynamic
 	}
 
 	[ScriptProperty]
-	public PTSignal FirstPersonEntered { get; private set; } = new();
+	public PTSignal FirstPersonEntered { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal FirstPersonExited { get; private set; } = new();
+	public PTSignal FirstPersonExited { get; } = new();
 
 	/// <summary>
 	/// Should camera be updating itself or not.
@@ -538,7 +545,7 @@ public sealed partial class Camera : Dynamic
 				_clipQuery.To = desiredCamPos;
 				_clipQuery.HitFromInside = false;
 
-				// Fliter only clipping layers
+				// Filter only clipping layers
 				_clipQuery.CollisionMask = Entity.CameraClipCollisionLayerMask;
 
 				using Dictionary result = spaceState.IntersectRay(_clipQuery);
@@ -554,16 +561,16 @@ public sealed partial class Camera : Dynamic
 
 			_distance = finalizedZoom;
 
-			Vector3 posSetto = computedPosition + (currentQuaternion * new Vector3(0, 0, _distance));
+			Vector3 posSetTo = computedPosition + currentQuaternion * new Vector3(0, 0, _distance);
 
 			// Apply position/rotation
 			if (FollowLerp)
 			{
-				GDNode3D.GlobalPosition = GDNode3D.GlobalPosition.Lerp(posSetto, MathUtils.ExpDecay((float)delta, LerpSpeed));
+				GDNode3D.GlobalPosition = GDNode3D.GlobalPosition.Lerp(posSetTo, MathUtils.ExpDecay((float)delta, LerpSpeed));
 			}
 			else
 			{
-				GDNode3D.GlobalPosition = posSetto;
+				GDNode3D.GlobalPosition = posSetTo;
 			}
 		}
 		else if (Mode == CameraModeEnum.Free)
@@ -630,7 +637,7 @@ public sealed partial class Camera : Dynamic
 			Root.Input.CursorLocked = true;
 			StartTurning();
 		}
-		FirstPersonEntered?.Invoke();
+		FirstPersonEntered.Invoke();
 	}
 
 	private void ExitFirstPerson(bool resetZoom = false)
@@ -647,7 +654,7 @@ public sealed partial class Camera : Dynamic
 			Root.Input.CursorLocked = false;
 			StopTurning();
 		}
-		FirstPersonExited?.Invoke();
+		FirstPersonExited.Invoke();
 	}
 
 	private void OnGameFocused()
