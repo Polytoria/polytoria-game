@@ -27,6 +27,7 @@ public static class CreatorSettingKeys
 		public const string PreferredEditor = "code_editor.preferred_editor";
 		public const string IndentationMode = "code_editor.indentation_mode";
 		public const string IndentationSize = "code_editor.indentation_size";
+		public const string EditorLigatures = "code_editor.editor_ligatures";
 
 		public const string FormatOnSave = "code_editor.formatter.format_on_save";
 	}
