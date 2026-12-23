@@ -100,7 +100,7 @@ public class PTBounds : IScriptGDObject
 	public static bool LtVectorBounds(PTVector3 l, PTBounds g) => g.aabb.HasPoint(l.vector);
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Le)]
-	public static bool LeBoundsBounds(PTBounds l, PTBounds g) => g.aabb.Encloses(l.aabb);
+	public static bool LeBoundsBounds(PTBounds l, PTBounds g) => g.aabb.Intersects(l.aabb);
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Le)]
 	public static bool LeVectorBounds(PTVector3 l, PTBounds g) => g.aabb.HasPoint(l.vector);
