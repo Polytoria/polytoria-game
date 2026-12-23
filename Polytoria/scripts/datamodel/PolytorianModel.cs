@@ -241,6 +241,8 @@ public sealed partial class PolytorianModel : CharacterModel
 	[ScriptProperty] public bool Ragdolling { get; private set; } = false;
 	[ScriptProperty] public Vector3 RagdollPosition => VelocityPhysicalBone == null ? Vector3.Zero : VelocityPhysicalBone.GlobalPosition;
 	[ScriptProperty] public Vector3 RagdollRotation => VelocityPhysicalBone == null ? Vector3.Zero : VelocityPhysicalBone.GlobalRotationDegrees.FlipEuler();
+	[ScriptProperty] public Quaternion RagdollQuaternion => VelocityPhysicalBone == null ? Quaternion.Identity : VelocityPhysicalBone.GlobalBasis.GetRotationQuaternion();
+	[ScriptProperty] public Vector3 RagdollVelocity => VelocityPhysicalBone == null ? Vector3.Zero : VelocityPhysicalBone.LinearVelocity;
 
 	// These two's not reliable yet, as it doesn't wait for mesh to load. TODO: Come back and fix
 	public bool IsAvatarLoaded { get; private set; } = false;
@@ -616,6 +618,7 @@ public sealed partial class PolytorianModel : CharacterModel
 	private async void NetStartRagdoll(Vector3 force)
 	{
 		if (_lastPhysicalBoneSim != null) return;
+		_oldPhyParent?.RemoveCollisionShape(CollisionShape!);
 
 		// need duplicates cuz godot won't adapt dynamically to bones
 		PhysicalBoneSimulator3D s = (PhysicalBoneSimulator3D)_ragdollBoneSim.Duplicate();
@@ -638,6 +641,13 @@ public sealed partial class PolytorianModel : CharacterModel
 	private void NetStopRagdoll()
 	{
 		if (_lastPhysicalBoneSim == null) return;
+		_oldPhyParent?.AddCollisionShape(CollisionShape!);
+
+		if (VelocityPhysicalBone != null)
+		{
+			_oldPhyParent?.Position = RagdollPosition;
+			_oldPhyParent?.Velocity = RagdollVelocity;
+		}
 
 		_lastPhysicalBoneSim.PhysicalBonesStopSimulation();
 		_lastPhysicalBoneSim.Active = false;
