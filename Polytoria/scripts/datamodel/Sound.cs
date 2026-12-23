@@ -249,15 +249,14 @@ public sealed partial class Sound : Dynamic
 		get => _audioPlayer != null ? _audioPlayer.GetPlaybackPosition() : _audioPlayer3D != null ? _audioPlayer3D.GetPlaybackPosition() : 0;
 		set
 		{
-			field = value;
-			InternalSeek(field);
+			InternalSeek(value);
 
 			if (HasAuthority)
 			{
-				Rpc(nameof(NetSoundSeek), field);
+				Rpc(nameof(NetSoundSeek), value);
 			}
 		}
-	} = 0f;
+	}
 
 	[ScriptProperty] public bool Playing { get; private set; } = false;
 	[ScriptProperty] public bool Loading { get; private set; } = false;
