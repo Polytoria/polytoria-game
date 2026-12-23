@@ -104,6 +104,18 @@ public sealed partial class Environment : Instance
 		}
 	}
 
+	[Editable, ScriptProperty, DefaultValue(500f)]
+	public float MaximumVelocity
+	{
+		get;
+		set
+		{
+			field = value;
+			ProjectSettings.SetSetting("physics/jolt_physics_3d/limits/max_linear_velocity", value);
+			OnPropertyChanged();
+		}
+	}
+
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool AutoGenerateNavMesh
 	{
