@@ -64,7 +64,7 @@ public partial class ExplorerTree : Tree
 					await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 					await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
-					List<Instance> instances = World.Current!.CreatorContext.Selections.SelectedInstances;
+					HashSet<Instance> instances = World.Current!.CreatorContext.Selections.SelectedInstances;
 
 					if (instances.Count == 1)
 					{
@@ -72,7 +72,7 @@ public partial class ExplorerTree : Tree
 						instances.Add(Explorer.GetInstanceFromTreeItem(clickedItem)!);
 					}
 
-					ItemContextMenu = new() { Targets = instances };
+					ItemContextMenu = new() { Targets = [.. instances] };
 					AddChild(ItemContextMenu);
 					ItemContextMenu.PopupAtCursor();
 				}
