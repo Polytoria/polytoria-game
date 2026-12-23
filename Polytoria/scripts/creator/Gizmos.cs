@@ -7,6 +7,7 @@ using Polytoria.Creator.Spatial;
 using Polytoria.Datamodel;
 using Polytoria.Datamodel.Creator;
 using Polytoria.Utils;
+using System;
 using System.Collections.Generic;
 
 namespace Polytoria.Creator;
@@ -25,6 +26,8 @@ public sealed partial class Gizmos : Node
 	private bool _isMouseDragging;
 	private bool _isDraggingDyn;
 	private bool _isDragPending;
+	private Dynamic? _reselectTarget;
+	private Dynamic? _dragTarget;
 	private Vector2 _dragStartPos;
 	private const float DragThreshold = 8f;
 	private SelectionBox _paintBox = null!;
@@ -32,6 +35,7 @@ public sealed partial class Gizmos : Node
 
 	public bool HoveringGizmos { get; set; }
 	public bool HoveringUIGizmo { get; set; }
+	public bool HoveringObject => _hoverBox.Target != null;
 	public bool IsDraggingDynamic => _isDraggingDyn;
 
 	public static readonly Color[] AxisColors =
@@ -46,7 +50,8 @@ public sealed partial class Gizmos : Node
 	public ScaleGizmo Scale = new();
 	public ResizeGizmo Resize = new();
 
-	private bool _historyRecording;
+	private string _historyTitle = "";
+	private readonly Dictionary<Dynamic, Transform3D> _historyStart = [];
 
 	public List<Dynamic> Selected = [];
 	public List<Dynamic> DragSelected = [];
@@ -104,8 +109,7 @@ public sealed partial class Gizmos : Node
 	private void OnResizeDragStarted()
 	{
 		_pivotStart = Selected[0].GetGlobalTransform();
-		_history.NewAction("Resize Transform");
-		RecordHistoryUndo();
+		BeginHistory("Resize Transform");
 	}
 
 	private void OnResizeDragged(ResizeGizmo.ResizeGizmoAxis currentAxis, Vector3 rawMotion)
@@ -188,8 +192,7 @@ public sealed partial class Gizmos : Node
 			Transform3D relative = _pivotStart.AffineInverse() * itemTransform;
 			_initialRelativeTransforms[item] = relative;
 		}
-		_history.NewAction("Scale Transform");
-		RecordHistoryUndo();
+		BeginHistory("Scale Transform");
 	}
 
 	private void OnScaleDragged(Vector3 vector)
@@ -244,8 +247,7 @@ public sealed partial class Gizmos : Node
 			Transform3D relative = _pivotStart.AffineInverse() * itemTransform;
 			_initialRelativeTransforms[item] = relative;
 		}
-		_history.NewAction("Rotate Transform");
-		RecordHistoryUndo();
+		BeginHistory("Rotate Transform");
 	}
 
 	private void OnRotateDragged(Basis basis)
@@ -298,6 +300,48 @@ public sealed partial class Gizmos : Node
 		CommitHistorySelectedTransform();
 	}
 
+	private bool _wasDraggingDyn;
+	private bool _wasDraggingMove;
+
+	public void PauseDrag()
+	{
+		_wasDraggingDyn = _isDragPending || _isDraggingDyn;
+		_wasDraggingMove = Move.IsDragging;
+
+		if (_isDraggingDyn)
+		{
+			_isDraggingDyn = false;
+			CommitHistorySelectedTransform();
+		}
+		_isDragPending = false;
+		DragSelected.Clear();
+		_dragTarget = null;
+
+		if (_wasDraggingMove)
+		{
+			CommitHistorySelectedTransform();
+		}
+	}
+
+	public void ResumeDrag()
+	{
+		if (Selected.Count == 0) return;
+
+		if (_wasDraggingDyn)
+		{
+			DragSelected.AddRange(Selected);
+			_dragTarget = Selected[0];
+			_isDraggingDyn = true;
+			BeginHistory("Drag Transform");
+		}
+
+		if (_wasDraggingMove)
+		{
+			Move.ResetDragOrigin();
+			OnMoveDragStarted();
+		}
+	}
+
 	private void OnMoveDragStarted()
 	{
 		_dragStartOffsets.Clear();
@@ -307,36 +351,55 @@ public sealed partial class Gizmos : Node
 			_dragStartOffsets[item] = item.Position;
 		}
 
-		_history.NewAction("Move Transform");
-		RecordHistoryUndo();
+		BeginHistory("Move Transform");
 	}
 
-	private void RecordHistoryUndo()
+	private void BeginHistory(string title)
 	{
+		_historyTitle = title;
+		_historyStart.Clear();
+
 		foreach (Dynamic item in Selected)
 		{
-			Transform3D t = item.GetGlobalTransform();
-			_history.AddUndoCallback(new((_) =>
-			{
-				item.SetGlobalTransform(t);
-			}));
+			_historyStart[item] = item.GetGlobalTransform();
 		}
 	}
 
 	private void CommitHistorySelectedTransform()
 	{
-		foreach (Dynamic item in Selected)
-		{
-			Transform3D t = item.GetGlobalTransform();
-			_history.AddDoCallback(new((_) =>
-			{
-				item.SetGlobalTransform(t);
-			}));
+		if (_historyStart.Count == 0) return;
 
-			// Call update bounds on finish
+		List<(Dynamic Item, Transform3D Before, Transform3D After)> changes = [];
+
+		foreach ((Dynamic item, Transform3D before) in _historyStart)
+		{
+			if (item.IsDeleted) continue;
+
+			Transform3D after = item.GetGlobalTransform();
 			item.PropagateUpdateCreatorBounds();
+
+			if (!after.IsEqualApprox(before)) changes.Add((item, before, after));
 		}
-		_history.CommitAction();
+
+		_historyStart.Clear();
+		if (changes.Count == 0) return;
+
+		_history.ChangeTransforms(_historyTitle, [.. changes]);
+	}
+
+	private void RunTracked(string title, Action change)
+	{
+		bool alreadyTracking = _historyStart.Count > 0;
+		if (!alreadyTracking)
+		{
+			BeginHistory(title);
+		}
+		change();
+
+		if (!alreadyTracking)
+		{
+			CommitHistorySelectedTransform();
+		}
 	}
 
 	public override void _Process(double delta)
@@ -417,6 +480,11 @@ public sealed partial class Gizmos : Node
 
 	public override void _Input(InputEvent @event)
 	{
+		if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false })
+		{
+			ReleaseMouse();
+		}
+
 		if (!Root.CreatorContext.IsViewportFocused) { return; }
 		ToolModeEnum toolMode = CreatorService.Interface.ToolMode;
 
@@ -477,13 +545,19 @@ public sealed partial class Gizmos : Node
 		{
 			if (@event.IsActionPressed("gizmo_rotate"))
 			{
-				RotateSelectedAround(90);
-				DragSelectedDynamics();
+				RunTracked("Rotate Transform", () =>
+				{
+					RotateSelectedAround(90);
+					DragSelectedDynamics();
+				});
 			}
 			if (@event.IsActionPressed("gizmo_tilt"))
 			{
-				TiltSelectedAround(90);
-				DragSelectedDynamics();
+				RunTracked("Tilt Transform", () =>
+				{
+					TiltSelectedAround(90);
+					DragSelectedDynamics();
+				});
 			}
 		}
 
@@ -498,14 +572,6 @@ public sealed partial class Gizmos : Node
 			}
 			else
 			{
-				_isMouseDragging = false;
-				_isDragPending = false;
-				if (_isDraggingDyn)
-				{
-					_isDraggingDyn = false;
-					CommitHistorySelectedTransform();
-				}
-				DragSelected.Clear();
 				return;
 			}
 			bool isMultiSelect = Input.IsActionPressed("gizmo_multi_select");
@@ -526,9 +592,9 @@ public sealed partial class Gizmos : Node
 
 				if (selectInstance != null && selectInstance is Dynamic targetDyn)
 				{
-					if (targetDyn.Locked && !isMultiSelect)
+					if (targetDyn.Locked)
 					{
-						Root.CreatorContext.Selections.DeselectAll();
+						if (!isMultiSelect) Root.CreatorContext.Selections.DeselectAll();
 						return;
 					}
 
@@ -544,15 +610,34 @@ public sealed partial class Gizmos : Node
 							Root.CreatorContext.Selections.Select(targetDyn);
 						}
 					}
+					else if (Root.CreatorContext.Selections.HasSelected(targetDyn) && Selected.Count > 1)
+					{
+						if (toolMode == ToolModeEnum.Paint || toolMode == ToolModeEnum.Brush)
+						{
+							ProcessPaint(Selected);
+						}
+						else
+						{
+							_reselectTarget = targetDyn;
+						}
+					}
 					else
 					{
 						ProcessPaint(hoveringOn);
 						Root.CreatorContext.Selections.SelectOnly(targetDyn);
 					}
 
-					if (toolMode == ToolModeEnum.Select)
+					if (toolMode == ToolModeEnum.Select || toolMode == ToolModeEnum.Move)
 					{
-						DragSelected.Add(targetDyn);
+						if (_reselectTarget != null)
+						{
+							DragSelected.AddRange(Selected);
+						}
+						else
+						{
+							DragSelected.Add(targetDyn);
+						}
+						_dragTarget = targetDyn;
 						_isDragPending = true;
 					}
 				}
@@ -574,8 +659,7 @@ public sealed partial class Gizmos : Node
 				{
 					_isDraggingDyn = true;
 					_isDragPending = false;
-					_history.NewAction("Select Drag Transform");
-					RecordHistoryUndo();
+					BeginHistory("Drag Transform");
 				}
 			}
 
@@ -584,6 +668,27 @@ public sealed partial class Gizmos : Node
 				DragSelectedDynamics();
 			}
 		}
+	}
+
+	private void ReleaseMouse()
+	{
+		bool dragHappened = _isDraggingDyn;
+		_isMouseDragging = false;
+		_isDragPending = false;
+
+		if (_isDraggingDyn)
+		{
+			_isDraggingDyn = false;
+			CommitHistorySelectedTransform();
+		}
+
+		DragSelected.Clear();
+		_dragTarget = null;
+
+		if (_reselectTarget == null) return;
+
+		if (!dragHappened) Root.CreatorContext.Selections.SelectOnly(_reselectTarget);
+		_reselectTarget = null;
 	}
 
 	private void RotateSelectedAround(float angle)
@@ -602,7 +707,7 @@ public sealed partial class Gizmos : Node
 			item.GDNode3D.Rotation += new Vector3(0, rotateAngle, 0);
 
 			if (_selectionBoxes.TryGetValue(item, out var box)) box.InvalidateBoundCache();
-			item.UpdateCurrentTransformCache();
+			item.QueueTransformUpdate();
 		}
 	}
 
@@ -634,50 +739,41 @@ public sealed partial class Gizmos : Node
 			item.GDNode3D.Rotate(tiltAxis, tiltAngle);
 
 			if (_selectionBoxes.TryGetValue(item, out var box)) box.InvalidateBoundCache();
-			item.UpdateCurrentTransformCache();
+			item.QueueTransformUpdate();
 		}
 	}
 
 	private void ProcessPaint(Dynamic dyn)
 	{
-		if (dyn is Part p)
+		ProcessPaint([dyn]);
+	}
+
+	private void ProcessPaint(IEnumerable<Dynamic> dyns)
+	{
+		List<Part> parts = [];
+		foreach (Dynamic d in dyns)
 		{
-			CreatorHistory history = Root.CreatorContext.History;
-			if (CreatorService.Interface.ToolMode == ToolModeEnum.Paint)
-			{
-				Color oldC = p.Color;
-				Color newC = CreatorService.Interface.TargetPartColor;
-				history.NewAction("Paint Part");
-				history.AddDoCallback(new((_) =>
-				{
-					p.Color = newC;
-				}));
-				history.AddUndoCallback(new((_) =>
-				{
-					p.Color = oldC;
-				}));
-				history.CommitAction();
-			}
-			else if (CreatorService.Interface.ToolMode == ToolModeEnum.Brush)
-			{
-				Part.PartMaterialEnum oldC = p.Material;
-				Part.PartMaterialEnum newC = CreatorService.Interface.TargetPartMaterial;
-				history.NewAction("Brush Part");
-				history.AddDoCallback(new((_) =>
-				{
-					p.Material = newC;
-				}));
-				history.AddUndoCallback(new((_) =>
-				{
-					p.Material = oldC;
-				}));
-				history.CommitAction();
-			}
+			if (d is Part p) parts.Add(p);
+		}
+		if (parts.Count == 0) return;
+
+		CreatorHistory history = Root.CreatorContext.History;
+		if (CreatorService.Interface.ToolMode == ToolModeEnum.Paint)
+		{
+			history.ChangeValue("Paint Part", parts.ToArray(), parts.ConvertAll(p => p.Color).ToArray(),
+				CreatorService.Interface.TargetPartColor, (part, color) => part.Color = color);
+		}
+		else if (CreatorService.Interface.ToolMode == ToolModeEnum.Brush)
+		{
+			history.ChangeValue("Brush Part", parts.ToArray(), parts.ConvertAll(p => p.Material).ToArray(),
+				CreatorService.Interface.TargetPartMaterial, (part, material) => part.Material = material);
 		}
 	}
 
 	private void DragSelectedDynamics()
 	{
+		if (DragSelected.Count == 0) return;
+
 		Vector2 mousePos = _camera.GetViewport().GetMousePosition();
 		Vector3 rayOrigin = _camera.ProjectRayOrigin(mousePos);
 		Vector3 rayNormal = rayOrigin + _camera.ProjectRayNormal(mousePos) * 1000;
@@ -704,12 +800,15 @@ public sealed partial class Gizmos : Node
 					foreach (Rid rid in p2.GetRids())
 						excludeArray.Add(rid);
 				}
-				if (n is Dynamic d)
+				if (n is Dynamic d && d.HasBound)
 				{
 					excludeArray.Add(d.GetBoundRid());
 				}
 			}
-			excludeArray.Add(item.GetBoundRid());
+			if (item.HasBound)
+			{
+				excludeArray.Add(item.GetBoundRid());
+			}
 			item.UpdateCreatorBounds();
 		}
 
@@ -723,32 +822,37 @@ public sealed partial class Gizmos : Node
 			Vector3 hitNormal = (Vector3)intersection["normal"];
 			float snapAmount = CreatorService.Interface.MoveSnapping;
 
+			Dynamic primary = DragSelected.Contains(_dragTarget!) ? _dragTarget! : DragSelected[0];
+
+			Aabb bounds = primary.CalculateBounds();
+			Vector3 center = bounds.GetCenter();
+
+			Vector3 surfacePoint = center;
+
+			if (Mathf.Abs(hitNormal.X) > 0.5f)
+				surfacePoint.X = hitNormal.X > 0 ? bounds.Position.X : bounds.End.X;
+
+			if (Mathf.Abs(hitNormal.Y) > 0.5f)
+				surfacePoint.Y = hitNormal.Y > 0 ? bounds.Position.Y : bounds.End.Y;
+
+			if (Mathf.Abs(hitNormal.Z) > 0.5f)
+				surfacePoint.Z = hitNormal.Z > 0 ? bounds.Position.Z : bounds.End.Z;
+
+			Vector3 primaryPos = primary.GetGlobalPosition();
+			Vector3 pivotOffset = primaryPos - surfacePoint;
+
+			Vector3 snappedHitPos = new(
+				Mathf.Abs(hitNormal.X) > 0.9f ? pos.X : Mathf.Snapped(pos.X, snapAmount),
+				Mathf.Abs(hitNormal.Y) > 0.9f ? pos.Y : Mathf.Snapped(pos.Y, snapAmount),
+				Mathf.Abs(hitNormal.Z) > 0.9f ? pos.Z : Mathf.Snapped(pos.Z, snapAmount)
+			);
+
+			Vector3 delta = (snappedHitPos + pivotOffset) - primaryPos;
+
 			foreach (Dynamic item in DragSelected)
 			{
-				Aabb bounds = item.CreatorBounds;
-				Vector3 center = bounds.GetCenter();
-
-				Vector3 surfacePoint = center;
-
-				if (Mathf.Abs(hitNormal.X) > 0.5f)
-					surfacePoint.X = hitNormal.X > 0 ? bounds.Position.X : bounds.End.X;
-
-				if (Mathf.Abs(hitNormal.Y) > 0.5f)
-					surfacePoint.Y = hitNormal.Y > 0 ? bounds.Position.Y : bounds.End.Y;
-
-				if (Mathf.Abs(hitNormal.Z) > 0.5f)
-					surfacePoint.Z = hitNormal.Z > 0 ? bounds.Position.Z : bounds.End.Z;
-
-				Vector3 pivotOffset = item.GetGlobalPosition() - surfacePoint;
-
-				Vector3 snappedHitPos = new(
-					Mathf.Abs(hitNormal.X) > 0.9f ? pos.X : Mathf.Snapped(pos.X, snapAmount),
-					Mathf.Abs(hitNormal.Y) > 0.9f ? pos.Y : Mathf.Snapped(pos.Y, snapAmount),
-					Mathf.Abs(hitNormal.Z) > 0.9f ? pos.Z : Mathf.Snapped(pos.Z, snapAmount)
-				);
-
-				item.SetGlobalPosition(snappedHitPos + pivotOffset);
-				item.UpdateCurrentTransformCache();
+				item.SetGlobalPosition(item.GetGlobalPosition() + delta);
+				item.QueueTransformUpdate();
 			}
 		}
 	}

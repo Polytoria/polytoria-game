@@ -4,6 +4,7 @@
 
 using Godot;
 using Polytoria.Datamodel;
+using Polytoria.Datamodel.Services;
 using Polytoria.Shared;
 using System.Collections.Generic;
 using System.Linq;
@@ -391,7 +392,7 @@ public partial class UILeaderboard : TouchScrollContainer
 			if (stat.IsDeleted) continue;
 			Label headerLabel = new()
 			{
-				Text = stat.GetDisplayName(),
+				Text = FilterService.Filter(stat.GetDisplayName()),
 				CustomMinimumSize = new(70, 0),
 				HorizontalAlignment = HorizontalAlignment.Center,
 				TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis

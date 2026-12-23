@@ -12,7 +12,6 @@ using Polytoria.Utils;
 using System;
 using System.Collections.Generic;
 using System.Net.Sockets;
-using System.Reflection;
 using System.Threading.Tasks;
 
 namespace Polytoria.Client.Debugger;
@@ -63,17 +62,13 @@ public class DebugAgent
 		while (true)
 		{
 			if (!_client.Connected) { ClientStarted = false; break; }
-			byte[] buffer = new byte[1024];
+			byte[] header = new byte[4];
 
 			try
 			{
-				int bytesRead = await _stream.ReadAsync(buffer);
-
-				if (bytesRead == 0)
-				{
-					PT.PrintV("Debug server closed connection");
-					break;
-				}
+				await _stream.ReadExactlyAsync(header);
+				byte[] buffer = new byte[BitConverter.ToInt32(header)];
+				await _stream.ReadExactlyAsync(buffer);
 
 				IDebugMessage? msg = SerializeUtils.Deserialize<IDebugMessage>(buffer);
 				if (msg != null)
@@ -85,6 +80,7 @@ public class DebugAgent
 			{
 				PT.PrintErrV(e);
 				PT.PrintErrV($"Receive error: {e.Message}");
+				break;
 			}
 		}
 	}
@@ -133,10 +129,10 @@ public class DebugAgent
 			NetworkedObject? obj = World.Current.GetObjectFromID(pc.ObjectID);
 			if (obj != null)
 			{
-				PropertyInfo? prop = obj.GetSyncProperty(pc.PropertyName);
+				PropSyncProp? prop = PropSyncRegistry.GetProp(obj.GetType(), pc.PropertyName);
 				if (prop != null)
 				{
-					object? val = NetworkPropSync.DeserializePropValue(pc.PropertyValue, prop.PropertyType);
+					object? val = prop.Deserialize(pc.PropertyValue);
 
 					// Call in main thread
 					PT.CallOnMainThread(() =>
@@ -151,7 +147,8 @@ public class DebugAgent
 	public async Task SendMessage(IDebugMessage msg)
 	{
 		if (!ClientStarted) return;
-		byte[] data = SerializeUtils.Serialize(msg);
+		byte[] payload = SerializeUtils.Serialize(msg);
+		byte[] data = [.. BitConverter.GetBytes(payload.Length), .. payload];
 		try
 		{
 			await _stream.WriteAsync(data);
