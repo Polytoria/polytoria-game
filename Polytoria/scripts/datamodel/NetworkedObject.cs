@@ -1544,7 +1544,7 @@ public partial class NetworkedObject : IScriptObject
 
 	internal NetworkedObject CloneInternal(NetworkedObject? parent = null, Dictionary<NetworkedObject, NetworkedObject> cloneMap = null, bool isRoot = false)
 	{
-		NetworkedObject clonedRoot = NewInternal(ClassName, null, Root)!;
+		NetworkedObject clonedRoot = NewInternal(ClassName, null, Root);//
 		cloneMap.Add(this, clonedRoot);
 
 		// Disable auto replicate on instances
