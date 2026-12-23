@@ -85,6 +85,9 @@ public struct NumberRange : IScriptObject, IData
 		return new NumberRange() { Min = Min, Max = Max };
 	}
 
+	/// <summary>
+	/// Returns the intersection of the given ranges. Returns NumberRange.Invalid if the intersection is empty.
+	/// </summary>
 	[ScriptMethod(SemiStatic = true)]
 	public static NumberRange Intersect(NumberRange a, NumberRange b)
 	{
@@ -94,6 +97,9 @@ public struct NumberRange : IScriptObject, IData
 		return new(min, max);
 	}
 
+	/// <summary>
+	/// Returns the smallest contiguous number range containing the given ranges.
+	/// </summary>
 	[ScriptMethod(SemiStatic = true)]
 	public static NumberRange Merge(NumberRange a, NumberRange b)
 	{
