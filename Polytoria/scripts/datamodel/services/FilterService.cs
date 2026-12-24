@@ -17,6 +17,8 @@ namespace Polytoria.Datamodel.Services;
 public sealed partial class FilterService : Instance
 {
 	private static List<string> _profanityList = [];
+	private static bool _loading;
+	public static event Action? Loaded;
 
 	private static bool IsRegexEntry(string entry)
 	{
@@ -43,25 +45,35 @@ public sealed partial class FilterService : Instance
 
 	private static async void LoadFilter()
 	{
+		if (_loading) return;
+		_loading = true;
+
 		try
 		{
 			if (OS.HasFeature("offline"))
 			{
 				_profanityList = ["swear"];
+				Loaded?.Invoke();
 				return;
 			}
 			string rawdata = await PolyAPI.GetProfanityList();
 			_profanityList = [.. rawdata.Split(["\n"], StringSplitOptions.RemoveEmptyEntries)];
+			Loaded?.Invoke();
 		}
 		catch (Exception err)
 		{
 			PT.PrintErr("Failed to get profanity list: ", err);
+		}
+		finally
+		{
+			_loading = false;
 		}
 	}
 
 	[ScriptMethod]
 	public static string Filter(string input)
 	{
+		if (string.IsNullOrEmpty(input)) return string.Empty;
 		if (_profanityList.Count == 0)
 		{
 			LoadFilter();

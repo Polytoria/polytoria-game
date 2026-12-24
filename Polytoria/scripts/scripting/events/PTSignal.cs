@@ -228,7 +228,8 @@ public class PTSignal : IScriptObject
 	public void Disconnect(PTCallback action)
 	{
 		if (_ptSet?.Remove(action) != true) return;
-		_ptCallbacks?.Remove(action);
+		int index = _ptCallbacks?.LastIndexOf(action) ?? -1;
+		if (index >= 0) _ptCallbacks!.RemoveAt(index);
 		if (--action.SignalConnections <= 0)
 			ScriptService.FreePTCallback(action);
 
