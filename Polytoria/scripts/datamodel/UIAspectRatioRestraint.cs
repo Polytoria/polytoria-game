@@ -5,7 +5,7 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class UIAspectRatioRestraint : Instance
 {
-	private UIField? oldParent = null;
+	private UIField? oldParent;
 
 	[Editable, ScriptProperty]
 	public DominantAxisEnum DominantAxis
@@ -62,7 +62,7 @@ public partial class UIAspectRatioRestraint : Instance
 
 	public override void PostReparent()
 	{
-		if (oldParent is UIField field && field.NodeControl != null)
+		if (oldParent is UIField { NodeControl: not null } field)
 		{
 			field.RecomputeTransform();
 		}
