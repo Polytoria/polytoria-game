@@ -21,7 +21,7 @@ namespace Polytoria.Datamodel;
 public sealed partial class PolytorianModel : CharacterModel
 {
 	private const double NetLookBlendUpdateInterval = 0.1;
-	private double _lastNetUpdateTime = 0.0;
+	private double _lastNetUpdateTime;
 
 	private static readonly BoxShape3D _collisionBox = new() { Size = new(2f, 5.8f, 1f) };
 	internal Node3D? CollisionPivot;
@@ -45,7 +45,7 @@ public sealed partial class PolytorianModel : CharacterModel
 	private const Image.Format ClothingFormat = Image.Format.Rgba8;
 	private static readonly Rect2I _clothingRect = new(0, 0, ClothingWidth, ClothingHeight);
 
-	private int _loadAppearanceCount = 0;
+	private int _loadAppearanceCount;
 
 	internal Skeleton3D Skeleton = null!;
 	internal AnimationTree AnimTree = null!;
@@ -68,20 +68,20 @@ public sealed partial class PolytorianModel : CharacterModel
 	private readonly ShaderMaterial _rightLegMat = new() { Shader = _limbShader };
 	private ShaderMaterial[] LimbMats => [_torsoMat, _leftArmMat, _rightArmMat, _leftLegMat, _rightLegMat];
 	private PhysicalBoneSimulator3D _ragdollBoneSim = null!;
-	private PhysicalBoneSimulator3D? _lastPhysicalBoneSim = null!;
+	private PhysicalBoneSimulator3D? _lastPhysicalBoneSim;
 	private readonly Dictionary<string, float> _blendTargets = [];
 	private static readonly Dictionary<string, StringName> _blendParamNames = [];
 	private static StringName? _timeScaleParamName;
-	private int _toBeLoadedCount = 0;
-	private bool _faceLoaded = false;
-	private float _lastLookBlendX = 0;
-	private float _lastLookBlendY = 0;
-	private bool _faceOverrided = false;
-	private bool _bodyOverrided = false;
+	private int _toBeLoadedCount;
+	private bool _faceLoaded;
+	private float _lastLookBlendX;
+	private float _lastLookBlendY;
+	private bool _faceOverriden;
+	private bool _bodyOverriden;
 	private CharacterAnimHelper _helper = null!;
 	private readonly Dictionary<CharacterAttachmentEnum, Dynamic> _attachmentEnumToDyn = [];
 	private PackedScene? _bodyPkScene;
-	private bool _updateClothDirty = false;
+	private bool _updateClothDirty;
 
 	public PhysicalBone3D? VelocityPhysicalBone;
 
@@ -181,7 +181,7 @@ public sealed partial class PolytorianModel : CharacterModel
 			_headMat.SetShaderParameter(_albedoTexParam, new());
 			if (_faceImage != null)
 			{
-				_faceOverrided = true;
+				_faceOverriden = true;
 				_faceLoaded = false;
 				AddLoadCount();
 				_faceImage.LinkTo(this);
@@ -222,7 +222,7 @@ public sealed partial class PolytorianModel : CharacterModel
 			if (field != null)
 			{
 				AddLoadCount();
-				_bodyOverrided = true;
+				_bodyOverriden = true;
 				field.LinkTo(this);
 				field.ResourceLoaded += OnBodyLoaded;
 				if (field.IsResourceLoaded && field.Resource != null)
@@ -239,12 +239,12 @@ public sealed partial class PolytorianModel : CharacterModel
 		}
 	}
 
-	[ScriptProperty] public bool Ragdolling { get; private set; } = false;
-	[ScriptProperty] public Vector3 RagdollPosition => VelocityPhysicalBone == null ? Vector3.Zero : VelocityPhysicalBone.GlobalPosition;
+	[ScriptProperty] public bool Ragdolling { get; private set; }
+	[ScriptProperty] public Vector3 RagdollPosition => VelocityPhysicalBone?.GlobalPosition ?? Vector3.Zero;
 	[ScriptProperty] public Vector3 RagdollRotation => VelocityPhysicalBone == null ? Vector3.Zero : VelocityPhysicalBone.GlobalRotationDegrees.FlipEuler();
 
 	// These two's not reliable yet, as it doesn't wait for mesh to load. TODO: Come back and fix
-	public bool IsAvatarLoaded { get; private set; } = false;
+	public bool IsAvatarLoaded { get; private set; }
 	public event Action? AvatarLoaded;
 
 	[ScriptProperty] public PTSignal RagdollStarted { get; } = new();
@@ -373,7 +373,7 @@ public sealed partial class PolytorianModel : CharacterModel
 	{
 		if (Root == null)
 		{
-			// Create default character on null root (eg. loading screens/mobile)
+			// Create default character on null root (e.g. loading screens/mobile)
 			Animator = New<Animator>();
 			Animator.Name = "Animator";
 			Animator.Parent = this;
@@ -778,8 +778,8 @@ public sealed partial class PolytorianModel : CharacterModel
 		LeftLegColor = _defaultBodyColor;
 		RightLegColor = _defaultBodyColor;
 		FaceImage = null;
-		_faceOverrided = false;
-		_bodyOverrided = false;
+		_faceOverriden = false;
+		_bodyOverriden = false;
 
 		foreach (Instance item in GetChildren())
 		{
@@ -792,7 +792,7 @@ public sealed partial class PolytorianModel : CharacterModel
 
 	private static void MatSetAlbedo(ShaderMaterial mat, Color albedo)
 	{
-		mat.Shader = (albedo.A == 1) ? _limbShader : _transparentLimbShader;
+		mat.Shader = albedo.A == 1 ? _limbShader : _transparentLimbShader;
 		mat.SetShaderParameter(_albedoParam, albedo);
 	}
 
@@ -836,14 +836,14 @@ public sealed partial class PolytorianModel : CharacterModel
 			}
 			else if (asset.Type == "face")
 			{
-				if (_faceOverrided) continue;
+				if (_faceOverriden) continue;
 				PTImageAsset face = New<PTImageAsset>();
 				face.ImageID = (uint)asset.ID;
 				FaceImage = face;
 			}
 			else if (asset.Type == "body")
 			{
-				if (_bodyOverrided) continue;
+				if (_bodyOverriden) continue;
 				var body = New<PTMeshAsset>();
 				body.AssetID = (uint)asset.ID;
 				BodyMesh = body;
@@ -884,11 +884,11 @@ public sealed partial class PolytorianModel : CharacterModel
 
 	internal async Task WaitForAppearanceLoad()
 	{
-		if (FaceImage != null && !FaceImage.IsResourceLoaded)
+		if (FaceImage is { IsResourceLoaded: false })
 		{
 			await FaceImage.ResourceLoadedInternal.Wait();
 		}
-		if (BodyMesh != null && !BodyMesh.IsResourceLoaded)
+		if (BodyMesh is { IsResourceLoaded: false })
 		{
 			await BodyMesh.ResourceLoadedInternal.Wait();
 		}
@@ -910,12 +910,9 @@ public sealed partial class PolytorianModel : CharacterModel
 					await m.Loaded.Wait();
 				}
 			}
-			else if (item is Clothing c)
+			else if (item is Clothing { Image.IsResourceLoaded: false } c)
 			{
-				if (c.Image != null && !c.Image.IsResourceLoaded)
-				{
-					await c.Image.ResourceLoadedInternal.Wait();
-				}
+				await c.Image.ResourceLoadedInternal.Wait();
 			}
 		}
 	}
