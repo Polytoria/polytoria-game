@@ -25,5 +25,5 @@ public partial class QuaternionValue : ValueBase
 
 			OnPropertyChanged();
 		}
-	} = new(0, 0, 0, 1);
+	} = Quaternion.Identity;
 }
