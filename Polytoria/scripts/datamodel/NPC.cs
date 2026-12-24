@@ -21,7 +21,6 @@ public partial class NPC : Physical
 	private const float NavigationDistance = 2.25f;
 	public const float BodyRotateLerp = 10f;
 	private const float StepHeight = 1.5f;
-	private Tool? _holdingTool;
 	private CharacterModel? _sitPoseModel;
 	private Node? _seatCollisionNode;
 
@@ -31,9 +30,9 @@ public partial class NPC : Physical
 	public const float NameTagHeightMinus = 3f;
 	private RemoteTransform3D? _toolRemoteTransform;
 	protected RayCast3D FootFwdRaycast = null!;
-	private bool _lastOnFloorState = false;
-	private float _timeSinceGrounded = 0f;
-	private bool _coyoteUsed = false;
+	private bool _lastOnFloorState;
+	private float _timeSinceGrounded;
+	private bool _coyoteUsed;
 	private Node3D? _navAgentContainer;
 	private NavigationAgent3D? _navAgent;
 
@@ -55,10 +54,7 @@ public partial class NPC : Physical
 	[Editable, ScriptProperty, SyncVar(Unreliable = true, AllowAuthorWrite = true)]
 	public override Vector3 Velocity
 	{
-		get
-		{
-			return CharacterVelocity;
-		}
+		get => CharacterVelocity;
 		set
 		{
 			if (this is Player plr)
@@ -81,10 +77,10 @@ public partial class NPC : Physical
 	}
 
 
-	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply them to Character"), CloneIgnore]
+	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply HeadColor to Character"), CloneIgnore]
 	public Color HeadColor
 	{
-		get => (Character is PolytorianModel polytorian) ? polytorian.HeadColor : _pendingHeadColor ?? new Color();
+		get => Character is PolytorianModel polytorian ? polytorian.HeadColor : _pendingHeadColor ?? new Color();
 		set
 		{
 			if (Character is PolytorianModel polytorian)
@@ -99,10 +95,10 @@ public partial class NPC : Physical
 		}
 	}
 
-	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply them to Character instead"), CloneIgnore]
+	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply TorsoColor to Character instead"), CloneIgnore]
 	public Color TorsoColor
 	{
-		get => (Character is PolytorianModel polytorian) ? polytorian.TorsoColor : _pendingTorsoColor ?? new Color();
+		get => Character is PolytorianModel polytorian ? polytorian.TorsoColor : _pendingTorsoColor ?? new Color();
 		set
 		{
 			if (Character is PolytorianModel polytorian)
@@ -117,10 +113,10 @@ public partial class NPC : Physical
 		}
 	}
 
-	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply them to Character instead"), CloneIgnore]
+	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply LeftArmColor to Character instead"), CloneIgnore]
 	public Color LeftArmColor
 	{
-		get => (Character is PolytorianModel polytorian) ? polytorian.LeftArmColor : _pendingLeftArmColor ?? new Color();
+		get => Character is PolytorianModel polytorian ? polytorian.LeftArmColor : _pendingLeftArmColor ?? new Color();
 		set
 		{
 			if (Character is PolytorianModel polytorian)
@@ -135,10 +131,10 @@ public partial class NPC : Physical
 		}
 	}
 
-	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply them to Character instead"), CloneIgnore]
+	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply RightArmColor to Character instead"), CloneIgnore]
 	public Color RightArmColor
 	{
-		get => (Character is PolytorianModel polytorian) ? polytorian.RightArmColor : _pendingRightArmColor ?? new Color();
+		get => Character is PolytorianModel polytorian ? polytorian.RightArmColor : _pendingRightArmColor ?? new Color();
 		set
 		{
 			if (Character is PolytorianModel polytorian)
@@ -153,10 +149,10 @@ public partial class NPC : Physical
 		}
 	}
 
-	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply them to Character instead"), CloneIgnore]
+	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply LeftLegColor to Character instead"), CloneIgnore]
 	public Color LeftLegColor
 	{
-		get => (Character is PolytorianModel polytorian) ? polytorian.LeftLegColor : _pendingLeftLegColor ?? new Color();
+		get => Character is PolytorianModel polytorian ? polytorian.LeftLegColor : _pendingLeftLegColor ?? new Color();
 		set
 		{
 			if (Character is PolytorianModel polytorian)
@@ -171,10 +167,10 @@ public partial class NPC : Physical
 		}
 	}
 
-	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply them to Character instead"), CloneIgnore]
+	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply RightLegColor to Character instead"), CloneIgnore]
 	public Color RightLegColor
 	{
-		get => (Character is PolytorianModel polytorian) ? polytorian.RightLegColor : _pendingRightLegColor ?? new Color();
+		get => Character is PolytorianModel polytorian ? polytorian.RightLegColor : _pendingRightLegColor ?? new Color();
 		set
 		{
 			if (Character is PolytorianModel polytorian)
@@ -189,10 +185,10 @@ public partial class NPC : Physical
 		}
 	}
 
-	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply them to Character instead"), CloneIgnore]
+	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply FaceID to Character instead"), CloneIgnore]
 	public int FaceID
 	{
-		get => (Character is PolytorianModel polytorian) ? polytorian.FaceID : _pendingFaceID ?? 0;
+		get => Character is PolytorianModel polytorian ? polytorian.FaceID : _pendingFaceID ?? 0;
 		set
 		{
 			if (Character is PolytorianModel polytorian)
@@ -368,23 +364,24 @@ public partial class NPC : Physical
 	}
 
 	[SyncVar, ScriptProperty]
-	public bool IsSitting { get; internal set; } = false;
+	public bool IsSitting { get; internal set; }
 
 	[SyncVar, ScriptProperty]
-	public bool IsDead { get; internal set; } = false;
+	public bool IsDead { get; internal set; }
 
 	[SyncVar, ScriptProperty]
 	public Tool? HoldingTool
 	{
 		get
 		{
-			if (_holdingTool != null && _holdingTool.IsDeleted)
+			if (field != null && field.IsDeleted)
 			{
-				_holdingTool = null;
+				field = null;
 			}
-			return _holdingTool;
+
+			return field;
 		}
-		internal set => _holdingTool = value;
+		internal set;
 	}
 
 	[SyncVar, ScriptProperty]
@@ -450,10 +447,10 @@ public partial class NPC : Physical
 	[ScriptProperty]
 	public bool IsOnCeiling => CharBody3D.IsOnCeiling();
 
-	[ScriptProperty] public float NavDestinationDistance => _navAgent == null ? Mathf.Inf : _navAgent.DistanceToTarget();
+	[ScriptProperty] public float NavDestinationDistance => _navAgent?.DistanceToTarget() ?? Mathf.Inf;
 
 	[ScriptProperty]
-	public bool NavDestinationReached { get; private set; } = false;
+	public bool NavDestinationReached { get; private set; }
 
 	[ScriptProperty] public bool NavDestinationValid => _navAgent != null && _navAgent.IsTargetReachable();
 
@@ -463,7 +460,7 @@ public partial class NPC : Physical
 	public PTSignal Died { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<float, float> HealthChanged { get; private set; } = new();
+	public PTSignal<float, float> HealthChanged { get; } = new();
 
 	[ScriptProperty]
 	public PTSignal Jumped { get; } = new();
@@ -472,10 +469,10 @@ public partial class NPC : Physical
 	public PTSignal LeftGround { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<Seat> Seated { get; private set; } = new();
+	public PTSignal<Seat> Seated { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<Seat> Unseated { get; private set; } = new();
+	public PTSignal<Seat> Unseated { get; } = new();
 
 	[ScriptProperty]
 	public PTSignal Landed { get; } = new();
@@ -485,7 +482,7 @@ public partial class NPC : Physical
 
 	public override Node CreateGDNode()
 	{
-		return new CharacterBody3D() { FloorMaxAngle = Mathf.DegToRad(80f) };
+		return new CharacterBody3D { FloorMaxAngle = Mathf.DegToRad(80f) };
 	}
 
 	public override void InitGDNode()
@@ -549,7 +546,7 @@ public partial class NPC : Physical
 	{
 		if (n is Tool)
 		{
-			if (n == _holdingTool)
+			if (n == HoldingTool)
 			{
 				HoldingTool = null;
 			}
