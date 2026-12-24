@@ -26,7 +26,6 @@ namespace Polytoria.Datamodel;
 public sealed partial class Player : NPC
 {
 	private const double MaxAFKTime = 60 * 15;
-	private const float CameraHeight = 2f;
 	public const string CreatorHeadScene = "res://scenes/creator/livecollab/head.tscn";
 	public const string BubbleChatScene = "res://scenes/client/spatial/chat/bubble_chat.tscn";
 	public const string BadgeImageDirPath = "res://assets/textures/client/ui/playerlist/badges/";
@@ -123,6 +122,22 @@ public sealed partial class Player : NPC
 			}
 		}
 	}
+
+	[Editable, ScriptProperty]
+	public float CameraHeight
+	{
+		get;
+		set
+		{
+			field = value;
+			if (!Root.Network.IsServer)
+			{
+				CamAttach.LocalPosition = new Vector3(0, field, 0);
+			}
+
+			OnPropertyChanged();
+		}
+	} = 2f;
 
 	[Editable, ScriptProperty]
 	public bool CanMove
@@ -1073,6 +1088,7 @@ public sealed partial class Player : NPC
 		CopyInventory();
 
 		// Apply playerdefaults
+		CameraHeight = Root.PlayerDefaults.CameraHeight;
 		MaxHealth = Root.PlayerDefaults.MaxHealth;
 		WalkSpeed = Root.PlayerDefaults.WalkSpeed;
 		SprintSpeed = Root.PlayerDefaults.SprintSpeed;
