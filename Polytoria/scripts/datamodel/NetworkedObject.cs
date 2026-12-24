@@ -32,13 +32,13 @@ public partial class NetworkedObject : IScriptObject
 {
 	private const float DefaultUnreliableSyncInterval = 1;
 	private string _name = "Instance";
-	private int _sequence = 0;
+	private int _sequence;
 	private bool _isReplicating = true;
 	internal bool IsApplyingNetProp => !_isReplicating;
 	internal int LuauObjectID;
 
-	private bool _processRegistered = false;
-	private bool _physicsProcessRegistered = false;
+	private bool _processRegistered;
+	private bool _physicsProcessRegistered;
 
 	private static readonly ConditionalWeakTable<Type, PropertyInfo[]> _editablePropertiesCache = [];
 	private static readonly ConditionalWeakTable<Type, PropertyInfo[]> _scriptPropertiesCache = [];
@@ -48,7 +48,7 @@ public partial class NetworkedObject : IScriptObject
 
 	private Dictionary<string, double>? _lastUnreliableSyncTime;
 
-	internal bool InvokedEntry = false;
+	internal bool InvokedEntry;
 	private HashSet<NetworkedObject>? _nonInstanceChildren;
 	private long[] PropertySequence => field ??= new long[PropSyncRegistry.GetProps(GetType()).Count];
 
@@ -274,39 +274,35 @@ public partial class NetworkedObject : IScriptObject
 	} = "";
 
 	private Dictionary<string, object?>? _lastSyncedValues;
-	protected bool isInitialized = false;
+	protected bool isInitialized;
 
-	public bool IsDeleted
-	{
-		get;
-		private set { field = value; }
-	} = false;
+	public bool IsDeleted { get; private set; }
 
 	public bool IsProcessRegistered => _processRegistered;
 	public bool IsPhysicsProcessRegistered => _physicsProcessRegistered;
 
 	/// <summary>
-	/// Set to false if InvokePropReady is called manually (eg. after properties set)
+	/// Set to false if InvokePropReady is called manually (e.g. after properties set)
 	/// </summary>
 	internal bool AutoInvokeReady { get; set; } = true;
 
 	/// <summary>
-	/// Set to false if prop ready should not be called on parent set (eg. when cloning)
+	/// Set to false if prop ready should not be called on parent set (e.g. when cloning)
 	/// </summary>
 	internal bool AutoInvokeReadyOnParent { get; set; } = true;
 
 	/// <summary>
-	/// Set to false if properties will be overrided, (eg. when loading from saves or cloning)
+	/// Set to false if properties will be overriden, (e.g. when loading from saves or cloning)
 	/// </summary>
 	internal bool CallInitOverrides { get; set; } = true;
 
 	internal bool AutoReplicate { get; set; } = true;
 
-	internal bool ChunkBroadcastOverride { get; set; } = false;
+	internal bool ChunkBroadcastOverride { get; set; }
 
-	internal bool DeletedAsChild { get; set; } = false;
+	internal bool DeletedAsChild { get; set; }
 
-	internal int AppliedSequence = 0;
+	internal int AppliedSequence;
 
 	private HashSet<string>? _pendingProps;
 	internal HashSet<string> PendingProps => _pendingProps ??= [];
@@ -332,7 +328,7 @@ public partial class NetworkedObject : IScriptObject
 	}
 
 	[Export, ScriptProperty]
-	public bool ExistInNetwork { get; internal set; } = false;
+	public bool ExistInNetwork { get; internal set; }
 
 	[ScriptLegacyProperty("ClientSpawned")]
 	public bool ClientSpawned => !ExistInNetwork;
@@ -358,7 +354,7 @@ public partial class NetworkedObject : IScriptObject
 	{
 		RpcDispatchRegistry.WarmType(GetType());
 
-		// Ignore if use node is false
+		// Ignore unless use nodes
 		if (!Globals.UseNodes) return;
 		Node n = CreateGDNode();
 		OverrideGDNode(n);
@@ -440,21 +436,21 @@ public partial class NetworkedObject : IScriptObject
 
 	private void RegisterName()
 	{
-		if (NetworkParent == null || string.IsNullOrEmpty(_name)) return;
-		NetworkParent.UniqueNames[_name] = this;
+		if (NetworkParent == null || string.IsNullOrEmpty(Name)) return;
+		NetworkParent.UniqueNames[Name] = this;
 	}
 
 	private void UnregisterName()
 	{
-		if (NetworkParent == null || string.IsNullOrEmpty(_name)) return;
+		if (NetworkParent == null || string.IsNullOrEmpty(Name)) return;
 
-		if (NetworkParent.UniqueNames.TryGetValue(_name, out NetworkedObject? currentOwner)
+		if (NetworkParent.UniqueNames.TryGetValue(Name, out NetworkedObject? currentOwner)
 			&& ReferenceEquals(currentOwner, this))
 		{
-			NetworkParent.UniqueNames.Remove(_name);
+			NetworkParent.UniqueNames.Remove(Name);
 			if (NetworkParent._nameCounters is { } counters)
 			{
-				(string baseName, int number) = GetBaseNameAndNumber(_name);
+				(string baseName, int number) = GetBaseNameAndNumber(Name);
 				if (number >= 2 && counters.GetValueOrDefault(baseName) > number) counters[baseName] = number;
 			}
 		}
@@ -727,7 +723,10 @@ public partial class NetworkedObject : IScriptObject
 				{
 					PT.Print(item.Key, ": ", item.Value);
 				}
-				catch { }
+				catch
+				{
+					// ignored
+				}
 			}
 		}
 	}
@@ -760,7 +759,10 @@ public partial class NetworkedObject : IScriptObject
 			{
 				propInfo.SetValue(this, null);
 			}
-			catch { }
+			catch
+			{
+				// ignored
+			}
 		}
 	}
 
@@ -873,7 +875,7 @@ public partial class NetworkedObject : IScriptObject
 	{
 		if (IsDeleted) return;
 
-		// Determine should replicatte
+		// Determine should replicate
 		if (this is Instance i && i.IsDescendantOfClass<ServerHidden>())
 		{
 			ShouldReplicate = false;
@@ -940,7 +942,7 @@ public partial class NetworkedObject : IScriptObject
 
 	internal void InvokePropReady()
 	{
-		// Flush pending outright (for objects that may exists before, such as SunLight/Camera)
+		// Flush pending outright (for objects that may exist before, such as SunLight/Camera)
 		if (Root != null && Root.Network != null)
 		{
 			FlushPendings();
@@ -1578,7 +1580,7 @@ public partial class NetworkedObject : IScriptObject
 			}
 		}
 
-		// Don't call init overrides, copy properties will overrides
+		// Don't call init overrides, copy properties will override
 		clonedRoot.CallInitOverrides = false;
 
 		CopyProperties(this, clonedRoot);
@@ -1816,7 +1818,7 @@ public partial class NetworkedObject : IScriptObject
 
 	internal void OverrideGDNode(Node to)
 	{
-		// Ignore if use node is false
+		// Ignore unless use nodes
 		if (!Globals.UseNodes) return;
 
 		if (GDNode != null)
