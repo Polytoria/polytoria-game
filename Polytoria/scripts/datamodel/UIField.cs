@@ -189,13 +189,13 @@ public partial class UIField : Instance
 	[ScriptProperty] public Vector2 AbsolutePosition => NodeControl.GlobalPosition;
 	[ScriptProperty] public Vector2 AbsoluteSize => OverrideAbsSize ? OverrideAbsSizeTo : NodeControl.Size;
 
-	[ScriptProperty] public PTSignal MouseEnter { get; private set; } = new();
-	[ScriptProperty] public PTSignal MouseExit { get; private set; } = new();
+	[ScriptProperty] public PTSignal MouseEnter { get; } = new();
+	[ScriptProperty] public PTSignal MouseExit { get; } = new();
 
-	[ScriptProperty] public PTSignal MouseDown { get; private set; } = new();
-	[ScriptProperty] public PTSignal MouseUp { get; private set; } = new();
-	[ScriptProperty] public PTSignal TransformChanged { get; private set; } = new();
-	[ScriptProperty] public PTSignal VisibilityChanged { get; private set; } = new();
+	[ScriptProperty] public PTSignal MouseDown { get; } = new();
+	[ScriptProperty] public PTSignal MouseUp { get; } = new();
+	[ScriptProperty] public PTSignal TransformChanged { get; } = new();
+	[ScriptProperty] public PTSignal VisibilityChanged { get; } = new();
 
 	[ScriptProperty] public bool IsVisibleInTree => NodeControl.IsVisibleInTree();
 

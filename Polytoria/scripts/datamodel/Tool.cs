@@ -111,16 +111,16 @@ public sealed partial class Tool : RigidBody
 	} = "";
 
 	[ScriptProperty]
-	public PTSignal Equipped { get; private set; } = new();
+	public PTSignal Equipped { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal Unequipped { get; private set; } = new();
+	public PTSignal Unequipped { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal Activated { get; private set; } = new();
+	public PTSignal Activated { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal Deactivated { get; private set; } = new();
+	public PTSignal Deactivated { get; } = new();
 
 	internal Texture2D? ToolImgTexture = null!;
 	internal event Action? ToolImgTextureLoaded;

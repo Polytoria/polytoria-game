@@ -17,7 +17,7 @@ public sealed partial class CoreUIService : Instance
 
 	public CoreUIRoot CoreUI = null!;
 
-	public PTSignal CtrlLockCursorChanged { get; private set; } = new();
+	public PTSignal CtrlLockCursorChanged { get; } = new();
 
 	[ScriptProperty]
 	public static float TopInset => 80;

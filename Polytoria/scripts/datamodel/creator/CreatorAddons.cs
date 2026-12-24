@@ -65,7 +65,7 @@ public sealed partial class CreatorAddons : Instance
 		public Script ScriptSource = null!;
 
 		[ScriptProperty] public string Identifier { get; internal set; } = "";
-		[ScriptProperty] public PTSignal CleanupReceived { get; private set; } = new();
+		[ScriptProperty] public PTSignal CleanupReceived { get; } = new();
 
 		[ScriptProperty]
 		public string AddonName
@@ -126,7 +126,7 @@ public sealed partial class CreatorAddons : Instance
 	{
 		public string Text = txt;
 
-		[ScriptProperty] public PTSignal Pressed { get; private set; } = new();
+		[ScriptProperty] public PTSignal Pressed { get; } = new();
 	}
 
 	[ScriptEnum(IsCreatorOnly = true)]

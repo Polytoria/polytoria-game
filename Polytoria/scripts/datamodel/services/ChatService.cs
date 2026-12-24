@@ -40,7 +40,7 @@ public sealed partial class ChatService : Instance
 	/// Fire when the sent message is declined by the server
 	/// </summary>
 	[ScriptProperty]
-	public PTSignal MessageDeclined { get; private set; } = new();
+	public PTSignal MessageDeclined { get; } = new();
 
 	/// <summary>
 	/// Predicate function to determine if this message should be sent or not

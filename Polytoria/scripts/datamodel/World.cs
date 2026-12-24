@@ -63,7 +63,7 @@ public sealed partial class World : Instance
 
 	internal int WorldSessionID = 0;
 
-	public PTSignal Loaded { get; private set; } = new();
+	public PTSignal Loaded { get; } = new();
 
 	[Attributes.Obsolete("Use 'Hooks.Updated' instead.")]
 	[ScriptProperty]

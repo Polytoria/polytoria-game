@@ -249,7 +249,7 @@ public partial class NetworkedObject : IScriptObject
 	public event Action? Deleted;
 
 	[ScriptProperty] public PTSignal<string> PropertyChanged { get; private set; } = new();
-	[ScriptProperty] public PTSignal Renamed { get; private set; } = new();
+	[ScriptProperty] public PTSignal Renamed { get; } = new();
 
 	[ScriptProperty, CloneIgnore, SaveIgnore]
 	public string NetworkedObjectID
@@ -349,10 +349,10 @@ public partial class NetworkedObject : IScriptObject
 	internal Dictionary<string, NetworkedObject> UniqueNames => field ??= [];
 	private Dictionary<string, int>? _nameCounters;
 
-	[ScriptProperty] public PTSignal TreeEntered { get; private set; } = new();
-	[ScriptProperty] public PTSignal TreeExited { get; private set; } = new();
+	[ScriptProperty] public PTSignal TreeEntered { get; } = new();
+	[ScriptProperty] public PTSignal TreeExited { get; } = new();
 
-	[ScriptProperty] public PTSignal Destroying { get; private set; } = new();
+	[ScriptProperty] public PTSignal Destroying { get; } = new();
 
 	public NetworkedObject()
 	{

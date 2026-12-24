@@ -460,16 +460,16 @@ public partial class NPC : Physical
 	public Vector3 CharacterVelocity = Vector3.Zero;
 
 	[ScriptProperty]
-	public PTSignal Died { get; private set; } = new();
+	public PTSignal Died { get; } = new();
 
 	[ScriptProperty]
 	public PTSignal<float, float> HealthChanged { get; private set; } = new();
 
 	[ScriptProperty]
-	public PTSignal Jumped { get; private set; } = new();
+	public PTSignal Jumped { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal LeftGround { get; private set; } = new();
+	public PTSignal LeftGround { get; } = new();
 
 	[ScriptProperty]
 	public PTSignal<Seat> Seated { get; private set; } = new();
@@ -478,10 +478,10 @@ public partial class NPC : Physical
 	public PTSignal<Seat> Unseated { get; private set; } = new();
 
 	[ScriptProperty]
-	public PTSignal Landed { get; private set; } = new();
+	public PTSignal Landed { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal NavFinished { get; private set; } = new();
+	public PTSignal NavFinished { get; } = new();
 
 	public override Node CreateGDNode()
 	{

@@ -97,16 +97,16 @@ public sealed partial class InputService : Instance
 
 	[ScriptProperty] public PTSignal<Vector2> MouseMoved { get; private set; } = new();
 
-	[ScriptProperty] public PTSignal GameFocused { get; private set; } = new();
-	[ScriptProperty] public PTSignal GameUnfocused { get; private set; } = new();
-	[ScriptProperty] public PTSignal GamepadConnected { get; private set; } = new();
-	[ScriptProperty] public PTSignal GamepadDisconnected { get; private set; } = new();
+	[ScriptProperty] public PTSignal GameFocused { get; } = new();
+	[ScriptProperty] public PTSignal GameUnfocused { get; } = new();
+	[ScriptProperty] public PTSignal GamepadConnected { get; } = new();
+	[ScriptProperty] public PTSignal GamepadDisconnected { get; } = new();
 
 	[ScriptProperty] public PTSignal<KeyCodeEnum, bool> KeyDown { get; private set; } = new();
 	[ScriptProperty] public PTSignal<KeyCodeEnum, bool> KeyUp { get; private set; } = new();
 	[ScriptProperty] public PTSignal<KeyCodeEnum, float> AxisValueChanged { get; private set; } = new();
-	[ScriptLegacyProperty("KeyDown")] public PTSignal LegacyKeyDown { get; private set; } = new();
-	[ScriptLegacyProperty("KeyUp")] public PTSignal LegacyKeyUp { get; private set; } = new();
+	[ScriptLegacyProperty("KeyDown")] public PTSignal LegacyKeyDown { get; } = new();
+	[ScriptLegacyProperty("KeyUp")] public PTSignal LegacyKeyUp { get; } = new();
 
 	internal event Action<InputEvent>? GodotInputEvent;
 

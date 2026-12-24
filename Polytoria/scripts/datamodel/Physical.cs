@@ -67,8 +67,8 @@ public partial class Physical : Dynamic
 
 	[ScriptProperty] public PTSignal<Physical> Touched { get; private set; } = new();
 	[ScriptProperty] public PTSignal<Physical> TouchEnded { get; private set; } = new();
-	[ScriptProperty] public PTSignal MouseEnter { get; private set; } = new();
-	[ScriptProperty] public PTSignal MouseExit { get; private set; } = new();
+	[ScriptProperty] public PTSignal MouseEnter { get; } = new();
+	[ScriptProperty] public PTSignal MouseExit { get; } = new();
 	[ScriptProperty] public PTSignal<Player> Clicked { get; private set; } = new();
 
 	public event Action<CollisionShape3D>? CollisionShapeAdded;

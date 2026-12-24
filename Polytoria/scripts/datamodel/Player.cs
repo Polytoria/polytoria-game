@@ -87,7 +87,7 @@ public sealed partial class Player : NPC
 	public PTSignal<Team?> TeamChanged { get; private set; } = new();
 
 	[ScriptProperty]
-	public PTSignal Respawned { get; private set; } = new();
+	public PTSignal Respawned { get; } = new();
 
 	[ScriptProperty]
 	public PTSignal<Physical> Grabbed { get; private set; } = new();

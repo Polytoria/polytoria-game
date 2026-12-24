@@ -247,8 +247,8 @@ public sealed partial class PolytorianModel : CharacterModel
 	public bool IsAvatarLoaded { get; private set; } = false;
 	public event Action? AvatarLoaded;
 
-	[ScriptProperty] public PTSignal RagdollStarted { get; private set; } = new();
-	[ScriptProperty] public PTSignal RagdollStopped { get; private set; } = new();
+	[ScriptProperty] public PTSignal RagdollStarted { get; } = new();
+	[ScriptProperty] public PTSignal RagdollStopped { get; } = new();
 
 	public override void InitOverrides()
 	{

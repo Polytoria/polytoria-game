@@ -123,7 +123,7 @@ public partial class Script : Instance
 	public ScriptPermissionFlags PermissionFlags = 0;
 
 	[ScriptProperty]
-	public PTSignal Errored { get; private set; } = new();
+	public PTSignal Errored { get; } = new();
 
 
 	public void TryRun()

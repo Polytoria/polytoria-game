@@ -439,8 +439,8 @@ public sealed partial class TweenService : Instance
 
 		[ScriptProperty] public bool IsRunning => tween.IsRunning();
 		[ScriptProperty] public double ElapsedTime => tween.GetTotalElapsedTime();
-		[ScriptProperty] public PTSignal Finished { get; private set; } = new();
-		[ScriptProperty] public PTSignal Canceled { get; private set; } = new();
+		[ScriptProperty] public PTSignal Finished { get; } = new();
+		[ScriptProperty] public PTSignal Canceled { get; } = new();
 
 		public void Init()
 		{
