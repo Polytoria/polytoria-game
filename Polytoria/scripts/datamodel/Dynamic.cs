@@ -692,11 +692,11 @@ public partial class Dynamic : Instance
 	[ScriptMethod]
 	public void Rotate(Quaternion q)
 	{
+		SyncPhysicsTransform();
+
 		GDNode3D.Basis = new Basis(q) * GDNode3D.Basis;
-		if (AutoUpdateNetTransform)
-		{
-			UpdateNetTransformReliable();
-		}
+
+		QueueTransformUpdate(AutoUpdateNetTransform, true);
 	}
 
 	// NOTE: Update operations needs transform to be force updated as godot does not update them instantly
