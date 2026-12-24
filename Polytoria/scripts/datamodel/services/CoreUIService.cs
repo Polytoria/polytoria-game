@@ -54,6 +54,17 @@ public sealed partial class CoreUIService : Instance
 		set { _chatBubbleRenderDistance = value; }
 	}
 
+	[Editable, ScriptProperty, DefaultValue(6)]
+	public int HotbarSize
+	{
+		get;
+		set
+		{
+			CoreUI?.Inventory?.MaximumToolSlot = value;
+			field = value;
+		}
+	} = 6;
+
 	[Editable, ScriptProperty, ScriptLegacyProperty("UserCardEnabled")]
 	public bool UseUserCard
 	{
@@ -140,6 +151,7 @@ public sealed partial class CoreUIService : Instance
 			CoreUI.ChatButton.Visible = UseChat;
 			CoreUI.HealthBar.Visible = UseHealthBar;
 			CoreUI.Leaderboard.Visible = UseLeaderboard;
+			CoreUI.Inventory.MaximumToolSlot = HotbarSize;
 			CoreUI.Inventory.Visible = UseHotbar;
 			CoreUI.InventoryButton.Visible = UseBackpack;
 			if (!UseBackpack)
