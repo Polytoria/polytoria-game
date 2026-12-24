@@ -137,10 +137,7 @@ public sealed partial class PlayerDefaults : HiddenBase
 	public bool StaminaEnabled
 	{
 		get => UseStamina;
-		set
-		{
-			UseStamina = value;
-		}
+		set => UseStamina = value;
 	}
 
 	[Editable, ScriptProperty, SyncVar(Unreliable = true)]
@@ -234,7 +231,7 @@ public sealed partial class PlayerDefaults : HiddenBase
 	}
 
 	[Editable, ScriptProperty]
-	public Player.PlayerMovementModeEnum MovementMode
+	public NPC.PlayerMovementModeEnum MovementMode
 	{
 		get;
 		set
@@ -273,6 +270,6 @@ public sealed partial class PlayerDefaults : HiddenBase
 		UseBubbleChat = true;
 		AutoLoadAppearance = true;
 		LoadAppearanceTools = true;
-		MovementMode = Player.PlayerMovementModeEnum.Default;
+		MovementMode = NPC.PlayerMovementModeEnum.Default;
 	}
 }
