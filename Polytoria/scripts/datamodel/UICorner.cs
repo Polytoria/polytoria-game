@@ -5,7 +5,6 @@
 using Godot;
 using Polytoria.Attributes;
 using Polytoria.Datamodel.Data;
-using System;
 
 namespace Polytoria.Datamodel;
 
