@@ -9,6 +9,7 @@ _playerCardContainer = NodePath("Scroll/Grid")
 
 [node name="Scroll" type="ScrollContainer" parent="." unique_id=544880043]
 layout_mode = 2
+horizontal_scroll_mode = 0
 script = ExtResource("2_tscrl")
 
 [node name="Grid" type="GridContainer" parent="Scroll" unique_id=1271375108]

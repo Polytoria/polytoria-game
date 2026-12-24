@@ -38,11 +38,11 @@ public partial class UITextInput : UIView
 		{
 			if (_lineEdit.Visible)
 			{
-				return Services.FilterService.Filter(_lineEdit.Text);
+				return _lineEdit.Text;
 			}
 			else if (_textEdit.Visible)
 			{
-				return Services.FilterService.Filter(_textEdit.Text);
+				return _textEdit.Text;
 			}
 			return "";
 		}
@@ -381,18 +381,18 @@ public partial class UITextInput : UIView
 
 	private void OnTextEditTextChanged()
 	{
-		Changed.Invoke(Services.FilterService.Filter(_textEdit.Text));
+		Changed.Invoke(_textEdit.Text);
 		UpdateTextSize();
 	}
 
 	private void OnLineEditTextChanged(string txt)
 	{
-		Changed.Invoke(Services.FilterService.Filter(txt));
+		Changed.Invoke(txt);
 		UpdateTextSize();
 	}
 
 	private void OnLineEditTextSubmitted(string str)
 	{
-		Submitted.Invoke(Services.FilterService.Filter(str));
+		Submitted.Invoke(str);
 	}
 }

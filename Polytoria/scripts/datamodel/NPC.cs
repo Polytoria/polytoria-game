@@ -293,6 +293,17 @@ public partial class NPC : Physical
 	}
 
 	[Editable, ScriptProperty]
+	public float MaxSlopeAngle
+	{
+		get => Mathf.RadToDeg(CharBody3D.FloorMaxAngle);
+		set
+		{
+			CharBody3D.FloorMaxAngle = Mathf.DegToRad(value);
+			OnPropertyChanged();
+		}
+	}
+
+	[Editable, ScriptProperty]
 	public PlayerMovementModeEnum MovementMode
 	{
 		get => _movementMode;
@@ -694,9 +705,9 @@ public partial class NPC : Physical
 		// Kill player if fall off the map
 		if (Position.Y < Root.Environment.PartDestroyHeight)
 		{
-			if (this is Player)
+			if (this is Player player)
 			{
-				Kill();
+				if (Root.Network.IsServer || player.IsLocal) Kill();
 			}
 			else if ((Root.Network.IsServer || !ExistInNetwork) && IsNetworkReady)
 			{

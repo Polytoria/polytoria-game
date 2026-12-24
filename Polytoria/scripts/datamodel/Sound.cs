@@ -179,6 +179,7 @@ public sealed partial class Sound : Dynamic
 		get => _playInWorld;
 		set
 		{
+			if (_playInWorld == value) return;
 			_playInWorld = value;
 			CreateAudioPlayer();
 			OnPropertyChanged();

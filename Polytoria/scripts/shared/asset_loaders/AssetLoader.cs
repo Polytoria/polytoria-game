@@ -35,6 +35,7 @@ public partial class AssetLoader : Node
 	private readonly ConcurrentDictionary<AssetCacheKey, CacheItem> _cache = [];
 	private readonly ConcurrentDictionary<AssetCacheKey, Lazy<Task<CacheItem>>> _pendingRequests = [];
 	public int MaxConcurrentRequests { get; set; } = DefaultMaxConcurrentRequests;
+	private const int MaxLoadAttempts = 5;
 
 	private SemaphoreSlim _loadSlots = null!;
 
@@ -70,23 +71,39 @@ public partial class AssetLoader : Node
 
 	private async Task<CacheItem> LoadItem(CacheItem item, AssetCacheKey key)
 	{
-		if (_loadSlots == null)
-		{
-			_loadSlots = new(MaxConcurrentRequests);
-		}
+		_loadSlots ??= new(MaxConcurrentRequests);
 
-		await _loadSlots.WaitAsync();
 		try
 		{
-			CacheItem result = await LoadResource(item);
-			_cache[key] = result;
-			Interlocked.Add(ref _assetSizeBytes, result.SizeBytes);
-			return result;
+			for (int attempt = 0; ; attempt++)
+			{
+				await _loadSlots.WaitAsync();
+				try
+				{
+					CacheItem result = await LoadResource(item);
+					_cache[key] = result;
+					Interlocked.Add(ref _assetSizeBytes, result.SizeBytes);
+					return result;
+				}
+				catch (Exception exception) when (exception is not OperationCanceledException)
+				{
+					if (attempt == MaxLoadAttempts - 1)
+					{
+						Callable.From(() => PT.PrintErr("Failed to load resource (Type: " + item.Type + ", ID: " + item.ID + "): " + exception.Message)).CallDeferred();
+						throw;
+					}
+				}
+				finally
+				{
+					_loadSlots.Release();
+				}
+
+				await Task.Delay(TimeSpan.FromSeconds(5 * (attempt + 1)));
+			}
 		}
 		finally
 		{
 			_pendingRequests.TryRemove(key, out _);
-			_loadSlots.Release();
 		}
 	}
 
@@ -103,22 +120,18 @@ public partial class AssetLoader : Node
 
 		Lazy<Task<CacheItem>> task = _pendingRequests.GetOrAdd(key, _ => new Lazy<Task<CacheItem>>(() => LoadItem(item, key), LazyThreadSafetyMode.ExecutionAndPublication));
 
-		_ = WaitForResource(task.Value, item, callback);
+		_ = WaitForResource(task.Value, callback);
 	}
 
-	private static async Task WaitForResource(Task<CacheItem> task, CacheItem item, Action<CacheItem> callback)
+	private static async Task WaitForResource(Task<CacheItem> task, Action<CacheItem> callback)
 	{
 		try
 		{
 			CacheItem result = await task;
 			Callable.From(() => callback(result)).CallDeferred();
 		}
-		catch (OperationCanceledException) when (Globals.IsExiting)
+		catch (Exception)
 		{
-		}
-		catch (Exception exception)
-		{
-			Callable.From(() => PT.PrintErr("Failed to load resource (Type: " + item.Type + ", ID: " + item.ID + "): " + exception.Message)).CallDeferred();
 		}
 	}
 }

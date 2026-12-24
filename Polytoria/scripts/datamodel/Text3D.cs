@@ -44,8 +44,7 @@ public sealed partial class Text3D : Dynamic
 		set
 		{
 			_text = value;
-			_label3D.Text = _text;
-			_richLabel.Text = _text;
+			RefreshDisplayText();
 			RecomputeSize();
 			OnPropertyChanged();
 		}
@@ -335,7 +334,7 @@ public sealed partial class Text3D : Dynamic
 			if (!Node.IsInstanceValid(_subViewport)) return;
 			if (!UseRichText) return;
 			Vector2 offset = Vector2.Zero;
-			Vector2I size = new(_richLabel.GetContentWidth(), _richLabel.GetContentHeight());
+			Vector2I size = new Vector2I(_richLabel.GetContentWidth(), _richLabel.GetContentHeight()).Clamp(Vector2I.Zero, new(16384, 16384));
 			_subViewport.Size = size;
 			switch (_horizontalAlignment)
 			{
@@ -374,8 +373,16 @@ public sealed partial class Text3D : Dynamic
 		return Globals.LoadNetworkedObjectScene(ClassName)!;
 	}
 
+	private void RefreshDisplayText()
+	{
+		string displayText = Services.FilterService.Filter(_text);
+		_label3D.Text = displayText;
+		_richLabel.Text = displayText;
+	}
+
 	public override void Init()
 	{
+		Services.FilterService.Loaded += RefreshDisplayText;
 		_label3D = GDNode.GetNode<Label3D>("Label3D");
 		_sprite3D = GDNode.GetNode<Sprite3D>("Sprite3D");
 		_richLabel = GDNode.GetNode<RichTextLabel>("RichTextLabel");
@@ -425,5 +432,11 @@ public sealed partial class Text3D : Dynamic
 		_label3D.Scale = newSize;
 		_sprite3D.Scale = newSize;
 		base.OnNodeSizeChanged(newSize);
+	}
+
+	public override void PreDelete()
+	{
+		Services.FilterService.Loaded -= RefreshDisplayText;
+		base.PreDelete();
 	}
 }

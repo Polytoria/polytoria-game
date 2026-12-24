@@ -542,8 +542,10 @@ public sealed partial class NetworkPropSync : Instance
 	}
 
 	// Broadcast Batched Props to peers
-	private void BroadcastBatchedProps()
+	internal void BroadcastBatchedProps()
 	{
+		NetService.ReplicateSync.FlushNetReplicates(true);
+
 		if (_batchBroadcasts.Count == 0) return;
 
 		var groups = _batchBroadcasts

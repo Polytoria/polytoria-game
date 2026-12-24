@@ -42,8 +42,7 @@ public partial class UILabel : UIView
 		{
 			if (_text == value) return;
 			_text = value;
-			_richLabel.Text = _text;
-			_label.Text = _text;
+			RefreshDisplayText();
 			UpdateText();
 			OnPropertyChanged();
 		}
@@ -309,8 +308,16 @@ public partial class UILabel : UIView
 		UpdateText();
 	}
 
+	private void RefreshDisplayText()
+	{
+		string displayText = Services.FilterService.Filter(_text);
+		_richLabel.Text = displayText;
+		_label.Text = displayText;
+	}
+
 	public override void Init()
 	{
+		Services.FilterService.Loaded += RefreshDisplayText;
 		GDNode.AddChild(_label, false, @internal: Node.InternalMode.Front);
 		GDNode.AddChild(_richLabel, false, @internal: Node.InternalMode.Front);
 		_richLabel.Text = "";
@@ -342,6 +349,7 @@ public partial class UILabel : UIView
 
 	public override void PreDelete()
 	{
+		Services.FilterService.Loaded -= RefreshDisplayText;
 		if (_autoSize)
 		{
 			NodeControl.Resized -= UpdateText;

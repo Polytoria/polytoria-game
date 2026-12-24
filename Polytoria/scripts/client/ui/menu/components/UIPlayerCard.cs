@@ -13,6 +13,8 @@ public partial class UIPlayerCard : Node
 	[Export] private Button _reportButton = null!;
 	[Export] private Button _profileButton = null!;
 	[Export] private Button _muteButton = null!;
+	[Export] private Texture2D _unmutedIcon = null!;
+	[Export] private Texture2D _mutedIcon = null!;
 
 	public Player TargetPlayer = null!;
 
@@ -43,7 +45,11 @@ public partial class UIPlayerCard : Node
 
 	private void UpdateMuteButton()
 	{
-		_muteButton.Text = TargetPlayer.IsMuted ? "Unmute" : "Mute";
+		bool muted = TargetPlayer.IsMuted;
+		_muteButton.SetPressedNoSignal(muted);
+		_muteButton.Icon = muted ? _mutedIcon : _unmutedIcon;
+		_muteButton.TooltipText = muted ? "Unmute" : "Mute";
+		_muteButton.SelfModulate = muted ? new Color(0.8666667f, 0.33333334f, 0.33333334f) : Colors.White;
 	}
 
 	private void OnReport()

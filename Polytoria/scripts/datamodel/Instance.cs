@@ -64,6 +64,21 @@ public partial class Instance : NetworkedObject
 			{
 				throw new InvalidOperationException("Cannot reparent a static class");
 			}
+			if (value != null && IsDeleted)
+			{
+				PT.PrintWarn($"Cannot set the parent of a destroyed object ({Name})");
+				return;
+			}
+			if (value != null && value.IsDeleted)
+			{
+				PT.PrintWarn($"Cannot parent {Name} to a destroyed object");
+				return;
+			}
+			if (value != null && (value == this || value.IsDescendantOf(this)))
+			{
+				PT.PrintWarn($"Cannot parent {Name} to itself or one of its descedants");
+				return;
+			}
 			if (ModelRoot != null && value != null)
 			{
 				if (value != ModelRoot && !value.IsDescendantOf(ModelRoot))
