@@ -59,7 +59,6 @@ public sealed partial class PolytorianModel : CharacterModel
 	private static readonly StringName _albedoParam = "albedo";
 	private static readonly StringName _albedoTexParam = "albedo_texture";
 
-	private ImageAsset? _faceImage;
 	private readonly ShaderMaterial _headMat = new() { Shader = _limbShader };
 	private readonly ShaderMaterial _torsoMat = new() { Shader = _limbShader };
 	private readonly ShaderMaterial _leftArmMat = new() { Shader = _limbShader };
@@ -154,7 +153,7 @@ public sealed partial class PolytorianModel : CharacterModel
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use FaceImage instead"), CloneIgnore]
 	public int FaceID
 	{
-		get => (int)((_faceImage is PTImageAsset polyImg) ? polyImg.ImageID : 0);
+		get => (int)(FaceImage is PTImageAsset polyImg ? polyImg.ImageID : 0);
 		set
 		{
 			if (value == 0) { FaceImage = null; return; }
@@ -167,33 +166,34 @@ public sealed partial class PolytorianModel : CharacterModel
 	[Editable, ScriptProperty, SyncVar]
 	public ImageAsset? FaceImage
 	{
-		get => _faceImage;
+		get;
 		set
 		{
-			if (_faceImage != null && _faceImage != value)
+			if (field != null && field != value)
 			{
-				_faceImage.ResourceLoaded -= OnFaceLoaded;
-				_faceImage.UnlinkFrom(this);
+				field.ResourceLoaded -= OnFaceLoaded;
+				field.UnlinkFrom(this);
 			}
-			_faceImage = value;
+
+			field = value;
 
 			// Clear current face
 			_headMat.SetShaderParameter(_albedoTexParam, new());
-			if (_faceImage != null)
+			if (field != null)
 			{
 				_faceOverriden = true;
 				_faceLoaded = false;
 				AddLoadCount();
-				_faceImage.LinkTo(this);
-				_faceImage.ResourceLoaded += OnFaceLoaded;
+				field.LinkTo(this);
+				field.ResourceLoaded += OnFaceLoaded;
 
-				if (_faceImage.IsResourceLoaded && _faceImage.Resource != null)
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnFaceLoaded(_faceImage.Resource);
+					OnFaceLoaded(field.Resource);
 				}
 				else
 				{
-					_faceImage.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
 			else
