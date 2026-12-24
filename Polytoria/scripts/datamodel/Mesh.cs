@@ -19,20 +19,9 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public sealed partial class Mesh : Entity
 {
-	private MeshAsset? _asset;
-
-	private int _assetID = 0;
-	private bool _includeOffset;
-
 	private Node3D _meshContainer = null!; // scaled
-	private Node3D? _meshNode = null; // offset only
+	private Node3D? _meshNode; // offset only
 
-	private CollisionTypeEnum _collisionType = CollisionTypeEnum.Bounds;
-	private TextureFilterEnum _textureFilter;
-	private bool _playAnimationOnStart;
-	private bool _usePartColor;
-	private Color _color = new(1, 1, 1);
-	private bool _castShadows;
 	private AnimationPlayer? _animPlay;
 	private bool _animPaused;
 	private double _animPausedAt;
@@ -49,23 +38,25 @@ public sealed partial class Mesh : Entity
 	[Editable, ScriptProperty]
 	public MeshAsset? Asset
 	{
-		get => _asset;
+		get;
 		set
 		{
-			if (_asset != null)
+			if (field != null)
 			{
-				_asset.ResourceLoaded -= OnResourceLoaded;
-				_asset.PropertyChanged.Disconnect(UpdateColor);
-				if (_asset != value)
+				field.ResourceLoaded -= OnResourceLoaded;
+				field.PropertyChanged.Disconnect(UpdateColor);
+				if (field != value)
 				{
-					_asset.UnlinkFrom(this);
+					field.UnlinkFrom(this);
 				}
 			}
-			_asset = value;
+
+			field = value;
 			if (_meshNode != null && Node.IsInstanceValid(_meshNode))
 			{
 				_meshNode.QueueFree();
 			}
+
 			_collisionAnchors.Clear();
 			_animNotifier = null;
 			ClearCollisionShapes();
@@ -74,21 +65,22 @@ public sealed partial class Mesh : Entity
 			_meshInstances.Clear();
 			_materials.Clear();
 			_prevResource = null;
-			if (_asset != null)
+			if (field != null)
 			{
 				Loading = true;
-				_asset.LinkTo(this);
-				_asset.ResourceLoaded += OnResourceLoaded;
-				if (_asset.IsResourceLoaded && _asset.Resource != null)
+				field.LinkTo(this);
+				field.ResourceLoaded += OnResourceLoaded;
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnResourceLoaded(_asset.Resource);
+					OnResourceLoaded(field.Resource);
 				}
 				else
 				{
-					_asset.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
-			_asset?.PropertyChanged.Connect(UpdateColor);
+
+			field?.PropertyChanged.Connect(UpdateColor);
 			OnPropertyChanged();
 		}
 	}
@@ -96,33 +88,34 @@ public sealed partial class Mesh : Entity
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use Asset instead"), CloneIgnore]
 	public int AssetID
 	{
-		get => _assetID;
+		get;
 		set
 		{
-			_assetID = value;
+			field = value;
 			CreatePTMeshAsset();
-			if (_asset != null)
+			if (Asset != null)
 			{
-				if (_asset.IsResourceLoaded && _asset.Resource != null)
+				if (Asset.IsResourceLoaded && Asset.Resource != null)
 				{
-					OnResourceLoaded(_asset.Resource);
+					OnResourceLoaded(Asset.Resource);
 				}
 				else
 				{
-					_asset.QueueLoadResource();
+					Asset.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool IncludeOffset
 	{
-		get => _includeOffset;
+		get;
 		set
 		{
-			_includeOffset = value;
+			field = value;
 			UpdateMeshOffset();
 		}
 	}
@@ -130,22 +123,22 @@ public sealed partial class Mesh : Entity
 	[Editable, ScriptProperty]
 	public CollisionTypeEnum CollisionType
 	{
-		get => _collisionType;
+		get;
 		set
 		{
-			_collisionType = value;
+			field = value;
 			RecalculateCollision();
 			OnPropertyChanged();
 		}
-	}
+	} = CollisionTypeEnum.Bounds;
 
 	[Editable, ScriptProperty, DefaultValue(TextureFilterEnum.Linear)]
 	public TextureFilterEnum TextureFilter
 	{
-		get => _textureFilter;
+		get;
 		set
 		{
-			_textureFilter = value;
+			field = value;
 			UpdateMaterials();
 			OnPropertyChanged();
 		}
@@ -154,10 +147,10 @@ public sealed partial class Mesh : Entity
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool PlayAnimationOnStart
 	{
-		get => _playAnimationOnStart;
+		get;
 		set
 		{
-			_playAnimationOnStart = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -165,10 +158,10 @@ public sealed partial class Mesh : Entity
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool UsePartColor
 	{
-		get => _usePartColor;
+		get;
 		set
 		{
-			_usePartColor = value;
+			field = value;
 			UpdateColor();
 			OnPropertyChanged();
 		}
@@ -177,22 +170,22 @@ public sealed partial class Mesh : Entity
 	[Editable, ScriptProperty]
 	public override Color Color
 	{
-		get => _color;
+		get;
 		set
 		{
-			_color = value;
+			field = value;
 			UpdateColor();
 			OnPropertyChanged();
 		}
-	}
+	} = new(1, 1, 1);
 
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public override bool CastShadows
 	{
-		get => _castShadows;
+		get;
 		set
 		{
-			_castShadows = value;
+			field = value;
 			UpdateShadows();
 			OnPropertyChanged();
 		}
@@ -226,9 +219,9 @@ public sealed partial class Mesh : Entity
 		}
 	}
 
-	[ScriptProperty] public bool Loading { get; private set; } = false;
+	[ScriptProperty] public bool Loading { get; private set; }
 
-	[ScriptProperty] public PTSignal Loaded { get; private set; } = new();
+	[ScriptProperty] public PTSignal Loaded { get; } = new();
 
 	[SyncVar] public string? ServerAnim { get; internal set; }
 	[SyncVar] public float ServerAnimSpeed { get; internal set; } = 1.0f;
@@ -271,7 +264,7 @@ public sealed partial class Mesh : Entity
 
 	public override void PreDelete()
 	{
-		_asset?.PropertyChanged.Disconnect(UpdateColor);
+		Asset?.PropertyChanged.Disconnect(UpdateColor);
 		_materials.Clear();
 		_meshInstances.Clear();
 		_collisionAnchors.Clear();
@@ -284,7 +277,7 @@ public sealed partial class Mesh : Entity
 		Asset = New<PTMeshAsset>();
 		if (Asset is PTMeshAsset mesh)
 		{
-			mesh.AssetID = (uint)_assetID;
+			mesh.AssetID = (uint)AssetID;
 		}
 	}
 
@@ -587,12 +580,12 @@ public sealed partial class Mesh : Entity
 	private void UpdateMaterials()
 	{
 		Texture2D? assetTexture = Asset is PTMeshAsset ptma && ptma.Texture?.Resource is Texture2D t2d ? t2d : null;
-		BaseMaterial3D.TextureFilterEnum godotFilter = ToGodotTextureFilter(_textureFilter);
+		BaseMaterial3D.TextureFilterEnum godotFilter = ToGodotTextureFilter(TextureFilter);
 
 		foreach (SurfaceMaterial item in _materials)
 		{
 			MaterialState original = item.OriginalState;
-			Color color = UsePartColor ? _color : original.Color;
+			Color color = UsePartColor ? Color : original.Color;
 
 			BaseMaterial3D.TransparencyEnum transparency = original.Transparency;
 			if (transparency == BaseMaterial3D.TransparencyEnum.Disabled)
@@ -640,7 +633,7 @@ public sealed partial class Mesh : Entity
 	{
 		foreach (MeshInstance3D item in _meshInstances)
 		{
-			item.CastShadow = _castShadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
+			item.CastShadow = CastShadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
 		}
 	}
 
@@ -777,14 +770,7 @@ public sealed partial class Mesh : Entity
 				continue;
 			}
 
-			if (bounds == null)
-			{
-				bounds = vBounds;
-			}
-			else
-			{
-				bounds = bounds.Value.Merge(vBounds);
-			}
+			bounds = bounds?.Merge(vBounds) ?? vBounds;
 		}
 
 		return bounds ?? default;

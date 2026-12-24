@@ -16,47 +16,33 @@ public partial class UILabel : UIView
 	private readonly Label _label = new();
 	private readonly RichTextLabel _richLabel = new();
 
-	private string _text = "";
-	private Color _textColor;
-	private float _fontSize;
 	private int _appliedTextSize = -1;
-	private bool _autoSize;
-	private float _maxAutoSize;
-	private bool _useRichText;
-	private TextHorizontalAlignmentEnum _justify;
-	private TextVerticalAlignmentEnum _verticalAlign;
-	private BuiltInFontAsset.BuiltInTextFontPresetEnum _fontPreset;
-	private FontAsset? _fontAsset;
-	private float _outlineWidth;
-	private Color _outlineColor;
-	private TextTrimmingEnum _textTrimming;
-	private bool _textWrapped;
 
 	public const float FontScaleConversion = 1.35f;
 
 	[Editable, ScriptProperty]
 	public string Text
 	{
-		get => _text;
+		get;
 		set
 		{
-			if (_text == value) return;
-			_text = value;
+			if (field == value) return;
+			field = value;
 			RefreshDisplayText();
 			UpdateText();
 			OnPropertyChanged();
 		}
-	}
+	} = "";
 
 	[Editable, ScriptProperty]
 	public Color TextColor
 	{
-		get => _textColor;
+		get;
 		set
 		{
-			_textColor = value;
-			_label.AddThemeColorOverride("font_color", _textColor);
-			_richLabel.AddThemeColorOverride("default_color", _textColor);
+			field = value;
+			_label.AddThemeColorOverride("font_color", field);
+			_richLabel.AddThemeColorOverride("default_color", field);
 			OnPropertyChanged();
 		}
 	}
@@ -64,10 +50,10 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public float OutlineWidth
 	{
-		get => _outlineWidth;
+		get;
 		set
 		{
-			_outlineWidth = value;
+			field = value;
 			_label.AddThemeConstantOverride("outline_size", (int)value);
 			_richLabel.AddThemeConstantOverride("outline_size", (int)value);
 			OnPropertyChanged();
@@ -77,10 +63,10 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public Color OutlineColor
 	{
-		get => _outlineColor;
+		get;
 		set
 		{
-			_outlineColor = value;
+			field = value;
 			_label.AddThemeColorOverride("font_outline_color", value);
 			_richLabel.AddThemeColorOverride("font_outline_color", value);
 			OnPropertyChanged();
@@ -90,10 +76,10 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public TextHorizontalAlignmentEnum HorizontalAlignment
 	{
-		get => _justify;
+		get;
 		set
 		{
-			_justify = value;
+			field = value;
 
 			switch (value)
 			{
@@ -116,10 +102,10 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public TextVerticalAlignmentEnum VerticalAlignment
 	{
-		get => _verticalAlign;
+		get;
 		set
 		{
-			_verticalAlign = value;
+			field = value;
 
 			switch (value)
 			{
@@ -133,7 +119,6 @@ public partial class UILabel : UIView
 					_label.VerticalAlignment = Godot.VerticalAlignment.Bottom;
 					break;
 			}
-			;
 
 			_richLabel.VerticalAlignment = _label.VerticalAlignment;
 			OnPropertyChanged();
@@ -143,10 +128,10 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public float FontSize
 	{
-		get => _fontSize;
+		get;
 		set
 		{
-			_fontSize = value;
+			field = value;
 			UpdateText();
 			OnPropertyChanged();
 		}
@@ -155,14 +140,14 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public bool AutoSize
 	{
-		get => _autoSize;
+		get;
 		set
 		{
-			bool changed = _autoSize != value;
-			if (changed && _autoSize) NodeControl.Resized -= UpdateText;
+			if (field != value) return;
+			if (field) NodeControl.Resized -= UpdateText;
 
-			_autoSize = value;
-			if (changed && _autoSize) NodeControl.Resized += UpdateText;
+			field = value;
+			if (field) NodeControl.Resized += UpdateText;
 
 			UpdateText();
 			OnPropertyChanged();
@@ -172,10 +157,10 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public float MaxAutoSize
 	{
-		get => _maxAutoSize;
+		get;
 		set
 		{
-			_maxAutoSize = value;
+			field = value;
 			UpdateText();
 			OnPropertyChanged();
 		}
@@ -184,12 +169,12 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public bool UseRichText
 	{
-		get => _useRichText;
+		get;
 		set
 		{
-			_useRichText = value;
-			_label.Visible = !_useRichText;
-			_richLabel.Visible = _useRichText;
+			field = value;
+			_label.Visible = !field;
+			_richLabel.Visible = field;
 			OnPropertyChanged();
 		}
 	}
@@ -197,29 +182,31 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty, Export]
 	public FontAsset? FontAsset
 	{
-		get => _fontAsset;
+		get;
 		set
 		{
-			if (_fontAsset != null && _fontAsset != value)
+			if (field != null && field != value)
 			{
-				_fontAsset.ResourceLoaded -= OnFontLoaded;
-				_fontAsset.UnlinkFrom(this);
+				field.ResourceLoaded -= OnFontLoaded;
+				field.UnlinkFrom(this);
 			}
-			_fontAsset = value;
-			if (_fontAsset != null)
-			{
-				_fontAsset.LinkTo(this);
-				_fontAsset.ResourceLoaded += OnFontLoaded;
 
-				if (_fontAsset.IsResourceLoaded && _fontAsset.Resource != null)
+			field = value;
+			if (field != null)
+			{
+				field.LinkTo(this);
+				field.ResourceLoaded += OnFontLoaded;
+
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnFontLoaded(_fontAsset.Resource);
+					OnFontLoaded(field.Resource);
 				}
 				else
 				{
-					_fontAsset.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -227,13 +214,13 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use FontAsset instead"), CloneIgnore]
 	public BuiltInFontAsset.BuiltInTextFontPresetEnum Font
 	{
-		get => _fontPreset;
+		get;
 		set
 		{
-			_fontPreset = value;
+			field = value;
 			FontAsset = new BuiltInFontAsset()
 			{
-				FontPreset = _fontPreset
+				FontPreset = field
 			};
 		}
 	}
@@ -241,10 +228,10 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty, DefaultValue(TextTrimmingEnum.None)]
 	public TextTrimmingEnum TextTrimming
 	{
-		get => _textTrimming;
+		get;
 		set
 		{
-			_textTrimming = value;
+			field = value;
 			_label.TextOverrunBehavior = value switch
 			{
 				TextTrimmingEnum.None => TextServer.OverrunBehavior.NoTrimming,
@@ -261,12 +248,13 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool TextWrapped
 	{
-		get => _textWrapped;
+		get;
 		set
 		{
-			_textWrapped = value;
+			field = value;
 
-			_label.AutowrapMode = _richLabel.AutowrapMode = _textWrapped ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
+			_label.AutowrapMode = _richLabel.AutowrapMode =
+				field ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
 
 			UpdateText();
 			OnPropertyChanged();
@@ -275,13 +263,13 @@ public partial class UILabel : UIView
 
 	private void UpdateText()
 	{
-		if (_autoSize)
+		if (AutoSize)
 		{
-			float autoSize = TextUtils.BoundsToTextSize(_label.GetThemeFont("font"), _text, NodeControl.Size, _textWrapped) / FontScaleConversion;
-			if (_maxAutoSize > 0 && autoSize > _maxAutoSize) SetTextSize(_maxAutoSize);
+			float autoSize = TextUtils.BoundsToTextSize(_label.GetThemeFont("font"), Text, NodeControl.Size, TextWrapped) / FontScaleConversion;
+			if (MaxAutoSize > 0 && autoSize > MaxAutoSize) SetTextSize(MaxAutoSize);
 			else SetTextSize(autoSize);
 		}
-		else SetTextSize(_fontSize);
+		else SetTextSize(FontSize);
 	}
 
 	private void SetTextSize(float size)
@@ -310,16 +298,16 @@ public partial class UILabel : UIView
 
 	private void RefreshDisplayText()
 	{
-		string displayText = Services.FilterService.Filter(_text);
+		string displayText = Services.FilterService.Filter(Text);
 		_richLabel.Text = displayText;
 		_label.Text = displayText;
 	}
 
 	public override void Init()
 	{
-		Services.FilterService.Loaded += RefreshDisplayText;
-		GDNode.AddChild(_label, false, @internal: Node.InternalMode.Front);
-		GDNode.AddChild(_richLabel, false, @internal: Node.InternalMode.Front);
+		Services.FilterService.Loaded += RefreshDisplayText; ;
+		GDNode.AddChild(_label, @internal: Node.InternalMode.Front);
+		GDNode.AddChild(_richLabel, @internal: Node.InternalMode.Front);
 		_richLabel.Text = "";
 		_richLabel.BbcodeEnabled = true;
 		_richLabel.ScrollActive = false;
@@ -350,11 +338,7 @@ public partial class UILabel : UIView
 	public override void PreDelete()
 	{
 		Services.FilterService.Loaded -= RefreshDisplayText;
-		if (_autoSize)
-		{
-			NodeControl.Resized -= UpdateText;
-			_autoSize = false;
-		}
+		AutoSize = false;
 
 		base.PreDelete();
 	}

@@ -14,11 +14,8 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class Stat : Instance
 {
-	private string _displayName = "";
-	private bool _visible = true;
-
 	internal Dictionary<Player, object?> PlayerToStat = [];
-	public PTSignal<Player, object?> PlayerStatChanged = new();
+	public PTSignal<Player, object?> PlayerStatChanged { get; } = new();
 
 	private readonly Dictionary<int, double> _pendingDoubles = [];
 	private readonly Dictionary<int, string> _pendingStrings = [];
@@ -26,34 +23,31 @@ public partial class Stat : Instance
 	[Editable, ScriptProperty, DefaultValue("")]
 	public string DisplayName
 	{
-		get => _displayName;
+		get;
 		set
 		{
-			_displayName = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = "";
 
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool Visible
 	{
-		get => _visible;
+		get;
 		set
 		{
-			if (_visible == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_visible = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[ScriptMethod]
 	public string GetDisplayName()
 	{
-		return _displayName == string.Empty ? Name : _displayName;
+		return DisplayName == string.Empty ? Name : DisplayName;
 	}
 
 	public override void Ready()
@@ -158,14 +152,14 @@ public partial class Stat : Instance
 	internal void InternalSet(Player player, double val)
 	{
 		PlayerToStat[player] = val;
-		PlayerStatChanged?.Invoke(player, val);
+		PlayerStatChanged.Invoke(player, val);
 		player.StatChanged.Invoke(this, val);
 	}
 
 	internal void InternalSet(Player player, string val)
 	{
 		PlayerToStat[player] = val;
-		PlayerStatChanged?.Invoke(player, val);
+		PlayerStatChanged.Invoke(player, val);
 		player.StatChanged.Invoke(this, val);
 	}
 
@@ -192,11 +186,7 @@ public partial class Stat : Instance
 	[ScriptMethod]
 	public object? Get(Player player)
 	{
-		if (PlayerToStat.TryGetValue(player, out var val))
-		{
-			return val;
-		}
-		return null;
+		return PlayerToStat.GetValueOrDefault(player);
 	}
 
 	[ScriptMethod]

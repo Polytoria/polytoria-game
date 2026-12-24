@@ -16,72 +16,67 @@ namespace Polytoria.Datamodel;
 [Static("Players")]
 public sealed partial class Players : Instance
 {
-	private bool _playerCollisionEnabled = true;
-	private bool _useServerAuthority = true;
-	private bool _autoNetworkOwnership = false;
-
 	[ScriptProperty]
 	public Player LocalPlayer { get; private set; } = null!;
 
 	[Editable, ScriptProperty]
 	public bool PlayerCollisionEnabled
 	{
-		get => _playerCollisionEnabled;
+		get;
 		set
 		{
-			_playerCollisionEnabled = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable]
 	public bool UseServerAuthority
 	{
-		get => _useServerAuthority;
+		get;
 		set
 		{
-			_useServerAuthority = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool AutoNetworkOwnership
 	{
-		get => _autoNetworkOwnership;
+		get;
 		set
 		{
-			_autoNetworkOwnership = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[ScriptProperty]
-	public PTSignal<Player> PlayerAdded { get; private set; } = new();
+	public PTSignal<Player> PlayerAdded { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<Player> PlayerRemoved { get; private set; } = new();
+	public PTSignal<Player> PlayerRemoved { get; } = new();
 
 	[ScriptProperty]
-	public int PlayersCount => GetChildren().Count(c => c is Player plr && plr.IsReady);
+	public int PlayersCount => GetChildren().Count(c => c is Player { IsReady: true });
 
 	/// <summary>
 	/// Get current player count including connecting
 	/// </summary>
-	public int AbsolutePlayersCount => GetChildren().Count(c => c is Player plr);
+	public int AbsolutePlayersCount => GetChildren().Count(c => c is Player);
 
 	internal readonly Dictionary<int, Player> PeerIDToPlayer = [];
 	public readonly Dictionary<int, Player> _idToPlayer = [];
 
 	/// <summary>
-	/// Get Player from Peer ID. This should only be called on server, as peer is not guaranteed to be available on clients. 
+	/// Get Player from Peer ID. This should only be called on server, as peer is not guaranteed to be available on clients.
 	/// </summary>
 	/// <param name="peerID"></param>
 	/// <returns></returns>
 	internal Player? GetPlayerFromPeerID(int peerID)
 	{
-		if (PeerIDToPlayer.TryGetValue(peerID, out Player? player)) return player;
-		return null;
+		return PeerIDToPlayer.GetValueOrDefault(peerID);
 	}
 
 	internal int[] GetPlayerIDArray()
@@ -106,7 +101,7 @@ public sealed partial class Players : Instance
 
 		foreach (Instance n in GetChildren())
 		{
-			if (n is Player plr && plr.IsReady)
+			if (n is Player { IsReady: true } plr)
 			{
 				plrs.Add(plr);
 			}
@@ -126,7 +121,7 @@ public sealed partial class Players : Instance
 	{
 		if (_idToPlayer.TryGetValue(userID, out Player? player)) return player;
 
-		// fallback: Find from each players
+		// fallback: Find from each player
 		foreach (Player plr in GetPlayers())
 		{
 			if (plr.UserID == userID)
@@ -212,9 +207,6 @@ public sealed partial class Players : Instance
 
 	internal void AdminKick(string username)
 	{
-		if (GetPlayer(username) is Player plr)
-		{
-			plr.AdminKick();
-		}
+		if (GetPlayer(username) is { } plr) plr.AdminKick();
 	}
 }

@@ -15,14 +15,12 @@ public sealed partial class QuaternionProperty : HBoxContainer, IProperty<Quater
 	private SpinBox _z = null!;
 	private SpinBox _w = null!;
 
-	private Quaternion _value;
-
 	public Quaternion Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
 	}

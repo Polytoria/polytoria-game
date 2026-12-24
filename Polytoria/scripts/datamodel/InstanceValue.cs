@@ -9,20 +9,27 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class InstanceValue : ValueBase
 {
-	private Instance? _val;
-
 	[Editable, ScriptProperty]
 	public Instance? Value
 	{
-		get => _val;
+		get
+		{
+			if (field != null && field.IsDeleted)
+			{
+				field = null;
+			}
+
+			return field;
+		}
 		set
 		{
-			Instance? oldVal = _val;
-			_val = value;
-			if (_val != oldVal)
+			Instance? oldVal = field;
+			field = value;
+			if (field != oldVal)
 			{
 				InvokeChanged();
 			}
+
 			OnPropertyChanged();
 		}
 	}

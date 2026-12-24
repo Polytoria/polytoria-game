@@ -15,16 +15,6 @@ public partial class UIImage : UIField
 {
 	public TextureRect GDTextureRect = null!;
 
-	private ImageAsset? _imageAsset;
-	private string _imageID = "";
-	private ImageTypeEnum _imageType;
-	private TextureFilterEnum _textureFilter;
-	private Vector2 _textureScale = Vector2.One;
-	private Vector2 _textureOffset = Vector2.Zero;
-	private Color _color = new(1, 1, 1, 1);
-	private ImageStretchModeEnum _stretchMode = ImageStretchModeEnum.Stretch;
-	private bool _flipH = false;
-	private bool _flipV = false;
 	private Texture2D? _loadedTexture;
 	private ShaderMaterial? _shaderMaterial;
 
@@ -43,33 +33,35 @@ public partial class UIImage : UIField
 	[Editable, ScriptProperty, Export]
 	public ImageAsset? Image
 	{
-		get => _imageAsset;
+		get;
 		set
 		{
-			if (_imageAsset != null && _imageAsset != value)
+			if (field != null && field != value)
 			{
-				_imageAsset.ResourceLoaded -= OnResourceLoaded;
-				_imageAsset.UnlinkFrom(this);
+				field.ResourceLoaded -= OnResourceLoaded;
+				field.UnlinkFrom(this);
 			}
-			_imageAsset = value;
+
+			field = value;
 
 			SetToDefaultImage();
 
-			if (_imageAsset != null)
+			if (field != null)
 			{
 				Loading = true;
-				_imageAsset.LinkTo(this);
-				_imageAsset.ResourceLoaded += OnResourceLoaded;
+				field.LinkTo(this);
+				field.ResourceLoaded += OnResourceLoaded;
 
-				if (_imageAsset.IsResourceLoaded && _imageAsset.Resource != null)
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnResourceLoaded(_imageAsset.Resource);
+					OnResourceLoaded(field.Resource);
 				}
 				else
 				{
-					_imageAsset.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -77,21 +69,21 @@ public partial class UIImage : UIField
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use Image instead"), CloneIgnore]
 	public string ImageID
 	{
-		get => _imageID;
+		get;
 		set
 		{
-			_imageID = value;
+			field = value;
 			CreatePTImageAsset();
 		}
-	}
+	} = "";
 
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use Image instead"), CloneIgnore]
 	public ImageTypeEnum ImageType
 	{
-		get => _imageType;
+		get;
 		set
 		{
-			_imageType = value;
+			field = value;
 			CreatePTImageAsset();
 		}
 	}
@@ -99,49 +91,49 @@ public partial class UIImage : UIField
 	[Editable, ScriptProperty]
 	public Vector2 TextureScale
 	{
-		get => _textureScale;
+		get;
 		set
 		{
-			if (_textureScale == value) return;
-			_textureScale = value;
+			if (field == value) return;
+			field = value;
 			ApplyTexture();
 			OnPropertyChanged();
 		}
-	}
+	} = Vector2.One;
 
 	[Editable, ScriptProperty]
 	public Vector2 TextureOffset
 	{
-		get => _textureOffset;
+		get;
 		set
 		{
-			if (_textureOffset == value) return;
-			_textureOffset = value;
+			if (field == value) return;
+			field = value;
 			ApplyTexture();
 			OnPropertyChanged();
 		}
-	}
+	} = Vector2.Zero;
 
 	[Editable, ScriptProperty]
 	public Color Color
 	{
-		get => _color;
+		get;
 		set
 		{
-			if (_color == value) return;
-			_color = value;
+			if (field == value) return;
+			field = value;
 			ApplyTexture();
 			OnPropertyChanged();
 		}
-	}
+	} = new(1, 1, 1);
 
 	[Editable, ScriptProperty]
 	public ImageStretchModeEnum StretchMode
 	{
-		get => _stretchMode;
+		get;
 		set
 		{
-			_stretchMode = value;
+			field = value;
 			GDTextureRect.StretchMode = value switch
 			{
 				ImageStretchModeEnum.Stretch => TextureRect.StretchModeEnum.Scale,
@@ -151,15 +143,15 @@ public partial class UIImage : UIField
 			};
 			OnPropertyChanged();
 		}
-	}
+	} = ImageStretchModeEnum.Stretch;
 
 	[Editable, ScriptProperty, DefaultValue(TextureFilterEnum.Linear)]
 	public TextureFilterEnum TextureFilter
 	{
-		get => _textureFilter;
+		get;
 		set
 		{
-			_textureFilter = value;
+			field = value;
 			GDTextureRect.TextureFilter = value switch
 			{
 				TextureFilterEnum.Nearest => CanvasItem.TextureFilterEnum.Nearest,
@@ -175,42 +167,42 @@ public partial class UIImage : UIField
 	[Editable, ScriptProperty]
 	public bool FlipHorizontal
 	{
-		get => _flipH;
+		get;
 		set
 		{
-			_flipH = value;
+			field = value;
 			GDTextureRect.FlipH = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public bool FlipVertical
 	{
-		get => _flipV;
+		get;
 		set
 		{
-			_flipV = value;
+			field = value;
 			GDTextureRect.FlipV = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[ScriptProperty]
-	public bool Loading { get; private set; } = false;
+	public bool Loading { get; private set; }
 
 	private void CreatePTImageAsset()
 	{
-		if (!uint.TryParse(_imageID, out uint result))
+		if (!uint.TryParse(ImageID, out uint result))
 		{
 			Image = null;
 			return;
 		}
-		if (Image is PTImageAsset { IsDeleted: false } current && current.ImageType == _imageType && current.ImageID == result) return;
+		if (Image is PTImageAsset { IsDeleted: false } current && current.ImageType == ImageType && current.ImageID == result) return;
 
 		PTImageAsset polyImg = New<PTImageAsset>();
 		Image = polyImg;
-		polyImg.ImageType = _imageType;
+		polyImg.ImageType = ImageType;
 		polyImg.ImageID = result;
 	}
 
@@ -237,11 +229,11 @@ public partial class UIImage : UIField
 	{
 		if (_loadedTexture == null) return;
 
-		if (_textureScale == Vector2.One && _textureOffset == Vector2.Zero)
+		if (TextureScale == Vector2.One && TextureOffset == Vector2.Zero)
 		{
 			GDTextureRect.Material = null;
 			GDTextureRect.Texture = _loadedTexture;
-			GDTextureRect.SelfModulate = _color;
+			GDTextureRect.SelfModulate = Color;
 			return;
 		}
 
@@ -253,10 +245,10 @@ public partial class UIImage : UIField
 			_shaderMaterial.Shader = shader;
 		}
 
-		_shaderMaterial.SetShaderParameter("texture_scale", _textureScale);
-		_shaderMaterial.SetShaderParameter("texture_offset", _textureOffset);
-		_shaderMaterial.SetShaderParameter("modulate_color", _color);
-		GDTextureRect.SelfModulate = new Color(1, 1, 1, 1);
+		_shaderMaterial.SetShaderParameter("texture_scale", TextureScale);
+		_shaderMaterial.SetShaderParameter("texture_offset", TextureOffset);
+		_shaderMaterial.SetShaderParameter("modulate_color", Color);
+		GDTextureRect.SelfModulate = new Color(1, 1, 1);
 		GDTextureRect.Texture = _loadedTexture;
 		GDTextureRect.TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled;
 		GDTextureRect.Material = _shaderMaterial;

@@ -13,17 +13,13 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public sealed partial class Highlight : Instance
 {
-	private static Shader? _fillShader;
-	private static Shader FillShader => _fillShader ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_fill.gdshader");
+	private static Shader FillShader => field ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_fill.gdshader");
 
-	private static Shader? _fillOnTopShader;
-	private static Shader FillOnTopShader => _fillOnTopShader ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_fill_ontop.gdshader");
+	private static Shader FillOnTopShader => field ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_fill_ontop.gdshader");
 
-	private static Shader? _outlineShader;
-	private static Shader OutlineShader => _outlineShader ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_outline.gdshader");
+	private static Shader OutlineShader => field ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_outline.gdshader");
 
-	private static Shader? _outlineOnTopShader;
-	private static Shader OutlineOnTopShader => _outlineOnTopShader ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_outline_ontop.gdshader");
+	private static Shader OutlineOnTopShader => field ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_outline_ontop.gdshader");
 
 	private static readonly HashSet<Highlight> _allHighlights = [];
 	public static IReadOnlyCollection<Highlight> ActiveHighlights => _allHighlights;
@@ -119,14 +115,7 @@ public sealed partial class Highlight : Instance
 		return depth;
 	}
 
-	private Color _outlineColor = new(1, 1, 1, 1);
-	private Color _fillColor = new(1, 1, 1, 0.5f);
-
-	private float _outlineSize = 2.0f;
-	private bool _alwaysOnTop = false;
-	private bool _enabled = true;
-	private bool _ignoreTransparent = false;
-	private bool _cameraInside = false;
+	private bool _cameraInside;
 
 	private readonly Dictionary<Instance, int> _transparencyWatched = [];
 
@@ -156,52 +145,52 @@ public sealed partial class Highlight : Instance
 	[Editable, ScriptProperty]
 	public Color OutlineColor
 	{
-		get => _outlineColor;
+		get;
 		set
 		{
-			if (_outlineColor == value) return;
-			_outlineColor = value;
+			if (field == value) return;
+			field = value;
 			UpdateMaterials();
 			OnPropertyChanged();
 		}
-	}
+	} = new(1, 1, 1);
 
 	[Editable, ScriptProperty]
 	public Color FillColor
 	{
-		get => _fillColor;
+		get;
 		set
 		{
-			if (_fillColor == value) return;
-			_fillColor = value;
+			if (field == value) return;
+			field = value;
 			UpdateMaterials();
 			OnPropertyChanged();
 		}
-	}
+	} = new(1, 1, 1, 0.5f);
 
 	[Editable, ScriptProperty, DefaultValue(2.0f)]
 	public float OutlineSize
 	{
-		get => _outlineSize;
+		get;
 		set
 		{
 			value = Mathf.Clamp(value, 0.0f, 15.0f);
-			if (Mathf.IsEqualApprox(_outlineSize, value)) return;
-			_outlineSize = value;
+			if (Mathf.IsEqualApprox(field, value)) return;
+			field = value;
 			UpdateAllPartProxies();
 			UpdateMaterials();
 			OnPropertyChanged();
 		}
-	}
+	} = 2.0f;
 
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool AlwaysOnTop
 	{
-		get => _alwaysOnTop;
+		get;
 		set
 		{
-			if (_alwaysOnTop == value) return;
-			_alwaysOnTop = value;
+			if (field == value) return;
+			field = value;
 			UpdateAllPartProxies();
 			UpdateMaterials();
 			OnPropertyChanged();
@@ -211,29 +200,30 @@ public sealed partial class Highlight : Instance
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool Enabled
 	{
-		get => _enabled;
+		get;
 		set
 		{
-			if (_enabled == value) return;
-			_enabled = value;
+			if (field == value) return;
+			field = value;
 			UpdateMaterials();
 			ScheduleHierarchyRefresh();
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool IgnoreTransparent
 	{
-		get => _ignoreTransparent;
+		get;
 		set
 		{
-			if (_ignoreTransparent == value) return;
-			_ignoreTransparent = value;
+			if (field == value) return;
+			field = value;
 			if (!value)
 			{
 				ClearTransparencyWatches();
 			}
+
 			ScheduleHierarchyRefresh();
 			OnPropertyChanged();
 		}
@@ -359,17 +349,11 @@ public sealed partial class Highlight : Instance
 		ScheduleHierarchyRefresh();
 	}
 
-	private void RefreshTarget()
-	{
-		_currentTarget = Parent;
-		RefreshTargets();
-	}
-
 	private void RefreshTargets()
 	{
 		_currentTarget = Parent;
 
-		if (_currentTarget == null || _currentTarget.IsDeleted || !_enabled || IsHidden)
+		if (_currentTarget == null || _currentTarget.IsDeleted || !Enabled || IsHidden)
 		{
 			ClearTargetBindings();
 			UpdateMaterials();
@@ -427,7 +411,7 @@ public sealed partial class Highlight : Instance
 		if (root is not Highlight && !IsExcludedFromHighlight(root) && GetHighlightFor(root) == this)
 		{
 			bool skip = false;
-			if (_ignoreTransparent && (root is Entity || root is PolytorianModel))
+			if (IgnoreTransparent && (root is Entity || root is PolytorianModel))
 			{
 				int state = GetTransparencyState(root);
 				WatchTransparency(root, state);
@@ -450,11 +434,6 @@ public sealed partial class Highlight : Instance
 		instance is Image3D
 			or GUI3D
 			or Marker3D;
-
-	private void BindTarget(Instance target)
-	{
-		RefreshTargets();
-	}
 
 	private static int GetTransparencyState(Instance instance)
 	{
@@ -489,8 +468,7 @@ public sealed partial class Highlight : Instance
 
 	private void WatchTransparency(Instance instance, int state)
 	{
-		if (_transparencyWatched.ContainsKey(instance)) return;
-		_transparencyWatched[instance] = state;
+		if (!_transparencyWatched.TryAdd(instance, state)) return;
 		instance.PropertyChanged.Connect<string>(OnWatchedPropertyChanged);
 	}
 
@@ -508,7 +486,7 @@ public sealed partial class Highlight : Instance
 
 	private void OnWatchedPropertyChanged(string propertyName)
 	{
-		if (!_ignoreTransparent || !propertyName.EndsWith("Color", StringComparison.Ordinal)) return;
+		if (!IgnoreTransparent || !propertyName.EndsWith("Color", StringComparison.Ordinal)) return;
 
 		bool changed = false;
 		foreach (Instance instance in new List<Instance>(_transparencyWatched.Keys))
@@ -695,7 +673,7 @@ public sealed partial class Highlight : Instance
 
 	private void UpdatePartProxyMeshes(Part part, PartProxy proxies)
 	{
-		float thickness = Math.Max(_outlineSize * 0.025f, 0.001f);
+		float thickness = Math.Max(OutlineSize * 0.025f, 0.001f);
 
 		Godot.Mesh shapeMesh = Globals.LoadShape(part.Shape.ToString()).Item1;
 
@@ -797,7 +775,7 @@ public sealed partial class Highlight : Instance
 				if (m3d.IsQueuedForDeletion()) return;
 				if (m3d.HasMeta("HighlightProxy")) return;
 				if (m3d.Name.ToString().Contains("Highlight", StringComparison.OrdinalIgnoreCase)) return;
-				if (_ignoreTransparent && owner is PolytorianModel pm && IsTransparentLimb(pm, m3d)) return;
+				if (IgnoreTransparent && owner is PolytorianModel pm && IsTransparentLimb(pm, m3d)) return;
 
 				Node? parent = m3d.GetParent();
 				bool isPartOrProxy = false;
@@ -877,8 +855,8 @@ public sealed partial class Highlight : Instance
 	{
 		if (Globals.IsHeadless || !Globals.UseNodes) return;
 
-		bool hasFill = _enabled && !IsHidden && _currentTarget != null && _fillColor.A > 0.001f;
-		bool hasOutline = _enabled && !IsHidden && !_cameraInside && _currentTarget != null && _outlineColor.A > 0.001f && _outlineSize > 0.0001f;
+		bool hasFill = Enabled && !IsHidden && _currentTarget != null && FillColor.A > 0.001f;
+		bool hasOutline = Enabled && !IsHidden && !_cameraInside && _currentTarget != null && OutlineColor.A > 0.001f && OutlineSize > 0.0001f;
 
 		if (!hasFill && !hasOutline)
 		{
@@ -890,17 +868,17 @@ public sealed partial class Highlight : Instance
 		int depth = GetHierarchyDepth(_currentTarget);
 		int clampedDepth = Math.Clamp(depth, 0, 20);
 		int depthOffset = (20 - clampedDepth) * 2;
-		int basePriority = (_alwaysOnTop ? 60 : 0) + depthOffset;
-		Shader currentFillShader = _alwaysOnTop ? FillOnTopShader : FillShader;
-		Shader currentOutlineShader = _alwaysOnTop ? OutlineOnTopShader : OutlineShader;
-		float meshOutlineThickness = Math.Max(_outlineSize * 0.025f, 0.001f);
+		int basePriority = (AlwaysOnTop ? 60 : 0) + depthOffset;
+		Shader currentFillShader = AlwaysOnTop ? FillOnTopShader : FillShader;
+		Shader currentOutlineShader = AlwaysOnTop ? OutlineOnTopShader : OutlineShader;
+		float meshOutlineThickness = Math.Max(OutlineSize * 0.025f, 0.001f);
 
 		// Part Materials
 		if (hasFill)
 		{
 			_fillMaterialPart ??= new ShaderMaterial();
 			_fillMaterialPart.Shader = currentFillShader;
-			_fillMaterialPart.SetShaderParameter("fill_color", _fillColor);
+			_fillMaterialPart.SetShaderParameter("fill_color", FillColor);
 			_fillMaterialPart.RenderPriority = basePriority + 1;
 			_fillMaterialPart.NextPass = null;
 		}
@@ -917,7 +895,7 @@ public sealed partial class Highlight : Instance
 		{
 			_outlineMaterialPart ??= new ShaderMaterial();
 			_outlineMaterialPart.Shader = currentOutlineShader;
-			_outlineMaterialPart.SetShaderParameter("outline_color", _outlineColor);
+			_outlineMaterialPart.SetShaderParameter("outline_color", OutlineColor);
 			_outlineMaterialPart.SetShaderParameter("outline_size", 0.0f); // Pre-expanded in mesh
 			_outlineMaterialPart.SetShaderParameter("camera_inside", _cameraInside);
 			_outlineMaterialPart.RenderPriority = basePriority + 2;
@@ -928,7 +906,7 @@ public sealed partial class Highlight : Instance
 		{
 			_outlineMaterialMesh ??= new ShaderMaterial();
 			_outlineMaterialMesh.Shader = currentOutlineShader;
-			_outlineMaterialMesh.SetShaderParameter("outline_color", _outlineColor);
+			_outlineMaterialMesh.SetShaderParameter("outline_color", OutlineColor);
 			_outlineMaterialMesh.SetShaderParameter("outline_size", meshOutlineThickness);
 			_outlineMaterialMesh.SetShaderParameter("camera_inside", _cameraInside);
 			_outlineMaterialMesh.RenderPriority = basePriority + 2;
@@ -939,7 +917,7 @@ public sealed partial class Highlight : Instance
 		{
 			_fillMaterialMesh ??= new ShaderMaterial();
 			_fillMaterialMesh.Shader = currentFillShader;
-			_fillMaterialMesh.SetShaderParameter("fill_color", _fillColor);
+			_fillMaterialMesh.SetShaderParameter("fill_color", FillColor);
 			_fillMaterialMesh.RenderPriority = basePriority + 1;
 			_fillMaterialMesh.NextPass = hasOutline ? _outlineMaterialMesh : null;
 			_activeMaterialMesh = _fillMaterialMesh;
@@ -979,8 +957,8 @@ public sealed partial class Highlight : Instance
 
 	private void ApplyPartProxyMaterials(PartProxy proxies)
 	{
-		bool hasFill = _enabled && !IsHidden && _currentTarget != null && _fillColor.A > 0.001f;
-		bool hasOutline = _enabled && !IsHidden && _currentTarget != null && _outlineColor.A > 0.001f && _outlineSize > 0.0001f;
+		bool hasFill = Enabled && !IsHidden && _currentTarget != null && FillColor.A > 0.001f;
+		bool hasOutline = Enabled && !IsHidden && _currentTarget != null && OutlineColor.A > 0.001f && OutlineSize > 0.0001f;
 
 		if (Node.IsInstanceValid(proxies.FillProxy))
 		{

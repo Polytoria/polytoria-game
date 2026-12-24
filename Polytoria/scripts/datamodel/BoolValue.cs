@@ -9,21 +9,20 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class BoolValue : ValueBase
 {
-	private bool _val = false;
-
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool Value
 	{
-		get => _val;
+		get;
 		set
 		{
-			bool oldVal = _val;
-			_val = value;
-			if (_val != oldVal)
+			bool oldVal = field;
+			field = value;
+			if (field != oldVal)
 			{
 				InvokeChanged();
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 }

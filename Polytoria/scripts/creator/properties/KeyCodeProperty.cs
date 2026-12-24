@@ -12,19 +12,17 @@ namespace Polytoria.Creator.Properties;
 
 public sealed partial class KeyCodeProperty : Button, IProperty<KeyCodeEnum>
 {
-	private KeyCodeEnum _value;
 	private bool _listening;
 
 	public KeyCodeEnum Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
 	}
-
 	public Type PropertyType { get; set; } = null!;
 
 	public event Action<object?>? ValueChanged;

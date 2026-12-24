@@ -12,14 +12,12 @@ public sealed partial class Vector2Property : HBoxContainer, IProperty<Vector2>
 	private SpinBox _x = null!;
 	private SpinBox _y = null!;
 
-	private Vector2 _value;
-
 	public Vector2 Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
 	}

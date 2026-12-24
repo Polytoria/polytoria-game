@@ -52,13 +52,13 @@ public sealed partial class NumberRangeProperty : Control, IProperty<NumberRange
 		_minBox.ValueChanged += (val) =>
 		{
 			_value.Min = (float)val;
-			ValueChanged?.Invoke(_value);
+			ValueChanged?.Invoke(Value);
 		};
 
 		_maxBox.ValueChanged += (val) =>
 		{
 			_value.Max = (float)val;
-			ValueChanged?.Invoke(_value);
+			ValueChanged?.Invoke(Value);
 		};
 
 		Refresh();

@@ -11,7 +11,6 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class Clothing : Instance
 {
-	private ImageAsset? _asset;
 	private PolytorianModel? _target;
 
 	internal Texture2D? ClothTexture;
@@ -19,29 +18,31 @@ public partial class Clothing : Instance
 	[Editable, ScriptProperty]
 	public ImageAsset? Image
 	{
-		get => _asset;
+		get;
 		set
 		{
-			if (_asset != null && _asset != value)
+			if (field != null && field != value)
 			{
-				_asset.ResourceLoaded -= OnResourceLoaded;
-				_asset.UnlinkFrom(this);
+				field.ResourceLoaded -= OnResourceLoaded;
+				field.UnlinkFrom(this);
 			}
-			_asset = value;
+
+			field = value;
 			ClothTexture = null;
-			if (_asset != null)
+			if (field != null)
 			{
-				_asset.LinkTo(this);
-				_asset.ResourceLoaded += OnResourceLoaded;
-				if (_asset.IsResourceLoaded && _asset.Resource != null)
+				field.LinkTo(this);
+				field.ResourceLoaded += OnResourceLoaded;
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnResourceLoaded(_asset.Resource);
+					OnResourceLoaded(field.Resource);
 				}
 				else
 				{
-					_asset.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}

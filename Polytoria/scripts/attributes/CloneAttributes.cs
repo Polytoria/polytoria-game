@@ -10,10 +10,10 @@ namespace Polytoria.Attributes;
 /// Mark this property to be ignored when cloning
 /// </summary>
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class CloneIgnoreAttribute : Attribute { }
+public sealed class CloneIgnoreAttribute : Attribute;
 
 /// <summary>
 /// Mark this property to include when cloning
 /// </summary>
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class CloneIncludeAttribute : Attribute { }
+public sealed class CloneIncludeAttribute : Attribute;

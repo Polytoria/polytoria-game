@@ -26,141 +26,116 @@ public sealed partial class InteractionPrompt : Dynamic
 	private static readonly List<InteractionPrompt> _shownPrompts = [];
 	private static readonly Dictionary<KeyCodeEnum, InteractionPrompt> _shownPerKey = [];
 
-	private Physical? _parent = null!;
+	private Physical? _parent;
 
-	private bool _hiddenByServer = false;
+	private bool _hiddenByServer;
 
-	private bool _enabled = true;
-	private float _maxDistance = 10.0f;
-	private bool _requireFacing = true;
-	private bool _requiresLineOfSight = false;
-	private bool _clickable = true;
-	private float _losThreshold = 0.5f;
-	private float _activationTime = 0.5f;
-	private string _title = "Interact";
-	private string _subtitle = "[color=#a3a3a3]Subtitle[/color]";
-	private PromptStyleEnum _style = PromptStyleEnum.Classic;
-	private PromptExclusivityEnum _exclusivity = PromptExclusivityEnum.OnePerButton;
-	private KeyCodeEnum _keyCode = KeyCodeEnum.E;
-	private KeyCodeEnum _gamepadKeyCode = KeyCodeEnum.GamepadX;
-	private Vector2 _uiOffset = Vector2.Zero;
-
-
-	private float _scale = 1f;
 	private float _farCheckTimer;
-
-	private bool _useParentForVisibility = false;
 
 	private Node3D _prompt = null!;
 
 	private UIInteractionPrompt? _ui;
 	private UIInteractionPrompt? _hiddenUI;
-	private bool _isPreview = false;
-
-	private float _progress = 0.0f;
+	private bool _isPreview;
 
 	private bool _inSight = true;
-	private float _losTimer = 0f;
-	private bool _isMouseOverParent = false;
-	private float _timeSpentActivating = 0.0f;
+	private float _losTimer;
+	private bool _isMouseOverParent;
+	private float _timeSpentActivating;
 
-	private bool _registered = false;
-	private bool _shown = false;
-	private bool _triggered = false;
-	private bool _holding = false;
-	private bool _inputHeld = false;
+	private bool _registered;
+	private bool _shown;
+	private bool _triggered;
+	private bool _holding;
+	private bool _inputHeld;
 	private InputService.InputTypeEnum? _shownInputType;
 
 	private readonly HashSet<Player> _hiddenFor = [];
 	private readonly HashSet<Player> _shownFor = [];
 	private readonly Dictionary<Player, PromptState> _states = [];
 
-	private bool _hideByDefault = false;
-
-	private UIModeEnum _uiMode = UIModeEnum.Default;
-
 	[Editable, ScriptProperty]
 	public UIModeEnum UIMode
 	{
-		get => _uiMode;
+		get;
 		set
 		{
-			_uiMode = value;
+			field = value;
 			UpdatePreview();
 			OnPropertyChanged();
 		}
-	}
+	} = UIModeEnum.Default;
 
 	[Editable, ScriptProperty, DefaultValue(PromptStyleEnum.Classic)]
 	public PromptStyleEnum Style
 	{
-		get => _style;
+		get;
 		set
 		{
-			_style = value;
+			field = value;
 			HideUI();
 			_hiddenUI = null;
 			UpdatePreview();
 			OnPropertyChanged();
 		}
-	}
+	} = PromptStyleEnum.Classic;
 
 	[Editable, ScriptProperty, DefaultValue(PromptExclusivityEnum.OnePerButton)]
 	public PromptExclusivityEnum Exclusivity
 	{
-		get => _exclusivity;
+		get;
 		set
 		{
-			_exclusivity = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = PromptExclusivityEnum.OnePerButton;
 
 	[Editable(CustomPropertyControl = "KeyCode"), ScriptProperty, DefaultValue(KeyCodeEnum.E)]
 	public KeyCodeEnum KeyCode
 	{
-		get => _keyCode;
+		get;
 		set
 		{
-			_keyCode = value;
+			field = value;
 			_shownInputType = null;
 			UpdatePreview();
 			OnPropertyChanged();
 		}
-	}
+	} = KeyCodeEnum.E;
 
 	[Editable(CustomPropertyControl = "GamepadKeyCode"), ScriptProperty, DefaultValue(KeyCodeEnum.GamepadX)]
 	public KeyCodeEnum GamepadKeyCode
 	{
-		get => _gamepadKeyCode;
+		get;
 		set
 		{
-			_gamepadKeyCode = value;
+			field = value;
 			_shownInputType = null;
 			OnPropertyChanged();
 		}
-	}
+	} = KeyCodeEnum.GamepadX;
 
 
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool Enabled
 	{
-		get => _enabled;
+		get;
 		set
 		{
-			_enabled = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public bool HideByDefault
 	{
-		get => _hideByDefault;
+		get;
 		set
 		{
-			_hideByDefault = value;
-			_hiddenByServer = _hideByDefault;
+			field = value;
+			_hiddenByServer = field;
 			OnPropertyChanged();
 		}
 	}
@@ -168,130 +143,129 @@ public sealed partial class InteractionPrompt : Dynamic
 	[Editable, ScriptProperty, DefaultValue("Interact")]
 	public string Title
 	{
-		get => _title;
+		get;
 		set
 		{
-			_title = value;
+			field = value;
 			RefreshText();
 			OnPropertyChanged();
 		}
-	}
+	} = "Interact";
 
 
 	[Editable, ScriptProperty, DefaultValue("[color=#a3a3a3]Subtitle[/color]")]
 	public string Subtitle
 	{
-		get => _subtitle;
+		get;
 		set
 		{
-			_subtitle = value;
+			field = value;
 			RefreshText();
 			OnPropertyChanged();
 		}
-	}
+	} = "[color=#a3a3a3]Subtitle[/color]";
 
 	[Editable, ScriptProperty, DefaultValue(1f)]
 	public float Scale
 	{
-		get => _scale;
+		get;
 		set
 		{
-			_scale = value;
+			field = value;
 			UpdatePreview();
 			OnPropertyChanged();
 		}
-	}
+	} = 1f;
 
 	[Editable, ScriptProperty]
 	public Vector2 UIOffset
 	{
-		get => _uiOffset;
+		get;
 		set
 		{
-			_uiOffset = value;
+			field = value;
 			UpdatePreview();
 			OnPropertyChanged();
 		}
-	}
+	} = Vector2.Zero;
 
 	[Editable, ScriptProperty, DefaultValue(10.0f)]
 	public float MaxDistance
 	{
-		get => _maxDistance;
+		get;
 		set
 		{
-			_maxDistance = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 10.0f;
 
 	[Editable, ScriptProperty, DefaultValue(0.5f)]
 	public float LineOfSightThreshold
 	{
-		get => _losThreshold;
+		get;
 		set
 		{
-			_losThreshold = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0.5f;
 
 	[Editable, ScriptProperty, DefaultValue(0.5f)]
 	public float ActivationTime
 	{
-		get => _activationTime;
+		get;
 		set
 		{
-			_activationTime = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0.5f;
 
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool UseParentForVisibility
 	{
-		get => _useParentForVisibility;
+		get;
 		set
 		{
-			_useParentForVisibility = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
-
+	} = false;
 
 
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool RequireFacing
 	{
-		get => _requireFacing;
+		get;
 		set
 		{
-			_requireFacing = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool RequiresLineOfSight
 	{
-		get => _requiresLineOfSight;
+		get;
 		set
 		{
-			_requiresLineOfSight = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool Clickable
 	{
-		get => _clickable;
+		get;
 		set
 		{
-			_clickable = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 
 	[ScriptProperty]
@@ -313,7 +287,7 @@ public sealed partial class InteractionPrompt : Dynamic
 	}
 
 	[ScriptProperty, NoSync]
-	public float Progress => _progress;
+	public float Progress { get; private set; }
 
 	private bool CanShow { get; set; }
 	private bool CanActivate { get; set; }
@@ -322,11 +296,11 @@ public sealed partial class InteractionPrompt : Dynamic
 
 	private KeyCodeEnum GetKey(InputService.InputTypeEnum inputType)
 	{
-		if (inputType == InputService.InputTypeEnum.Gamepad && _gamepadKeyCode != KeyCodeEnum.None)
+		if (inputType == InputService.InputTypeEnum.Gamepad && GamepadKeyCode != KeyCodeEnum.None)
 		{
-			return _gamepadKeyCode;
+			return GamepadKeyCode;
 		}
-		return _keyCode;
+		return KeyCode;
 	}
 
 
@@ -463,9 +437,9 @@ public sealed partial class InteractionPrompt : Dynamic
 			input.PromptKeys.Add(prompt.GamepadKeyCode);
 		}
 
-		for (int i = 0; i < input.Prompts.Count; i++)
+		foreach (var prompt in input.Prompts)
 		{
-			input.Prompts[i].Tick(delta, input, _shownPrompts.Contains(input.Prompts[i]));
+			prompt.Tick(delta, input, _shownPrompts.Contains(prompt));
 		}
 	}
 
@@ -486,9 +460,9 @@ public sealed partial class InteractionPrompt : Dynamic
 
 		Vector3 position = _prompt.GlobalPosition;
 		float distance = playerPosition is Vector3 playerPos ? playerPos.DistanceTo(position) : float.PositiveInfinity;
-		bool inRange = distance <= _maxDistance;
+		bool inRange = distance <= MaxDistance;
 
-		if (distance > _maxDistance + 20f)
+		if (distance > MaxDistance + 20f)
 		{
 			_farCheckTimer = 0.25f;
 			CanShow = false;
@@ -497,12 +471,12 @@ public sealed partial class InteractionPrompt : Dynamic
 		}
 
 		float facing = 0f;
-		if (camera is Transform3D cameraTransform)
+		if (camera is { } cameraTransform)
 		{
 			facing = (-cameraTransform.Basis.Z).Dot((position - cameraTransform.Origin).Normalized());
 
 			_losTimer -= (float)delta;
-			if (_requiresLineOfSight && inRange && _losTimer <= 0f)
+			if (RequiresLineOfSight && inRange && _losTimer <= 0f)
 			{
 				_losTimer = 0.2f;
 				Instance[] ignore = Parent is Dynamic parent ? [parent, player!] : [player!];
@@ -510,18 +484,18 @@ public sealed partial class InteractionPrompt : Dynamic
 			}
 		}
 
-		CanShow = inRange && _enabled && !_hiddenByServer && !IsHidden
-			&& (!_requiresLineOfSight || _inSight)
-			&& (!_useParentForVisibility || _isMouseOverParent);
-		CanActivate = CanShow && (!_requireFacing || (camera != null && facing >= _losThreshold));
-		Priority = facing - distance / Mathf.Max(_maxDistance, 0.01f) * 0.25f;
+		CanShow = inRange && Enabled && !_hiddenByServer && !IsHidden
+			&& (!RequiresLineOfSight || _inSight)
+			&& (!UseParentForVisibility || _isMouseOverParent);
+		CanActivate = CanShow && (!RequireFacing || (camera != null && facing >= LineOfSightThreshold));
+		Priority = facing - distance / Mathf.Max(MaxDistance, 0.01f) * 0.25f;
 	}
 
 	private void Tick(double delta, InputService input, bool shown)
 	{
 		SetShown(shown);
 
-		if (_shown && _uiMode == UIModeEnum.Default)
+		if (_shown && UIMode == UIModeEnum.Default)
 		{
 			ShowUI();
 		}
@@ -537,7 +511,7 @@ public sealed partial class InteractionPrompt : Dynamic
 		}
 
 		bool active = _shown && CanActivate && input.IsGameFocused;
-		bool keyDown = input.IsKeyPressed(_keyCode) || input.IsKeyPressed(_gamepadKeyCode);
+		bool keyDown = input.IsKeyPressed(KeyCode) || input.IsKeyPressed(GamepadKeyCode);
 		bool down = keyDown || _inputHeld || (_ui?.PointerDown ?? false);
 		if (!down && _triggered)
 		{
@@ -549,11 +523,11 @@ public sealed partial class InteractionPrompt : Dynamic
 
 		if (_ui != null)
 		{
-			_ui.Progress = _progress;
+			_ui.Progress = Progress;
 			_ui.Focused = active || holding;
 			_ui.Holding = holding || _triggered;
-			_ui.PromptScale = _scale;
-			_ui.ScreenOffset = _uiOffset;
+			_ui.PromptScale = Scale;
+			_ui.ScreenOffset = UIOffset;
 		}
 	}
 
@@ -581,7 +555,7 @@ public sealed partial class InteractionPrompt : Dynamic
 		if (holding != _holding)
 		{
 			_holding = holding;
-			if (_activationTime > 0f)
+			if (ActivationTime > 0f)
 			{
 				SendPromptEvent(holding ? PromptEventEnum.HoldBegan : PromptEventEnum.HoldEnded);
 			}
@@ -591,7 +565,7 @@ public sealed partial class InteractionPrompt : Dynamic
 		{
 			_timeSpentActivating += (float)delta;
 
-			if (_timeSpentActivating >= _activationTime)
+			if (_timeSpentActivating >= ActivationTime)
 			{
 				_triggered = true;
 				SendPromptEvent(PromptEventEnum.Triggered);
@@ -602,7 +576,7 @@ public sealed partial class InteractionPrompt : Dynamic
 			_timeSpentActivating = 0.0f;
 		}
 
-		_progress = _activationTime > 0f ? Mathf.Clamp(_timeSpentActivating / _activationTime, 0f, 1f) : 0f;
+		Progress = ActivationTime > 0f ? Mathf.Clamp(_timeSpentActivating / ActivationTime, 0f, 1f) : 0f;
 	}
 
 	private void ShowUI()
@@ -643,7 +617,7 @@ public sealed partial class InteractionPrompt : Dynamic
 	{
 		if (!_isPreview) return;
 
-		if (IsHidden || _uiMode == UIModeEnum.GUI3D && GetChildren().Any(child => child is GUI3D))
+		if (IsHidden || UIMode == UIModeEnum.GUI3D && GetChildren().Any(child => child is GUI3D))
 		{
 			HideUI();
 			return;
@@ -661,20 +635,20 @@ public sealed partial class InteractionPrompt : Dynamic
 #endif
 		if (_ui == null) return;
 
-		_ui.SetKey(_keyCode, false);
-		_ui.PromptScale = _scale;
-		_ui.ScreenOffset = _uiOffset;
+		_ui.SetKey(KeyCode, false);
+		_ui.PromptScale = Scale;
+		_ui.ScreenOffset = UIOffset;
 		RefreshText();
 	}
 
 	private void RefreshText()
 	{
-		_ui?.SetText(_title, _subtitle);
+		_ui?.SetText(Title, Subtitle);
 	}
 
 	private UIInteractionPrompt CreateUI()
 	{
-		string scenePath = _style switch
+		string scenePath = Style switch
 		{
 			PromptStyleEnum.Style1 => Style1ScenePath,
 			PromptStyleEnum.Style2 => Style2ScenePath,
@@ -766,7 +740,7 @@ public sealed partial class InteractionPrompt : Dynamic
 			_states[p] = state;
 		}
 
-		bool canStart = _enabled && !_hiddenFor.Contains(p) && (!_hideByDefault || _shownFor.Contains(p)) && p.GetGlobalPosition().DistanceTo(GetGlobalPosition()) <= _maxDistance + 10f;
+		bool canStart = Enabled && !_hiddenFor.Contains(p) && (!HideByDefault || _shownFor.Contains(p)) && p.GetGlobalPosition().DistanceTo(GetGlobalPosition()) <= MaxDistance + 10f;
 
 		switch ((PromptEventEnum)kind)
 		{
@@ -779,7 +753,7 @@ public sealed partial class InteractionPrompt : Dynamic
 				state.Holding = false;
 				break;
 			case PromptEventEnum.Triggered:
-				if (!canStart || state.Triggered || _activationTime > 0f && !state.Holding) return;
+				if (!canStart || state.Triggered || ActivationTime > 0f && !state.Holding) return;
 				state.Triggered = true;
 				break;
 			case PromptEventEnum.TriggerEnded:
@@ -792,12 +766,12 @@ public sealed partial class InteractionPrompt : Dynamic
 		InvokePromptEvent((PromptEventEnum)kind, p);
 	}
 
-	[ScriptProperty] public PTSignal<Player> Interacted { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Player> TriggerEnded { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Player> HoldBegan { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Player> HoldEnded { get; private set; } = new();
-	[ScriptProperty] public PTSignal PromptShown { get; private set; } = new();
-	[ScriptProperty] public PTSignal PromptHidden { get; private set; } = new();
+	[ScriptProperty] public PTSignal<Player> Interacted { get; } = new();
+	[ScriptProperty] public PTSignal<Player> TriggerEnded { get; } = new();
+	[ScriptProperty] public PTSignal<Player> HoldBegan { get; } = new();
+	[ScriptProperty] public PTSignal<Player> HoldEnded { get; } = new();
+	[ScriptProperty] public PTSignal PromptShown { get; } = new();
+	[ScriptProperty] public PTSignal PromptHidden { get; } = new();
 
 	[ScriptEnum("UIMode")]
 	public enum UIModeEnum

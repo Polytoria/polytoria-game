@@ -10,17 +10,15 @@ namespace Polytoria.Creator.Properties;
 
 public sealed partial class StringProperty : LineEdit, IProperty<string>
 {
-	private string _value = "";
-
 	public string Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
-	}
+	} = "";
 
 	public Type PropertyType { get; set; } = null!;
 

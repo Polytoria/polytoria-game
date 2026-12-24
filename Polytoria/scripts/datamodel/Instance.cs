@@ -31,20 +31,14 @@ public partial class Instance : NetworkedObject
 {
 	private const float WaitChildWarningSec = 10.0f;
 
-	private string? _legacyName = null;
-	private string[] _tags = [];
-	private bool _archivable;
+	private string? _legacyName;
 	internal readonly Dictionary<string, Instance> legacyChild = [];
-	private bool _isHidden = false;
-	private bool _editableChildren;
-	private FileLinkAsset? _linkedModel;
-	private Instance? _modelRoot;
 
 	internal Dictionary<string, Instance> NameToChild = [];
 	internal HashSet<string>? DuplicateNames;
 	internal HashSet<string>? DuplicateLegacyNames;
 	internal List<Instance> Children = [];
-	internal int Index = 0;
+	internal int Index;
 
 	[ScriptProperty, IgnoreCleanup]
 	public Instance? Parent
@@ -76,7 +70,7 @@ public partial class Instance : NetworkedObject
 			}
 			if (value != null && (value == this || value.IsDescendantOf(this)))
 			{
-				PT.PrintWarn($"Cannot parent {Name} to itself or one of its descedants");
+				PT.PrintWarn($"Cannot parent {Name} to itself or one of its descendants");
 				return;
 			}
 			if (ModelRoot != null && value != null)
@@ -111,21 +105,17 @@ public partial class Instance : NetworkedObject
 
 			bool isTemp = false;
 			bool chunkOverride = false;
-			bool oldParentIsTemp = false;
-			NetworkedObject[]? descendants = GetReplicateDescendants();
+			NetworkedObject[] descendants = GetReplicateDescendants();
 
 			if (Root != null && value != null)
 			{
-				oldParentIsTemp = oldParent == Root.TemporaryContainer;
+				bool oldParentIsTemp = oldParent == Root.TemporaryContainer;
 				chunkOverride = Root.Network != null && Root.Network.IsServer && oldParentIsTemp && !AutoReplicate;
 				isTemp = value == Root.TemporaryContainer || value.IsDescendantOf(Root.TemporaryContainer);
 
-				if (IsInTemporary && !isTemp)
+				if (IsInTemporary && !isTemp && chunkOverride)
 				{
-					if (chunkOverride)
-					{
-						NetworkReplicateSync.MarkChunkOverride([this, .. descendants]);
-					}
+					NetworkReplicateSync.MarkChunkOverride([this, .. descendants]);
 				}
 			}
 
@@ -142,7 +132,7 @@ public partial class Instance : NetworkedObject
 					Callable.From(() =>
 					{
 						if (IsDeleted) return;
-						Root.Network.ReplicateSync.BroadcastChunk([this, .. Array.FindAll(descendants, d => !d.IsDeleted)]);
+						Root.Network?.ReplicateSync.BroadcastChunk([this, .. Array.FindAll(descendants, d => !d.IsDeleted)]);
 					}).CallDeferred();
 				}
 
@@ -264,15 +254,15 @@ public partial class Instance : NetworkedObject
 
 	public bool IsHidden
 	{
-		get => _isHidden;
+		get;
 		set
 		{
-			if (_isHidden == value)
+			if (field == value)
 			{
 				return;
 			}
 
-			_isHidden = value;
+			field = value;
 			InvokeHiddenChanged();
 			OnPropertyChanged();
 		}
@@ -281,17 +271,18 @@ public partial class Instance : NetworkedObject
 	[CloneInclude]
 	public FileLinkAsset? LinkedModel
 	{
-		get => _linkedModel;
+		get;
 		set
 		{
-			if (_linkedModel != null && _linkedModel != value)
+			if (field != null && field != value)
 			{
-				_linkedModel.UnlinkFrom(this);
+				field.UnlinkFrom(this);
 			}
-			_linkedModel = value;
-			if (_linkedModel != null)
+
+			field = value;
+			if (field != null)
 			{
-				_linkedModel.LinkTo(this);
+				field.LinkTo(this);
 #if CREATOR
 				Explorer.RefreshLinked(this);
 			}
@@ -305,15 +296,16 @@ public partial class Instance : NetworkedObject
 
 	public Instance? ModelRoot
 	{
-		get => _modelRoot;
+		get;
 		set
 		{
-			if (_modelRoot != null && _modelRoot != value)
+			if (field != null && field != value)
 			{
-				_modelRoot.UnregisterModelChild(this);
+				field.UnregisterModelChild(this);
 			}
-			_modelRoot = value;
-			_modelRoot?.RegisterModelChild(this);
+
+			field = value;
+			field?.RegisterModelChild(this);
 #if CREATOR
 			Explorer.RefreshLinked(this);
 #endif
@@ -326,10 +318,10 @@ public partial class Instance : NetworkedObject
 	[Editable(IsHidden = true), DefaultValue(false)]
 	public bool EditableChildren
 	{
-		get => _editableChildren;
+		get;
 		set
 		{
-			_editableChildren = value;
+			field = value;
 #if CREATOR
 			Explorer.RefreshLinked(this);
 #endif
@@ -339,16 +331,16 @@ public partial class Instance : NetworkedObject
 	[Editable(IsHidden = true), ScriptProperty]
 	public string[] Tags
 	{
-		get => _tags;
+		get;
 		set
 		{
-			if (_tags.SequenceEqual(value))
+			if (field.SequenceEqual(value))
 			{
 				return;
 			}
 
-			string[] oldTags = _tags;
-			_tags = value;
+			string[] oldTags = field;
+			field = value;
 
 			foreach (string tag in value.Except(oldTags))
 			{
@@ -362,32 +354,29 @@ public partial class Instance : NetworkedObject
 
 			OnPropertyChanged();
 		}
-	}
+	} = [];
 
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool Archivable
 	{
-		get => _archivable;
+		get;
 		set
 		{
-			if (_archivable == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_archivable = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
 
 	public bool IsInTemporary => IsDescendantOfClass<Temporary>();
 
-	[ScriptProperty] public PTSignal<Instance> ChildAdded { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Instance> ChildRemoved { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Instance> ChildDeleting { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Instance> ChildDeleted { get; private set; } = new();
-	[ScriptProperty] public PTSignal<string> TagAdded { get; private set; } = new();
-	[ScriptProperty] public PTSignal<string> TagRemoved { get; private set; } = new();
+	[ScriptProperty] public PTSignal<Instance> ChildAdded { get; } = new();
+	[ScriptProperty] public PTSignal<Instance> ChildRemoved { get; } = new();
+	[ScriptProperty] public PTSignal<Instance> ChildDeleting { get; } = new();
+	[ScriptProperty] public PTSignal<Instance> ChildDeleted { get; } = new();
+	[ScriptProperty] public PTSignal<string> TagAdded { get; } = new();
+	[ScriptProperty] public PTSignal<string> TagRemoved { get; } = new();
 
 	internal void AddLegacyNameToParent()
 	{
@@ -689,7 +678,7 @@ public partial class Instance : NetworkedObject
 		InternalMoveChild(child.Name, index);
 
 		// Root may not be available
-		if (Root != null && Root.Network != null && Root.Network.IsServer)
+		if (Root?.Network != null && Root.Network.IsServer)
 		{
 			Rpc(nameof(NetMoveChild), child.Name, index);
 		}
@@ -924,32 +913,26 @@ public partial class Instance : NetworkedObject
 	public static Instance? NewStatic(string className, Instance? parent = null, World? root = null)
 	{
 		NetworkedObject obj = NewInternal(className, parent, root);
-		if (obj is not Instance)
-		{
-			obj.Destroy();
-			return null;
-		}
-		return (Instance)obj;
+		if (obj is Instance i) return i;
+		obj.Destroy();
+		return null;
 	}
 
 	[ScriptLegacyMethod("New")]
 	public static Instance? LegacyNew([ScriptingCaller] Script caller, string className, Instance? parent = null)
 	{
 		Instance? i = NewStatic(XmlFormat.ConvertClassName(className), parent, caller.Root);
-		if (i != null)
+		if (i == null) return null;
+		if (parent == null)
 		{
-			if (parent == null)
-			{
-				i.Parent = caller.Root.Environment;
-			}
-			return i;
+			i.Parent = caller.Root.Environment;
 		}
-		return null;
+		return i;
 	}
 
 	public Instance? GetModelChildFromID(string objID)
 	{
-		return ModelChildren.TryGetValue(objID, out Instance? instance) ? instance : null;
+		return ModelChildren.GetValueOrDefault(objID);
 	}
 
 #if CREATOR
@@ -1012,12 +995,12 @@ public partial class Instance : NetworkedObject
 	private void InvokeHiddenChanged()
 	{
 		// Put in callable so when reparented to another hidden it doesn't stack
-		bool myVal = _isHidden;
+		bool myVal = IsHidden;
 		Callable.From(() =>
 		{
-			if (_isHidden != myVal) return;
+			if (IsHidden != myVal) return;
 			if (IsDeleted) return;
-			HiddenChanged(_isHidden);
+			HiddenChanged(IsHidden);
 		}).CallDeferred();
 	}
 

@@ -108,7 +108,7 @@ public static class RenderingDeviceSwitcher
 		};
 	}
 
-	public class SwitchingRenderingDeviceException : Exception { }
+	public class SwitchingRenderingDeviceException : Exception;
 
 	public enum RenderingDeviceEnum
 	{

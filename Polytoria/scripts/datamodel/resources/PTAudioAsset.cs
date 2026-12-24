@@ -10,12 +10,10 @@ namespace Polytoria.Datamodel.Resources;
 [Instantiable]
 public partial class PTAudioAsset : AudioAsset
 {
-	private uint _audioID = 0;
-
 	[ScriptMethod]
 	public static PTAudioAsset FromID([ScriptingCaller] Script caller, uint id)
 	{
-		PTAudioAsset asset = (PTAudioAsset)NetworkedObject.NewFromScript(caller, "PTAudioAsset")!;
+		PTAudioAsset asset = (PTAudioAsset)NewFromScript(caller, "PTAudioAsset")!;
 		asset.AudioID = id;
 		return asset;
 	}
@@ -23,14 +21,14 @@ public partial class PTAudioAsset : AudioAsset
 	[Editable, ScriptProperty]
 	public uint AudioID
 	{
-		get => _audioID;
+		get;
 		set
 		{
-			_audioID = value;
+			field = value;
 			LoadResource();
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	public override void LoadResource()
 	{

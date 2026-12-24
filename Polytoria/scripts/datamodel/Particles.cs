@@ -24,63 +24,10 @@ public sealed partial class Particles : Dynamic
 
 	private double _aabbUpdateTimer = Random.Shared.NextDouble() * AabbUpdateIntervalSec;
 
-	private ImageAsset? _asset;
-	private TextureFilterEnum _textureFilter;
-	private ColorSeries _color = new();
-	private NumberRange _lifetime = new() { Min = 0.5f, Max = 1f };
-	private int _amount = 8;
-	private float _explosiveness = 0;
-	private Vector3 _gravity;
-	private Vector3 _velocityDirection;
-	private NumberRange _initialVelocity;
-	private NumberRange _startRotation;
-
-	private NumberRange _angularVelocity;
-	private NumberSeries _angularVelocityOverLifetime = new(0f, 0f);
-
-	private NumberRange _linearAcceleration;
-	private NumberSeries _linearAccelerationOverLifetime = new(0f, 0f);
-
-	private NumberRange _radialAcceleration;
-	private NumberSeries _radialAccelerationOverLifetime = new(0f, 0f);
-
-	private NumberRange _tangentialAcceleration;
-	private NumberSeries _tangentialAccelerationOverLifetime = new(0f, 0f);
-
-	private NumberRange _orbitalVelocity;
-	private NumberSeries _orbitalVelocityOverLifetime = new(0f, 0f);
-
-
-	private NumberRange _damping;
-	private NumberSeries _dampingOverLifetime = new(0f, 0f);
-
-	private NumberRange _scaleOverVelocity;
-	private NumberSeries _scaleOverVelocityCurve = new(1f, 1f);
-
-	private bool _turbulenceEnabled;
-	private NumberRange _turbulenceInfluence = new(0.1f, 0.1f);
-	private NumberSeries _turbulenceOverLifetime = new(0f, 0f);
-	private float _turbulenceNoiseScale = 9f;
-	private float _turbulenceNoiseStrength = 1f;
-	private Vector3 _turbulenceNoiseSpeed = new();
-
-	private float _spread = 45;
-	private float _flatness = 0;
-	private NumberRange _scale = new(1f, 1f);
-	private NumberSeries _scaleOverLifetime = new(1f, 1f);
-	private NumberRange _hueVariation = new(0f, 0f);
-	private ParticleSimulationSpaceEnum _simulationSpace;
-	private ParticleEmissionShapeEnum _emissionShape;
-	private ParticleOrientationEnum _orientation;
-	private Vector3 _emissionShapeScale;
-	private BlendModeEnum _blendMode;
-	private bool _shaded = true;
-
 	private static QuadMesh? _quadMesh;
 	private StandardMaterial3D _material = null!;
 
 	private bool _paused;
-	private float _speedScale = 1f;
 	private float _previousSpeedScale = 1f;
 
 	[Editable, ScriptProperty]
@@ -97,41 +44,43 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty, DefaultValue(1f)]
 	public float SpeedScale
 	{
-		get => _speedScale;
+		get;
 		set
 		{
-			_speedScale = value;
+			field = value;
 			_particles.SpeedScale = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 1f;
 
 	[Editable, ScriptProperty]
 	public ImageAsset? Image
 	{
-		get => _asset;
+		get;
 		set
 		{
-			if (_asset != null && _asset != value)
+			if (field != null && field != value)
 			{
-				_asset.ResourceLoaded -= OnResourceLoaded;
-				_asset.UnlinkFrom(this);
+				field.ResourceLoaded -= OnResourceLoaded;
+				field.UnlinkFrom(this);
 			}
-			_asset = value;
+
+			field = value;
 			_material.AlbedoTexture = null;
-			if (_asset != null)
+			if (field != null)
 			{
-				_asset.LinkTo(this);
-				_asset.ResourceLoaded += OnResourceLoaded;
-				if (_asset.IsResourceLoaded && _asset.Resource != null)
+				field.LinkTo(this);
+				field.ResourceLoaded += OnResourceLoaded;
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnResourceLoaded(_asset.Resource);
+					OnResourceLoaded(field.Resource);
 				}
 				else
 				{
-					_asset.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -139,10 +88,10 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty, DefaultValue(TextureFilterEnum.Linear)]
 	public TextureFilterEnum TextureFilter
 	{
-		get => _textureFilter;
+		get;
 		set
 		{
-			_textureFilter = value;
+			field = value;
 			_material.TextureFilter = value switch
 			{
 				TextureFilterEnum.Nearest => BaseMaterial3D.TextureFilterEnum.NearestWithMipmaps,
@@ -158,66 +107,66 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public ColorSeries Color
 	{
-		get => _color;
+		get;
 		set
 		{
-			_color = value;
+			field = value;
 			_particle.ColorRamp = value.ToGradientTexture1D();
-			_particle.AlphaCurve = new CurveTexture() { Curve = value.ToAlphaCurve() };
+			_particle.AlphaCurve = new CurveTexture { Curve = value.ToAlphaCurve() };
 			OnPropertyChanged();
 		}
-	}
+	} = new();
 
 	[Editable, ScriptProperty]
 	public NumberRange Lifetime
 	{
-		get => _lifetime;
+		get;
 		set
 		{
-			_lifetime = value;
+			field = value;
 
 			// Lifetime is the average of Min and Max
-			_particles.Lifetime = (_lifetime.Min + _lifetime.Max) / 2f;
+			_particles.Lifetime = (field.Min + field.Max) / 2f;
 
 			// half the total spread
-			_particle.LifetimeRandomness = (_lifetime.Max - _lifetime.Min) / 2f;
+			_particle.LifetimeRandomness = (field.Max - field.Min) / 2f;
 
 			OnPropertyChanged();
 		}
-	}
+	} = new() { Min = 0.5f, Max = 1f };
 
 	[Editable, ScriptProperty, ScriptLegacyProperty("MaxParticles")]
 	public int Amount
 	{
-		get => _amount;
+		get;
 		set
 		{
-			_amount = value;
+			field = value;
 			_particles.Amount = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 8;
 
 	[Editable, ScriptProperty]
 	public float Explosiveness
 	{
-		get => _explosiveness;
+		get;
 		set
 		{
-			_explosiveness = value;
+			field = value;
 			_particles.Explosiveness = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	[Editable, ScriptProperty]
 	public Vector3 Gravity
 	{
-		get => _gravity;
+		get;
 		set
 		{
-			_gravity = value;
-			_particle.Gravity = _gravity;
+			field = value;
+			_particle.Gravity = field;
 
 			OnPropertyChanged();
 		}
@@ -226,12 +175,12 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public Vector3 VelocityDirection
 	{
-		get => _velocityDirection;
+		get;
 		set
 		{
-			_velocityDirection = value;
+			field = value;
 
-			_particle.Direction = _velocityDirection;
+			_particle.Direction = field;
 
 			OnPropertyChanged();
 		}
@@ -240,13 +189,13 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public NumberRange InitialVelocity
 	{
-		get => _initialVelocity;
+		get;
 		set
 		{
-			_initialVelocity = value;
+			field = value;
 
-			_particle.InitialVelocityMin = _initialVelocity.Min;
-			_particle.InitialVelocityMax = _initialVelocity.Max;
+			_particle.InitialVelocityMin = field.Min;
+			_particle.InitialVelocityMax = field.Max;
 
 			OnPropertyChanged();
 		}
@@ -255,13 +204,13 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public NumberRange StartRotation
 	{
-		get => _startRotation;
+		get;
 		set
 		{
-			_startRotation = value;
+			field = value;
 
-			_particle.AngleMin = _startRotation.Min;
-			_particle.AngleMax = _startRotation.Max;
+			_particle.AngleMin = field.Min;
+			_particle.AngleMax = field.Max;
 
 			OnPropertyChanged();
 		}
@@ -270,13 +219,13 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public NumberRange AngularVelocity
 	{
-		get => _angularVelocity;
+		get;
 		set
 		{
-			_angularVelocity = value;
+			field = value;
 
-			_particle.AngularVelocityMin = _angularVelocity.Min;
-			_particle.AngularVelocityMax = _angularVelocity.Max;
+			_particle.AngularVelocityMin = field.Min;
+			_particle.AngularVelocityMax = field.Max;
 
 			OnPropertyChanged();
 		}
@@ -285,25 +234,25 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public NumberSeries AngularVelocityOverLifetime
 	{
-		get => _angularVelocityOverLifetime;
+		get;
 		set
 		{
-			_angularVelocityOverLifetime = value;
+			field = value;
 			_particle.AngularVelocityCurve = value.ToCurveTexture();
 			OnPropertyChanged();
 		}
-	}
+	} = new(0f, 0f);
 
 	[Editable, ScriptProperty]
 	public NumberRange LinearAcceleration
 	{
-		get => _linearAcceleration;
+		get;
 		set
 		{
-			_linearAcceleration = value;
+			field = value;
 
-			_particle.LinearAccelMin = _linearAcceleration.Min;
-			_particle.LinearAccelMax = _linearAcceleration.Max;
+			_particle.LinearAccelMin = field.Min;
+			_particle.LinearAccelMax = field.Max;
 
 			OnPropertyChanged();
 		}
@@ -312,25 +261,25 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public NumberSeries LinearAccelerationOverLifetime
 	{
-		get => _linearAccelerationOverLifetime;
+		get;
 		set
 		{
-			_linearAccelerationOverLifetime = value;
+			field = value;
 			_particle.LinearAccelCurve = value.ToCurveTexture();
 			OnPropertyChanged();
 		}
-	}
+	} = new(0f, 0f);
 
 	[Editable, ScriptProperty]
 	public NumberRange RadialAcceleration
 	{
-		get => _radialAcceleration;
+		get;
 		set
 		{
-			_radialAcceleration = value;
+			field = value;
 
-			_particle.RadialAccelMin = _radialAcceleration.Min;
-			_particle.RadialAccelMax = _radialAcceleration.Max;
+			_particle.RadialAccelMin = field.Min;
+			_particle.RadialAccelMax = field.Max;
 
 			OnPropertyChanged();
 		}
@@ -339,25 +288,25 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public NumberSeries RadialAccelerationOverLifetime
 	{
-		get => _radialAccelerationOverLifetime;
+		get;
 		internal set
 		{
-			_radialAccelerationOverLifetime = value;
+			field = value;
 			_particle.RadialAccelCurve = value.ToCurveTexture();
 			OnPropertyChanged();
 		}
-	}
+	} = new(0f, 0f);
 
 	[Editable, ScriptProperty]
 	public NumberRange TangentialAcceleration
 	{
-		get => _tangentialAcceleration;
+		get;
 		set
 		{
-			_tangentialAcceleration = value;
+			field = value;
 
-			_particle.TangentialAccelMin = _tangentialAcceleration.Min;
-			_particle.TangentialAccelMax = _tangentialAcceleration.Max;
+			_particle.TangentialAccelMin = field.Min;
+			_particle.TangentialAccelMax = field.Max;
 
 			OnPropertyChanged();
 		}
@@ -366,25 +315,25 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public NumberSeries TangentialAccelerationOverLifetime
 	{
-		get => _tangentialAccelerationOverLifetime;
+		get;
 		internal set
 		{
-			_tangentialAccelerationOverLifetime = value;
+			field = value;
 			_particle.TangentialAccelCurve = value.ToCurveTexture();
 			OnPropertyChanged();
 		}
-	}
+	} = new(0f, 0f);
 
 	[Editable, ScriptProperty]
 	public NumberRange OrbitalVelocity
 	{
-		get => _orbitalVelocity;
+		get;
 		set
 		{
-			_orbitalVelocity = value;
+			field = value;
 
-			_particle.OrbitVelocityMin = _orbitalVelocity.Min;
-			_particle.OrbitVelocityMax = _orbitalVelocity.Max;
+			_particle.OrbitVelocityMin = field.Min;
+			_particle.OrbitVelocityMax = field.Max;
 
 			OnPropertyChanged();
 		}
@@ -393,25 +342,25 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public NumberSeries OrbitalVelocityOverLifetime
 	{
-		get => _orbitalVelocityOverLifetime;
+		get;
 		internal set
 		{
-			_orbitalVelocityOverLifetime = value;
+			field = value;
 			_particle.OrbitVelocityCurve = value.ToCurveTexture();
 			OnPropertyChanged();
 		}
-	}
+	} = new(0f, 0f);
 
 	[Editable, ScriptProperty]
 	public NumberRange Damping
 	{
-		get => _damping;
+		get;
 		set
 		{
-			_damping = value;
+			field = value;
 
-			_particle.DampingMin = _damping.Min;
-			_particle.DampingMax = _damping.Max;
+			_particle.DampingMin = field.Min;
+			_particle.DampingMax = field.Max;
 
 			OnPropertyChanged();
 		}
@@ -420,25 +369,25 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public NumberSeries DampingOverLifetime
 	{
-		get => _dampingOverLifetime;
+		get;
 		internal set
 		{
-			_dampingOverLifetime = value;
+			field = value;
 			_particle.DampingCurve = value.ToCurveTexture();
 			OnPropertyChanged();
 		}
-	}
+	} = new(0f, 0f);
 
 	[Editable, ScriptProperty]
 	public NumberRange ScaleOverVelocity
 	{
-		get => _scaleOverVelocity;
+		get;
 		set
 		{
-			_scaleOverVelocity = value;
+			field = value;
 
-			_particle.ScaleOverVelocityMin = _scaleOverVelocity.Min;
-			_particle.ScaleOverVelocityMax = _scaleOverVelocity.Max;
+			_particle.ScaleOverVelocityMin = field.Min;
+			_particle.ScaleOverVelocityMax = field.Max;
 
 			OnPropertyChanged();
 		}
@@ -447,31 +396,36 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public NumberSeries ScaleOverVelocityCurve
 	{
-		get => _scaleOverVelocityCurve;
+		get;
 		internal set
 		{
-			_scaleOverVelocityCurve = value;
+			field = value;
 
 			bool allZero = true;
 			float[] vals = value.GetValues();
-			for (int i = 0; i < vals.Length; i++)
+			foreach (var val in vals)
 			{
-				if (vals[i] != 0f) { allZero = false; break; }
+				if (val != 0f)
+				{
+					allZero = false;
+					break;
+				}
 			}
+
 			_particle.ScaleOverVelocityCurve = allZero ? null : value.ToCurveTexture();
 
 			OnPropertyChanged();
 		}
-	}
+	} = new(1f, 1f);
 
 	[Editable, ScriptProperty]
 	public bool TurbulenceEnabled
 	{
-		get => _turbulenceEnabled;
+		get;
 		set
 		{
-			_turbulenceEnabled = value;
-			_particle.TurbulenceEnabled = _turbulenceEnabled;
+			field = value;
+			_particle.TurbulenceEnabled = field;
 			OnPropertyChanged();
 		}
 	}
@@ -479,158 +433,163 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public NumberRange TurbulenceInfluence
 	{
-		get => _turbulenceInfluence;
+		get;
 		set
 		{
-			_turbulenceInfluence = value;
+			field = value;
 
-			_particle.TurbulenceInfluenceMin = _turbulenceInfluence.Min;
-			_particle.TurbulenceInfluenceMax = _turbulenceInfluence.Max;
+			_particle.TurbulenceInfluenceMin = field.Min;
+			_particle.TurbulenceInfluenceMax = field.Max;
 
 			OnPropertyChanged();
 		}
-	}
+	} = new(0.1f, 0.1f);
 
 	[Editable, ScriptProperty]
 	public NumberSeries TurbulenceOverLifetime
 	{
-		get => _turbulenceOverLifetime;
+		get;
 		internal set
 		{
-			_turbulenceOverLifetime = value;
+			field = value;
 			_particle.TurbulenceInfluenceOverLife = value.ToCurveTexture();
 			OnPropertyChanged();
 		}
-	}
+	} = new(0f, 0f);
 
 	[Editable, ScriptProperty]
 	public float TurbulenceNoiseScale
 	{
-		get => _turbulenceNoiseScale;
+		get;
 		set
 		{
-			_turbulenceNoiseScale = value;
-			_particle.TurbulenceNoiseScale = _turbulenceNoiseScale;
+			field = value;
+			_particle.TurbulenceNoiseScale = field;
 			OnPropertyChanged();
 		}
-	}
+	} = 9f;
 
 	[Editable, ScriptProperty]
 	public float TurbulenceNoiseStrength
 	{
-		get => _turbulenceNoiseStrength;
+		get;
 		set
 		{
-			_turbulenceNoiseStrength = value;
-			_particle.TurbulenceNoiseStrength = _turbulenceNoiseStrength;
+			field = value;
+			_particle.TurbulenceNoiseStrength = field;
 			OnPropertyChanged();
 		}
-	}
+	} = 1f;
 
 	[Editable, ScriptProperty]
 	public Vector3 TurbulenceNoiseSpeed
 	{
-		get => _turbulenceNoiseSpeed;
+		get;
 		set
 		{
-			_turbulenceNoiseSpeed = value;
-			_particle.TurbulenceNoiseSpeed = _turbulenceNoiseSpeed;
+			field = value;
+			_particle.TurbulenceNoiseSpeed = field;
 			OnPropertyChanged();
 		}
-	}
+	} = new();
 
 	[Editable, ScriptProperty]
 	public float Spread
 	{
-		get => _spread;
+		get;
 		set
 		{
-			_spread = value;
+			field = value;
 
-			_particle.Spread = Mathf.Clamp(_spread, 0, 180);
+			_particle.Spread = Mathf.Clamp(field, 0, 180);
 
 			OnPropertyChanged();
 		}
-	}
+	} = 45;
 
 	[Editable, ScriptProperty]
 	public float Flatness
 	{
-		get => _flatness;
+		get;
 		set
 		{
-			_flatness = value;
+			field = value;
 
-			_particle.Flatness = Mathf.Clamp(_flatness, 0, 1);
+			_particle.Flatness = Mathf.Clamp(field, 0, 1);
 
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	[Editable, ScriptProperty]
 	public NumberRange Scale
 	{
-		get => _scale;
+		get;
 		set
 		{
-			_scale = value;
+			field = value;
 
-			_particle.ScaleMin = _scale.Min;
-			_particle.ScaleMax = _scale.Max;
+			_particle.ScaleMin = field.Min;
+			_particle.ScaleMax = field.Max;
 
 			OnPropertyChanged();
 		}
-	}
+	} = new(1f, 1f);
 
 	[Editable, ScriptProperty]
 	public NumberSeries ScaleOverLifetime
 	{
-		get => _scaleOverLifetime;
+		get;
 		set
 		{
-			_scaleOverLifetime = value;
+			field = value;
 
 			bool allZero = true;
 			float[] vals = value.GetValues();
-			for (int i = 0; i < vals.Length; i++)
+			foreach (var val in vals)
 			{
-				if (vals[i] != 0f) { allZero = false; break; }
+				if (val != 0f)
+				{
+					allZero = false;
+					break;
+				}
 			}
+
 			_particle.ScaleCurve = allZero ? null : value.ToCurveTexture();
 
 			OnPropertyChanged();
 		}
-	}
+	} = new(1f, 1f);
 
 	[Editable, ScriptProperty]
 	public NumberRange HueVariation
 	{
-		get => _hueVariation;
+		get;
 		set
 		{
-			_hueVariation = value;
+			field = value;
 
-			_particle.HueVariationMin = _hueVariation.Min;
-			_particle.HueVariationMax = _hueVariation.Max;
+			_particle.HueVariationMin = field.Min;
+			_particle.HueVariationMax = field.Max;
 
 			OnPropertyChanged();
 		}
-	}
+	} = new(0f, 0f);
 
 	[Editable, ScriptProperty]
 	public BlendModeEnum BlendMode
 	{
-		get => _blendMode;
+		get;
 		set
 		{
-			_blendMode = value;
-			_material.BlendMode = _blendMode switch
+			field = value;
+			_material.BlendMode = field switch
 			{
-				BlendModeEnum.Mix => StandardMaterial3D.BlendModeEnum.Mix,
-				BlendModeEnum.Add => StandardMaterial3D.BlendModeEnum.Add,
-				BlendModeEnum.Subtract => StandardMaterial3D.BlendModeEnum.Sub,
-				BlendModeEnum.Multiply => StandardMaterial3D.BlendModeEnum.Mul,
-				_ => StandardMaterial3D.BlendModeEnum.Mix,
+				BlendModeEnum.Mix => BaseMaterial3D.BlendModeEnum.Mix,
+				BlendModeEnum.Add => BaseMaterial3D.BlendModeEnum.Add,
+				BlendModeEnum.Subtract => BaseMaterial3D.BlendModeEnum.Sub,
+				BlendModeEnum.Multiply => BaseMaterial3D.BlendModeEnum.Mul,
+				_ => BaseMaterial3D.BlendModeEnum.Mix,
 			};
 			OnPropertyChanged();
 		}
@@ -639,24 +598,25 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public bool Shaded
 	{
-		get => _shaded;
+		get;
 		set
 		{
-			_shaded = value;
-			_material.ShadingMode = _shaded ? BaseMaterial3D.ShadingModeEnum.PerPixel : BaseMaterial3D.ShadingModeEnum.Unshaded;
+			field = value;
+			_material.ShadingMode =
+				field ? BaseMaterial3D.ShadingModeEnum.PerPixel : BaseMaterial3D.ShadingModeEnum.Unshaded;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public ParticleEmissionShapeEnum EmissionShape
 	{
-		get => _emissionShape;
+		get;
 		set
 		{
-			_emissionShape = value;
+			field = value;
 
-			_particle.EmissionShape = _emissionShape switch
+			_particle.EmissionShape = field switch
 			{
 				ParticleEmissionShapeEnum.Sphere => ParticleProcessMaterial.EmissionShapeEnum.Sphere,
 				ParticleEmissionShapeEnum.SphereSurface => ParticleProcessMaterial.EmissionShapeEnum.SphereSurface,
@@ -672,11 +632,11 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public Vector3 EmissionShapeScale
 	{
-		get => _emissionShapeScale;
+		get;
 		set
 		{
-			_emissionShapeScale = value;
-			_particle.EmissionShapeScale = _emissionShapeScale;
+			field = value;
+			_particle.EmissionShapeScale = field;
 
 			OnPropertyChanged();
 		}
@@ -685,11 +645,11 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public ParticleSimulationSpaceEnum SimulationSpace
 	{
-		get => _simulationSpace;
+		get;
 		set
 		{
-			_simulationSpace = value;
-			_particles.LocalCoords = _simulationSpace == ParticleSimulationSpaceEnum.Local;
+			field = value;
+			_particles.LocalCoords = field == ParticleSimulationSpaceEnum.Local;
 			OnPropertyChanged();
 		}
 	}
@@ -697,12 +657,12 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty]
 	public ParticleOrientationEnum Orientation
 	{
-		get => _orientation;
+		get;
 		set
 		{
-			_orientation = value;
+			field = value;
 
-			_material.BillboardMode = _orientation switch
+			_material.BillboardMode = field switch
 			{
 				ParticleOrientationEnum.FaceCamera => BaseMaterial3D.BillboardModeEnum.Particles,
 				ParticleOrientationEnum.FaceCameraFixedY => BaseMaterial3D.BillboardModeEnum.FixedY,
@@ -813,7 +773,7 @@ public sealed partial class Particles : Dynamic
 	{
 		if (_paused) return;
 
-		_previousSpeedScale = _speedScale;
+		_previousSpeedScale = SpeedScale;
 		SpeedScale = 0f;
 		_paused = true;
 	}

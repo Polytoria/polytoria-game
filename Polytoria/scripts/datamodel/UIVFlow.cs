@@ -10,8 +10,5 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class UIVFlow : UIFlowLayout
 {
-	public override Node CreateGDNode()
-	{
-		return new VFlowContainer();
-	}
+	public override Node CreateGDNode() => new VFlowContainer();
 }

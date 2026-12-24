@@ -35,8 +35,7 @@ public interface ISettingCondition
 
 public class SettingCondition<T> : ISettingCondition
 {
-	private Func<object?, bool>? _cachedUntypedPredicate;
-	public Func<object?, bool> UntypedPredicate => _cachedUntypedPredicate ??= o => Predicate((T)o!);
+	public Func<object?, bool> UntypedPredicate => field ??= o => Predicate((T)o!);
 	public required string Target { get; init; }
 	public required Func<T, bool> Predicate { get; init; }
 }
@@ -88,9 +87,9 @@ public class SettingDef<T> : SettingDef
 	public override object? UntypedMinValue => MinValue;
 	public override object? UntypedMaxValue => MaxValue;
 	public override object? UntypedStep => Step;
-	private IReadOnlyList<ISettingOption>? _cachedUntypedOptions;
+
 	public override IReadOnlyList<ISettingOption>? UntypedOptions
-		=> _cachedUntypedOptions ??= Options?.Cast<ISettingOption>().ToArray();
+		=> field ??= Options?.Cast<ISettingOption>().ToArray();
 
 	public override object ConvertToType(object? value)
 	{

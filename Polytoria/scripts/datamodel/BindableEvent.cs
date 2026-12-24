@@ -10,7 +10,7 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public sealed partial class BindableEvent : Instance
 {
-	[ScriptProperty] public PTSignal Invoked { get; private set; } = new();
+	[ScriptProperty] public PTSignal Invoked { get; } = new();
 
 	[ScriptMethod]
 	public void Invoke(params object?[] par)

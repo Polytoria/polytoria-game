@@ -21,38 +21,22 @@ public partial class NPC : Physical
 	private const float NavigationDistance = 2.25f;
 	public const float BodyRotateLerp = 10f;
 	private const float StepHeight = 1.5f;
-	private Tool? _holdingTool;
-	private Seat? _sittingIn;
 	private CharacterModel? _sitPoseModel;
 	private Node? _seatCollisionNode;
-	private CharacterModel? _character;
-	private Dynamic? _moveTarget;
 
 	public CharacterBody3D CharBody3D = null!;
 	public const float ForwardRaycastRange = 1;
 	public const float StairForwardRaycastRange = 4;
 	public const float NameTagHeightMinus = 3f;
-	private Vector3 _vertical = Vector3.Up;
-	private Vector3 _seatOffset = new(0, 1.7f, 0);
-	private float _health = 100;
 	private RemoteTransform3D? _toolRemoteTransform;
-	private float _maxHealth = 100;
-	private float _jumpPower = 36;
-	private float _walkSpeed = 16;
-	private PlayerMovementModeEnum _movementMode = PlayerMovementModeEnum.Default;
-	private string _displayName = "";
 	protected RayCast3D FootFwdRaycast = null!;
-	private Sound? _jumpSound;
-	private bool _lastOnFloorState = false;
-	private float _timeSinceGrounded = 0f;
-	private bool _coyoteUsed = false;
+	private bool _lastOnFloorState;
+	private float _timeSinceGrounded;
+	private bool _coyoteUsed;
 	private Node3D? _navAgentContainer;
 	private NavigationAgent3D? _navAgent;
 
-	private Vector3 _nametagOffset = Vector3.Zero;
 	private Vector3 _fixedNametagOffset = new(0, 3, 0);
-	private float _nametagVisibleRadius = 40;
-	private bool _useNametag = true;
 	protected Nametag? Nametag;
 
 	// Pending properties to apply to character
@@ -70,10 +54,7 @@ public partial class NPC : Physical
 	[Editable, ScriptProperty, SyncVar(Unreliable = true, AllowAuthorWrite = true)]
 	public override Vector3 Velocity
 	{
-		get
-		{
-			return CharacterVelocity;
-		}
+		get => CharacterVelocity;
 		set
 		{
 			if (this is Player plr)
@@ -96,10 +77,10 @@ public partial class NPC : Physical
 	}
 
 
-	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply them to Character"), CloneIgnore]
+	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply HeadColor to Character"), CloneIgnore]
 	public Color HeadColor
 	{
-		get => (Character is PolytorianModel polytorian) ? polytorian.HeadColor : _pendingHeadColor ?? new Color();
+		get => Character is PolytorianModel polytorian ? polytorian.HeadColor : _pendingHeadColor ?? new Color();
 		set
 		{
 			if (Character is PolytorianModel polytorian)
@@ -114,10 +95,10 @@ public partial class NPC : Physical
 		}
 	}
 
-	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply them to Character instead"), CloneIgnore]
+	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply TorsoColor to Character instead"), CloneIgnore]
 	public Color TorsoColor
 	{
-		get => (Character is PolytorianModel polytorian) ? polytorian.TorsoColor : _pendingTorsoColor ?? new Color();
+		get => Character is PolytorianModel polytorian ? polytorian.TorsoColor : _pendingTorsoColor ?? new Color();
 		set
 		{
 			if (Character is PolytorianModel polytorian)
@@ -132,10 +113,10 @@ public partial class NPC : Physical
 		}
 	}
 
-	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply them to Character instead"), CloneIgnore]
+	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply LeftArmColor to Character instead"), CloneIgnore]
 	public Color LeftArmColor
 	{
-		get => (Character is PolytorianModel polytorian) ? polytorian.LeftArmColor : _pendingLeftArmColor ?? new Color();
+		get => Character is PolytorianModel polytorian ? polytorian.LeftArmColor : _pendingLeftArmColor ?? new Color();
 		set
 		{
 			if (Character is PolytorianModel polytorian)
@@ -150,10 +131,10 @@ public partial class NPC : Physical
 		}
 	}
 
-	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply them to Character instead"), CloneIgnore]
+	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply RightArmColor to Character instead"), CloneIgnore]
 	public Color RightArmColor
 	{
-		get => (Character is PolytorianModel polytorian) ? polytorian.RightArmColor : _pendingRightArmColor ?? new Color();
+		get => Character is PolytorianModel polytorian ? polytorian.RightArmColor : _pendingRightArmColor ?? new Color();
 		set
 		{
 			if (Character is PolytorianModel polytorian)
@@ -168,10 +149,10 @@ public partial class NPC : Physical
 		}
 	}
 
-	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply them to Character instead"), CloneIgnore]
+	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply LeftLegColor to Character instead"), CloneIgnore]
 	public Color LeftLegColor
 	{
-		get => (Character is PolytorianModel polytorian) ? polytorian.LeftLegColor : _pendingLeftLegColor ?? new Color();
+		get => Character is PolytorianModel polytorian ? polytorian.LeftLegColor : _pendingLeftLegColor ?? new Color();
 		set
 		{
 			if (Character is PolytorianModel polytorian)
@@ -186,10 +167,10 @@ public partial class NPC : Physical
 		}
 	}
 
-	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply them to Character instead"), CloneIgnore]
+	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply RightLegColor to Character instead"), CloneIgnore]
 	public Color RightLegColor
 	{
-		get => (Character is PolytorianModel polytorian) ? polytorian.RightLegColor : _pendingRightLegColor ?? new Color();
+		get => Character is PolytorianModel polytorian ? polytorian.RightLegColor : _pendingRightLegColor ?? new Color();
 		set
 		{
 			if (Character is PolytorianModel polytorian)
@@ -204,10 +185,10 @@ public partial class NPC : Physical
 		}
 	}
 
-	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply them to Character instead"), CloneIgnore]
+	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Apply FaceID to Character instead"), CloneIgnore]
 	public int FaceID
 	{
-		get => (Character is PolytorianModel polytorian) ? polytorian.FaceID : _pendingFaceID ?? 0;
+		get => Character is PolytorianModel polytorian ? polytorian.FaceID : _pendingFaceID ?? 0;
 		set
 		{
 			if (Character is PolytorianModel polytorian)
@@ -225,69 +206,70 @@ public partial class NPC : Physical
 	[Editable, ScriptProperty]
 	public Vector3 SeatOffset
 	{
-		get => _seatOffset;
+		get;
 		set
 		{
-			_seatOffset = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = new(0, 1.7f, 0);
 
 	[Editable, ScriptProperty]
 	public float Health
 	{
-		get => _health;
+		get;
 		set
 		{
 			if (this is Player plr && !plr.IsReady) return;
-			float oldHealth = _health;
-			_health = value;
-			if (_health <= 0 && !IsDead)
+			float oldHealth = field;
+			field = value;
+			if (field <= 0 && !IsDead)
 			{
 				TriggerNPCDead();
 			}
+
 			Nametag?.UpdateNameTag();
 			OnPropertyChanged();
-			if (_health != oldHealth)
+			if (field != oldHealth)
 			{
-				HealthChanged.Invoke(_health, oldHealth);
+				HealthChanged.Invoke(field, oldHealth);
 			}
 		}
-	}
+	} = 100;
 
 	[Editable, ScriptProperty]
 	public float MaxHealth
 	{
-		get => _maxHealth;
+		get;
 		set
 		{
-			_maxHealth = value;
+			field = value;
 			Nametag?.UpdateNameTag();
 			OnPropertyChanged();
 		}
-	}
+	} = 100;
 
 	[Editable, ScriptProperty]
 	public float JumpPower
 	{
-		get => _jumpPower;
+		get;
 		set
 		{
-			_jumpPower = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 36;
 
 	[Editable, ScriptProperty]
 	public float WalkSpeed
 	{
-		get => _walkSpeed;
+		get;
 		set
 		{
-			_walkSpeed = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 16;
 
 	[Editable, ScriptProperty]
 	public float MaxSlopeAngle
@@ -303,14 +285,14 @@ public partial class NPC : Physical
 	[Editable, ScriptProperty]
 	public PlayerMovementModeEnum MovementMode
 	{
-		get => _movementMode;
+		get;
 		set
 		{
-			_movementMode = value;
+			field = value;
 
 			if (this is Player plr)
 			{
-				plr.PlayerMovement = _movementMode switch
+				plr.PlayerMovement = field switch
 				{
 					PlayerMovementModeEnum.Default => new DefaultMovement() { Root = Root, Target = plr },
 					_ => null,
@@ -319,86 +301,87 @@ public partial class NPC : Physical
 
 			OnPropertyChanged();
 		}
-	}
+	} = PlayerMovementModeEnum.Default;
 
 	[Editable, ScriptProperty]
 	public bool UseNametag
 	{
-		get => _useNametag;
+		get;
 		set
 		{
-			_useNametag = value;
+			field = value;
 			Nametag?.UpdateNameTag();
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 
 	[Editable, ScriptProperty]
 	public Vector3 NametagOffset
 	{
-		get => _nametagOffset;
+		get;
 		set
 		{
-			_nametagOffset = value;
+			field = value;
 			RecalculateNametagOffset();
 			OnPropertyChanged();
 		}
-	}
+	} = Vector3.Zero;
 
 	[Editable, ScriptProperty]
 	public float NametagVisibleRadius
 	{
-		get => _nametagVisibleRadius;
+		get;
 		set
 		{
-			_nametagVisibleRadius = value;
+			field = value;
 			Nametag?.UpdateNameTag();
 			OnPropertyChanged();
 		}
-	}
+	} = 40;
 
 	[Editable, ScriptProperty]
 	public string DisplayName
 	{
-		get => _displayName;
+		get;
 		set
 		{
-			_displayName = value;
+			field = value;
 			Nametag?.UpdateNameTag();
 			OnPropertyChanged();
 		}
-	}
+	} = "";
 
 	[Editable, ScriptProperty]
 	public Sound? JumpSound
 	{
-		get => _jumpSound;
+		get;
 		set
 		{
-			_jumpSound = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
 
 	[SyncVar, ScriptProperty]
-	public bool IsSitting { get; internal set; } = false;
+	public bool IsSitting { get; internal set; }
 
 	[SyncVar, ScriptProperty]
-	public bool IsDead { get; internal set; } = false;
+	public bool IsDead { get; internal set; }
 
 	[SyncVar, ScriptProperty]
 	public Tool? HoldingTool
 	{
 		get
 		{
-			if (_holdingTool != null && _holdingTool.IsDeleted)
+			if (field != null && field.IsDeleted)
 			{
-				_holdingTool = null;
+				field = null;
 			}
-			return _holdingTool;
+
+			return field;
 		}
-		internal set => _holdingTool = value;
+		internal set;
 	}
 
 	[SyncVar, ScriptProperty]
@@ -406,13 +389,14 @@ public partial class NPC : Physical
 	{
 		get
 		{
-			if (_sittingIn != null && _sittingIn.IsDeleted)
+			if (field != null && field.IsDeleted)
 			{
-				_sittingIn = null;
+				field = null;
 			}
-			return _sittingIn;
+
+			return field;
 		}
-		internal set => _sittingIn = value;
+		internal set;
 	}
 
 	[Editable, ScriptProperty, SyncVar]
@@ -420,39 +404,41 @@ public partial class NPC : Physical
 	{
 		get
 		{
-			if (_character != null && _character.IsDeleted)
+			if (field != null && field.IsDeleted)
 			{
-				_character = null;
+				field = null;
 			}
-			return _character;
+
+			return field;
 		}
-		internal set => _character = value;
+		internal set;
 	}
 
 	[Editable, ScriptProperty, SyncVar]
 	public Vector3 Vertical
 	{
-		get => _vertical;
+		get;
 		set
 		{
-			_vertical = value;
+			field = value;
 			CharBody3D.UpDirection = value;
 			OnPropertyChanged();
 		}
-	}
+	} = Vector3.Up;
 
 	[SyncVar, ScriptProperty]
 	public Dynamic? MoveTarget
 	{
 		get
 		{
-			if (_moveTarget != null && _moveTarget.IsDeleted)
+			if (field != null && field.IsDeleted)
 			{
-				_moveTarget = null;
+				field = null;
 			}
-			return _moveTarget;
+
+			return field;
 		}
-		set => _moveTarget = value;
+		set;
 	}
 
 	[ScriptProperty, ScriptLegacyProperty("Grounded")]
@@ -461,42 +447,42 @@ public partial class NPC : Physical
 	[ScriptProperty]
 	public bool IsOnCeiling => CharBody3D.IsOnCeiling();
 
-	[ScriptProperty] public float NavDestinationDistance => _navAgent == null ? Mathf.Inf : _navAgent.DistanceToTarget();
+	[ScriptProperty] public float NavDestinationDistance => _navAgent?.DistanceToTarget() ?? Mathf.Inf;
 
 	[ScriptProperty]
-	public bool NavDestinationReached { get; private set; } = false;
+	public bool NavDestinationReached { get; private set; }
 
 	[ScriptProperty] public bool NavDestinationValid => _navAgent != null && _navAgent.IsTargetReachable();
 
 	public Vector3 CharacterVelocity = Vector3.Zero;
 
 	[ScriptProperty]
-	public PTSignal Died { get; private set; } = new();
+	public PTSignal Died { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<float, float> HealthChanged { get; private set; } = new();
+	public PTSignal<float, float> HealthChanged { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal Jumped { get; private set; } = new();
+	public PTSignal Jumped { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal LeftGround { get; private set; } = new();
+	public PTSignal LeftGround { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<Seat> Seated { get; private set; } = new();
+	public PTSignal<Seat> Seated { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<Seat> Unseated { get; private set; } = new();
+	public PTSignal<Seat> Unseated { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal Landed { get; private set; } = new();
+	public PTSignal Landed { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal NavFinished { get; private set; } = new();
+	public PTSignal NavFinished { get; } = new();
 
 	public override Node CreateGDNode()
 	{
-		return new CharacterBody3D() { FloorMaxAngle = Mathf.DegToRad(80f) };
+		return new CharacterBody3D { FloorMaxAngle = Mathf.DegToRad(80f) };
 	}
 
 	public override void InitGDNode()
@@ -560,7 +546,7 @@ public partial class NPC : Physical
 	{
 		if (n is Tool)
 		{
-			if (n == _holdingTool)
+			if (n == HoldingTool)
 			{
 				HoldingTool = null;
 			}

@@ -63,7 +63,7 @@ public class ScriptMethodAttribute(string? methodName = null) : Attribute, IScri
 }
 
 [AttributeUsage(AttributeTargets.Parameter)]
-public class ScriptingCallerAttribute : Attribute { }
+public class ScriptingCallerAttribute : Attribute;
 
 
 /// <summary>

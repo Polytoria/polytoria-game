@@ -14,14 +14,12 @@ public sealed partial class Vector3Property : HBoxContainer, IProperty<Vector3>
 	private SpinBox _y = null!;
 	private SpinBox _z = null!;
 
-	private Vector3 _value;
-
 	public Vector3 Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
 	}

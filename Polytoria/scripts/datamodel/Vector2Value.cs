@@ -10,21 +10,20 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class Vector2Value : ValueBase
 {
-	private Vector2 _val = new(0, 0);
-
 	[Editable, ScriptProperty]
 	public Vector2 Value
 	{
-		get => _val;
+		get;
 		set
 		{
-			Vector2 oldVal = _val;
-			_val = value;
-			if (_val != oldVal)
+			Vector2 oldVal = field;
+			field = value;
+			if (field != oldVal)
 			{
 				InvokeChanged();
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = new(0, 0);
 }

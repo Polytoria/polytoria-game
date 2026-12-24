@@ -15,48 +15,33 @@ public sealed partial class Text3D : Dynamic
 {
 	private const float FontSizeConversion = 10.5f;
 
-	private string _text = "";
 	private Label3D _label3D = null!;
 	private RichTextLabel _richLabel = null!;
 	private Sprite3D _sprite3D = null!;
 	private SubViewport? _subViewport;
-	private BuiltInFontAsset.BuiltInTextFontPresetEnum _fontPreset = BuiltInFontAsset.BuiltInTextFontPresetEnum.Montserrat;
-	private FontAsset? _fontAsset;
-	private int _outlineWidth;
-	private Color _outlineColor;
 
-	private bool _prevRichTxtEnabled = false;
-
-	private float _fontSize = 16;
-	private bool _useRichText = false;
-	private bool _shaded = false;
-	private bool _visible = false;
-	private bool _fixedSize = false;
-	private bool _alwaysOnTop = false;
-
-	private TextHorizontalAlignmentEnum _horizontalAlignment = TextHorizontalAlignmentEnum.Center;
-	private TextVerticalAlignmentEnum _verticalAlignment = TextVerticalAlignmentEnum.Middle;
+	private bool _prevRichTxtEnabled;
 
 	[Editable, ScriptProperty]
 	public string Text
 	{
-		get => _text;
+		get;
 		set
 		{
-			_text = value;
+			field = value;
 			RefreshDisplayText();
 			RecomputeSize();
 			OnPropertyChanged();
 		}
-	}
+	} = "";
 
 	[Editable, ScriptProperty]
 	public float FontSize
 	{
-		get => _fontSize;
+		get;
 		set
 		{
-			_fontSize = value;
+			field = value;
 			int setto = (int)(value * FontSizeConversion);
 			_label3D.FontSize = setto;
 			_richLabel.AddThemeFontSizeOverride("normal_font_size", setto);
@@ -67,7 +52,7 @@ public sealed partial class Text3D : Dynamic
 			RecomputeSize();
 			OnPropertyChanged();
 		}
-	}
+	} = 16;
 
 	[Editable, ScriptProperty]
 	public Color Color
@@ -84,11 +69,11 @@ public sealed partial class Text3D : Dynamic
 	[Editable, ScriptProperty]
 	public int OutlineWidth
 	{
-		get => _outlineWidth;
+		get;
 		set
 		{
-			_outlineWidth = value;
-			int setto = (int)(_outlineWidth * FontSizeConversion);
+			field = value;
+			int setto = (int)(field * FontSizeConversion);
 			_label3D.OutlineSize = setto;
 			_richLabel.AddThemeConstantOverride("outline_size", setto);
 			OnPropertyChanged();
@@ -98,10 +83,10 @@ public sealed partial class Text3D : Dynamic
 	[Editable, ScriptProperty]
 	public Color OutlineColor
 	{
-		get => _outlineColor;
+		get;
 		set
 		{
-			_outlineColor = value;
+			field = value;
 			_label3D.OutlineModulate = value;
 			_richLabel.AddThemeColorOverride("font_outline_color", value);
 			OnPropertyChanged();
@@ -123,12 +108,12 @@ public sealed partial class Text3D : Dynamic
 	[Editable, ScriptProperty]
 	public TextHorizontalAlignmentEnum HorizontalAlignment
 	{
-		get => _horizontalAlignment;
+		get;
 		set
 		{
-			_horizontalAlignment = value;
+			field = value;
 
-			switch (_horizontalAlignment)
+			switch (field)
 			{
 				case TextHorizontalAlignmentEnum.Left:
 					_label3D.HorizontalAlignment = Godot.HorizontalAlignment.Left;
@@ -140,22 +125,21 @@ public sealed partial class Text3D : Dynamic
 					_label3D.HorizontalAlignment = Godot.HorizontalAlignment.Right;
 					break;
 			}
-			;
 
 			RecomputeSize();
 			OnPropertyChanged();
 		}
-	}
+	} = TextHorizontalAlignmentEnum.Center;
 
 	[Editable, ScriptProperty]
 	public TextVerticalAlignmentEnum VerticalAlignment
 	{
-		get => _verticalAlignment;
+		get;
 		set
 		{
-			_verticalAlignment = value;
+			field = value;
 
-			switch (_verticalAlignment)
+			switch (field)
 			{
 				case TextVerticalAlignmentEnum.Top:
 					_label3D.VerticalAlignment = Godot.VerticalAlignment.Top;
@@ -167,41 +151,42 @@ public sealed partial class Text3D : Dynamic
 					_label3D.VerticalAlignment = Godot.VerticalAlignment.Bottom;
 					break;
 			}
-			;
 
 			RecomputeSize();
 			OnPropertyChanged();
 		}
-	}
+	} = TextVerticalAlignmentEnum.Middle;
 
 	[Editable, ScriptProperty]
 	public FontAsset? FontAsset
 	{
-		get => _fontAsset;
+		get;
 		set
 		{
-			if (_fontAsset != null && _fontAsset != value)
+			if (field != null && field != value)
 			{
-				_fontAsset.ResourceLoaded -= OnFontLoaded;
-				_fontAsset.UnlinkFrom(this);
+				field.ResourceLoaded -= OnFontLoaded;
+				field.UnlinkFrom(this);
 			}
-			_fontAsset = value;
+
+			field = value;
 			SetFontTo(null);
 
-			if (_fontAsset != null)
+			if (field != null)
 			{
-				_fontAsset.LinkTo(this);
-				_fontAsset.ResourceLoaded += OnFontLoaded;
+				field.LinkTo(this);
+				field.ResourceLoaded += OnFontLoaded;
 
-				if (_fontAsset.IsResourceLoaded && _fontAsset.Resource != null)
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnFontLoaded(_fontAsset.Resource);
+					OnFontLoaded(field.Resource);
 				}
 				else
 				{
-					_fontAsset.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -209,16 +194,16 @@ public sealed partial class Text3D : Dynamic
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use FontAsset instead"), CloneIgnore, SaveIgnore]
 	public BuiltInFontAsset.BuiltInTextFontPresetEnum Font
 	{
-		get => _fontPreset;
+		get;
 		set
 		{
-			_fontPreset = value;
+			field = value;
 			FontAsset = new BuiltInFontAsset()
 			{
-				FontPreset = _fontPreset
+				FontPreset = field
 			};
 		}
-	}
+	} = BuiltInFontAsset.BuiltInTextFontPresetEnum.Montserrat;
 
 	/// <summary>
 	/// NOTE: This is experimental
@@ -226,10 +211,10 @@ public sealed partial class Text3D : Dynamic
 	[Editable, ScriptProperty]
 	public bool UseRichText
 	{
-		get => _useRichText;
+		get;
 		set
 		{
-			_useRichText = value;
+			field = value;
 
 			ApplyVisibleState();
 			RecomputeSize();
@@ -240,52 +225,52 @@ public sealed partial class Text3D : Dynamic
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool Shaded
 	{
-		get => _shaded;
+		get;
 		set
 		{
-			_shaded = value;
+			field = value;
 
 			_label3D.Shaded = value;
 			_sprite3D.Shaded = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool AlwaysOnTop
 	{
-		get => _alwaysOnTop;
+		get;
 		set
 		{
-			_alwaysOnTop = value;
+			field = value;
 
 			_label3D.NoDepthTest = value;
 			_sprite3D.NoDepthTest = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public bool FixedSize
 	{
-		get => _fixedSize;
+		get;
 		set
 		{
-			_fixedSize = value;
+			field = value;
 
 			_label3D.FixedSize = value;
 			_sprite3D.FixedSize = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public bool Visible
 	{
-		get => _visible;
+		get;
 		set
 		{
-			_visible = value;
+			field = value;
 
 			ApplyVisibleState();
 			OnPropertyChanged();
@@ -310,17 +295,17 @@ public sealed partial class Text3D : Dynamic
 
 	private void ApplyVisibleState()
 	{
-		SetEnableRichTextViewport(_useRichText);
+		SetEnableRichTextViewport(UseRichText);
 
-		if (_useRichText)
+		if (UseRichText)
 		{
 			_sprite3D.Texture = _subViewport?.GetTexture();
-			_sprite3D.Visible = _visible;
+			_sprite3D.Visible = Visible;
 			_label3D.Visible = false;
 		}
 		else
 		{
-			_label3D.Visible = _visible;
+			_label3D.Visible = Visible;
 			_sprite3D.Visible = false;
 		}
 	}
@@ -336,7 +321,7 @@ public sealed partial class Text3D : Dynamic
 			Vector2 offset = Vector2.Zero;
 			Vector2I size = new Vector2I(_richLabel.GetContentWidth(), _richLabel.GetContentHeight()).Clamp(Vector2I.Zero, new(16384, 16384));
 			_subViewport.Size = size;
-			switch (_horizontalAlignment)
+			switch (HorizontalAlignment)
 			{
 				case TextHorizontalAlignmentEnum.Left:
 					offset.X = size.X / 2;
@@ -348,9 +333,8 @@ public sealed partial class Text3D : Dynamic
 					offset.X = -(size.X / 2);
 					break;
 			}
-			;
 
-			switch (_verticalAlignment)
+			switch (VerticalAlignment)
 			{
 				case TextVerticalAlignmentEnum.Top:
 					offset.Y = size.Y / 2;
@@ -362,7 +346,6 @@ public sealed partial class Text3D : Dynamic
 					offset.Y = -(size.Y / 2);
 					break;
 			}
-			;
 
 			_sprite3D.Offset = offset;
 		});
@@ -375,7 +358,7 @@ public sealed partial class Text3D : Dynamic
 
 	private void RefreshDisplayText()
 	{
-		string displayText = Services.FilterService.Filter(_text);
+		string displayText = Services.FilterService.Filter(Text);
 		_label3D.Text = displayText;
 		_richLabel.Text = displayText;
 	}

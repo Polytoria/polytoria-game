@@ -23,8 +23,6 @@ public sealed partial class Lighting : Instance
 	internal Godot.Environment environment = null!;
 	private Godot.Sky _sky = null!;
 
-	private SkyboxEnum _skybox;
-
 	public bool CustomSkyApplied { get; private set; }
 	private Sky? _currentSky;
 
@@ -54,11 +52,6 @@ public sealed partial class Lighting : Instance
 		UpdateSkybox();
 
 		base.Init();
-	}
-
-	public override void PreDelete()
-	{
-		base.PreDelete();
 	}
 
 	public void ApplyGraphicsSettings(ISettingsContext settings)
@@ -104,35 +97,28 @@ public sealed partial class Lighting : Instance
 		{
 			return;
 		}
-		_sky.SkyMaterial = Globals.LoadSkybox(_skybox.ToString());
+		_sky.SkyMaterial = Globals.LoadSkybox(Skybox.ToString());
 		environment.EmitChanged();
 	}
 
 	[Editable, ScriptProperty]
 	public SkyboxEnum Skybox
 	{
-		get => _skybox;
+		get;
 		set
 		{
-			_skybox = value;
+			field = value;
 			UpdateSkybox();
 		}
 	}
 
-	private AmbientSourceEnum _ambientSource;
-	private Color _ambientColor;
-	private bool _fogEnabled;
-	private Color _fogColor;
-	private float _fogStartDistance;
-	private float _fogEndDistance;
-
 	[Editable, ScriptProperty]
 	public AmbientSourceEnum AmbientSource
 	{
-		get => _ambientSource;
+		get;
 		set
 		{
-			_ambientSource = value;
+			field = value;
 			environment.AmbientLightSource = value == AmbientSourceEnum.Skybox
 				? Godot.Environment.AmbientSource.Bg
 				: Godot.Environment.AmbientSource.Color;
@@ -143,10 +129,10 @@ public sealed partial class Lighting : Instance
 	[Editable, ScriptProperty]
 	public Color AmbientColor
 	{
-		get => _ambientColor;
+		get;
 		set
 		{
-			_ambientColor = value;
+			field = value;
 			environment.AmbientLightColor = value;
 			OnPropertyChanged();
 		}
@@ -155,10 +141,10 @@ public sealed partial class Lighting : Instance
 	[Editable, ScriptProperty]
 	public bool FogEnabled
 	{
-		get => _fogEnabled;
+		get;
 		set
 		{
-			_fogEnabled = value;
+			field = value;
 			environment.FogEnabled = value;
 			OnPropertyChanged();
 		}
@@ -167,10 +153,10 @@ public sealed partial class Lighting : Instance
 	[Editable, ScriptProperty]
 	public Color FogColor
 	{
-		get => _fogColor;
+		get;
 		set
 		{
-			_fogColor = value;
+			field = value;
 			environment.FogLightColor = value;
 			OnPropertyChanged();
 		}
@@ -179,10 +165,10 @@ public sealed partial class Lighting : Instance
 	[Editable, ScriptProperty]
 	public float FogStartDistance
 	{
-		get => _fogStartDistance;
+		get;
 		set
 		{
-			_fogStartDistance = value;
+			field = value;
 			environment.FogDepthBegin = value;
 			OnPropertyChanged();
 		}
@@ -191,10 +177,10 @@ public sealed partial class Lighting : Instance
 	[Editable, ScriptProperty]
 	public float FogEndDistance
 	{
-		get => _fogEndDistance;
+		get;
 		set
 		{
-			_fogEndDistance = value;
+			field = value;
 			environment.FogDepthEnd = value;
 			OnPropertyChanged();
 		}

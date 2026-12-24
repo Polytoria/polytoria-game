@@ -10,18 +10,15 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class UIGridLayout : UIContainer
 {
-	private int _columns;
-	private int _spacing;
-
 	[Editable, ScriptProperty, DefaultValue(8)]
 	public int Spacing
 	{
-		get => _spacing;
+		get;
 		set
 		{
-			_spacing = value;
-			NodeControl.AddThemeConstantOverride("h_separation", _spacing);
-			NodeControl.AddThemeConstantOverride("v_separation", _spacing);
+			field = value;
+			NodeControl.AddThemeConstantOverride("h_separation", field);
+			NodeControl.AddThemeConstantOverride("v_separation", field);
 			OnPropertyChanged();
 		}
 	}
@@ -29,11 +26,11 @@ public partial class UIGridLayout : UIContainer
 	[Editable, ScriptProperty, DefaultValue(1)]
 	public int Columns
 	{
-		get => _columns;
+		get;
 		set
 		{
-			_columns = value;
-			((GridContainer)NodeControl).Columns = _columns;
+			field = value;
+			((GridContainer)NodeControl).Columns = field;
 			OnPropertyChanged();
 		}
 	}

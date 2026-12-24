@@ -10,34 +10,13 @@ namespace Polytoria.Datamodel;
 [Static("PlayerDefaults")]
 public sealed partial class PlayerDefaults : HiddenBase
 {
-	private float _maxHealth;
-	private float _walkSpeed;
-	private float _jumpPower;
-	private float _maxSlopeAngle;
-	private Color _chatColor;
-	private bool _chatColorsEnabled;
-	private float _respawnTime;
-	private bool _canMove;
-	private float _sprintSpeed;
-	private float _stamina;
-	private float _maxStamina;
-	private bool _useStamina;
-	private float _staminaRegen;
-	private float _staminaBurn;
-	private bool _keepInventory;
-	private bool _useHeadTurning;
-	private bool _useBubbleChat;
-	private bool _autoLoadAppearance;
-	private bool _loadAppearanceTools;
-	private Player.PlayerMovementModeEnum _movementMode;
-
 	[Editable, ScriptProperty]
 	public float MaxHealth
 	{
-		get => _maxHealth;
+		get;
 		set
 		{
-			_maxHealth = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -45,10 +24,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public float WalkSpeed
 	{
-		get => _walkSpeed;
+		get;
 		set
 		{
-			_walkSpeed = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -56,10 +35,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public float SprintSpeed
 	{
-		get => _sprintSpeed;
+		get;
 		set
 		{
-			_sprintSpeed = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -67,10 +46,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public float JumpPower
 	{
-		get => _jumpPower;
+		get;
 		set
 		{
-			_jumpPower = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -78,10 +57,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public float MaxSlopeAngle
 	{
-		get => _maxSlopeAngle;
+		get;
 		set
 		{
-			_maxSlopeAngle = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -89,10 +68,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public float RespawnTime
 	{
-		get => _respawnTime;
+		get;
 		set
 		{
-			_respawnTime = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -100,10 +79,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public Color ChatColor
 	{
-		get => _chatColor;
+		get;
 		set
 		{
-			_chatColor = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -112,17 +91,21 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public bool ChatColorsEnabled
 	{
-		get => _chatColorsEnabled;
-		set { _chatColorsEnabled = value; OnPropertyChanged(); }
+		get;
+		set
+		{
+			field = value;
+			OnPropertyChanged();
+		}
 	}
 
 	[Editable, ScriptProperty]
 	public bool CanMove
 	{
-		get => _canMove;
+		get;
 		set
 		{
-			_canMove = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -131,10 +114,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public float StaminaBurn
 	{
-		get => _staminaBurn;
+		get;
 		set
 		{
-			_staminaBurn = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -142,10 +125,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty, ScriptLegacyProperty("StaminaEnabled")]
 	public bool UseStamina
 	{
-		get => _useStamina;
+		get;
 		set
 		{
-			_useStamina = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -154,19 +137,16 @@ public sealed partial class PlayerDefaults : HiddenBase
 	public bool StaminaEnabled
 	{
 		get => UseStamina;
-		set
-		{
-			UseStamina = value;
-		}
+		set => UseStamina = value;
 	}
 
 	[Editable, ScriptProperty, SyncVar(Unreliable = true)]
 	public float Stamina
 	{
-		get => _stamina;
+		get;
 		set
 		{
-			_stamina = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -174,10 +154,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public float MaxStamina
 	{
-		get => _maxStamina;
+		get;
 		set
 		{
-			_maxStamina = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -185,10 +165,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public float StaminaRegen
 	{
-		get => _staminaRegen;
+		get;
 		set
 		{
-			_staminaRegen = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -197,10 +177,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public bool KeepInventory
 	{
-		get => _keepInventory;
+		get;
 		set
 		{
-			_keepInventory = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -209,10 +189,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public bool UseHeadTurning
 	{
-		get => _useHeadTurning;
+		get;
 		set
 		{
-			_useHeadTurning = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -220,10 +200,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public bool UseBubbleChat
 	{
-		get => _useBubbleChat;
+		get;
 		set
 		{
-			_useBubbleChat = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -231,10 +211,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public bool AutoLoadAppearance
 	{
-		get => _autoLoadAppearance;
+		get;
 		set
 		{
-			_autoLoadAppearance = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -242,21 +222,21 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public bool LoadAppearanceTools
 	{
-		get => _loadAppearanceTools;
+		get;
 		set
 		{
-			_loadAppearanceTools = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
 
 	[Editable, ScriptProperty]
-	public Player.PlayerMovementModeEnum MovementMode
+	public NPC.PlayerMovementModeEnum MovementMode
 	{
-		get => _movementMode;
+		get;
 		set
 		{
-			_movementMode = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -290,6 +270,6 @@ public sealed partial class PlayerDefaults : HiddenBase
 		UseBubbleChat = true;
 		AutoLoadAppearance = true;
 		LoadAppearanceTools = true;
-		MovementMode = Player.PlayerMovementModeEnum.Default;
+		MovementMode = NPC.PlayerMovementModeEnum.Default;
 	}
 }

@@ -25,49 +25,25 @@ public sealed partial class Camera : Dynamic
 	private static readonly float PitchMax = Mathf.DegToRad(89f);
 
 	// override default +Z forward orientation as that would be incorrect for the camera
-	[ScriptProperty] new public Vector3 Forward => -GetGlobalTransform().Basis.Z.Normalized();
+	[ScriptProperty] new public Vector3 Forward => -base.Forward;
 
-	private CameraModeEnum _mode;
 	private PhysicsRayQueryParameters3D? _clipQuery;
-	private float _fov;
-	private bool _clipThroughWalls;
-	private float _minDistance;
-	private float _maxDistance;
-	private float _scrollSensitivity;
-	private bool _orthographic;
-	private float _lerpSpeed;
-	private float _scrollLerpSpeed;
-	private float _orthographicSize;
-	private Vector3 _positionOffset;
-	private Quaternion _rotationOffset = Quaternion.Identity;
-	private bool _isFirstPerson;
-	private float _sensitivityMultipler = 1f;
-	private bool _canLock = true;
-	private float _xSpeed = 120.0f;
-	private float _ySpeed = 120.0f;
-	private bool _followLerp = false;
-	private bool _dragPanning = false;
-	private bool _ctrlLocked = false;
-	private bool _alwaysLocked = false;
-
-	private float _near;
-	private float _far;
+	private bool _dragPanning;
 
 	private float _moveSpeed = 8f;
-	private Dynamic? _target = null;
 
 	private bool _isMouseCaptured;
 	private Vector2I _lastMousePosition;
 
 	private Quaternion _lastRotationOffset = Quaternion.Identity;
-	private float _deltaPitch = 0f;
+	private float _deltaPitch;
 	// flip camera around immediately
 	private float _deltaYaw = Mathf.Pi;
 
 	private float _targetZoom = DefaultZoomDistance;
 	private float _currentZoom = DefaultZoomDistance;
 	private float _distance = DefaultZoomDistance;
-	private bool _turning = false;
+	private bool _turning;
 	private Vector2 _turnStartPos;
 	private InputHelper _inputHelper = null!;
 
@@ -77,14 +53,14 @@ public sealed partial class Camera : Dynamic
 	[Editable, ScriptProperty, DefaultValue(CameraModeEnum.Follow)]
 	public CameraModeEnum Mode
 	{
-		get => _mode;
+		get;
 		set
 		{
-			// Matching EnterFirstPerson is ran in CameraProcess
+			// Matching EnterFirstPerson is run in CameraProcess
 			if (IsFirstPerson && value != CameraModeEnum.Follow)
 				ExitFirstPerson();
 
-			if (_mode == CameraModeEnum.Follow && value != CameraModeEnum.Follow)
+			if (field == CameraModeEnum.Follow && value != CameraModeEnum.Follow)
 			{
 				_dragPanning = false;
 				if (_turning)
@@ -93,9 +69,10 @@ public sealed partial class Camera : Dynamic
 				}
 			}
 
-			_mode = value;
+			field = value;
 
-			if (value == CameraModeEnum.Follow && !_turning && (CtrlLocked || AlwaysLocked) && Root.Environment?.CurrentCamera == this && Root.Input?.IsGameFocused == true)
+			if (value == CameraModeEnum.Follow && !_turning && (CtrlLocked || AlwaysLocked) &&
+				Root.Environment?.CurrentCamera == this && Root.Input?.IsGameFocused == true)
 			{
 				StartTurning();
 			}
@@ -107,10 +84,10 @@ public sealed partial class Camera : Dynamic
 	[Editable, ScriptProperty, DefaultValue(75)]
 	public float FOV
 	{
-		get => _fov;
+		get;
 		set
 		{
-			_fov = value;
+			field = value;
 			Camera3D.Fov = value;
 			OnPropertyChanged();
 		}
@@ -119,10 +96,10 @@ public sealed partial class Camera : Dynamic
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool ClipThroughWalls
 	{
-		get => _clipThroughWalls;
+		get;
 		set
 		{
-			_clipThroughWalls = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -130,10 +107,10 @@ public sealed partial class Camera : Dynamic
 	[Editable, ScriptProperty, DefaultValue(0f)]
 	public float MinDistance
 	{
-		get => _minDistance;
+		get;
 		set
 		{
-			_minDistance = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -141,10 +118,10 @@ public sealed partial class Camera : Dynamic
 	[Editable, ScriptProperty, DefaultValue(20f)]
 	public float MaxDistance
 	{
-		get => _maxDistance;
+		get;
 		set
 		{
-			_maxDistance = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -164,10 +141,10 @@ public sealed partial class Camera : Dynamic
 	[Editable, ScriptProperty, DefaultValue(DefaultScrollSensitivity)]
 	public float ScrollSensitivity
 	{
-		get => _scrollSensitivity;
+		get;
 		set
 		{
-			_scrollSensitivity = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -175,10 +152,10 @@ public sealed partial class Camera : Dynamic
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool Orthographic
 	{
-		get => _orthographic;
+		get;
 		set
 		{
-			_orthographic = value;
+			field = value;
 			Camera3D.Projection = value ? Camera3D.ProjectionType.Orthogonal : Camera3D.ProjectionType.Perspective;
 			OnPropertyChanged();
 		}
@@ -187,17 +164,21 @@ public sealed partial class Camera : Dynamic
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool FollowLerp
 	{
-		get => _followLerp;
-		set { _followLerp = value; OnPropertyChanged(); }
-	}
+		get;
+		set
+		{
+			field = value;
+			OnPropertyChanged();
+		}
+	} = false;
 
 	[Editable, ScriptProperty, DefaultValue(15f)]
 	public float LerpSpeed
 	{
-		get => _lerpSpeed;
+		get;
 		set
 		{
-			_lerpSpeed = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -205,10 +186,10 @@ public sealed partial class Camera : Dynamic
 	[Editable, ScriptProperty, DefaultValue(1f)]
 	public float OrthographicSize
 	{
-		get => _orthographicSize;
+		get;
 		set
 		{
-			_orthographicSize = value;
+			field = value;
 			Camera3D.Size = value;
 			OnPropertyChanged();
 		}
@@ -217,10 +198,10 @@ public sealed partial class Camera : Dynamic
 	[Editable, ScriptProperty, DefaultValue(0.05f)]
 	public float Near
 	{
-		get => _near;
+		get;
 		set
 		{
-			_near = Camera3D.Near = value;
+			field = Camera3D.Near = value;
 			OnPropertyChanged();
 		}
 	}
@@ -228,10 +209,10 @@ public sealed partial class Camera : Dynamic
 	[Editable, ScriptProperty, DefaultValue(4000f)]
 	public float Far
 	{
-		get => _far;
+		get;
 		set
 		{
-			_far = Camera3D.Far = value;
+			field = Camera3D.Far = value;
 			OnPropertyChanged();
 		}
 	}
@@ -239,10 +220,10 @@ public sealed partial class Camera : Dynamic
 	[Editable, ScriptProperty]
 	public Vector3 PositionOffset
 	{
-		get => _positionOffset;
+		get;
 		set
 		{
-			_positionOffset = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -250,13 +231,13 @@ public sealed partial class Camera : Dynamic
 	[ScriptProperty, CloneIgnore, SaveIgnore]
 	public Quaternion QuaternionOffset
 	{
-		get => _rotationOffset;
+		get;
 		set
 		{
-			_rotationOffset = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = Quaternion.Identity;
 
 	[Editable, ScriptProperty]
 	public Vector3 RotationOffset
@@ -272,10 +253,10 @@ public sealed partial class Camera : Dynamic
 	[ScriptProperty]
 	public bool IsFirstPerson
 	{
-		get => _isFirstPerson;
+		get;
 		private set
 		{
-			_isFirstPerson = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -283,56 +264,70 @@ public sealed partial class Camera : Dynamic
 	[Editable, ScriptProperty]
 	public bool CanLock
 	{
-		get => _canLock;
+		get;
 		set
 		{
-			_canLock = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public float SensitivityMultiplier
 	{
-		get => _sensitivityMultipler;
+		get;
 		set
 		{
-			_sensitivityMultipler = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 1f;
 
 	// TODO: shared sensitivity?
 	[ScriptProperty]
-	public float Sensitivity => Root.SessionType == World.SessionTypeEnum.Creator ? 1 : ClientSettingsService.Instance.Get<float>(ClientSettingKeys.General.CameraSensitivity) * _sensitivityMultipler;
+	public float Sensitivity => Root.SessionType == World.SessionTypeEnum.Creator ? 1 : ClientSettingsService.Instance.Get<float>(ClientSettingKeys.General.CameraSensitivity) * SensitivityMultiplier;
 
 	[ScriptProperty]
 	public float HorizontalSpeed
 	{
-		get => _xSpeed; set => _xSpeed = value;
-	}
+		get;
+		set
+		{
+			field = value;
+			OnPropertyChanged();
+		}
+	} = 120.0f;
 
 	[ScriptProperty]
 	public float VerticalSpeed
 	{
-		get => _ySpeed; set => _ySpeed = value;
-	}
+		get;
+		set
+		{
+			field = value;
+			OnPropertyChanged();
+		}
+	} = 120.0f;
 
 	[Editable, ScriptProperty, DefaultValue(15f)]
 	public float ScrollLerpSpeed
 	{
-		get => _scrollLerpSpeed;
-		set { _scrollLerpSpeed = value; OnPropertyChanged(); }
+		get;
+		set
+		{
+			field = value;
+			OnPropertyChanged();
+		}
 	}
 
 	[ScriptProperty]
 	public bool CtrlLocked
 	{
-		get => _ctrlLocked;
+		get;
 		set
 		{
-			_ctrlLocked = value;
-			if (_ctrlLocked)
+			field = value;
+			if (field)
 			{
 				if (!_dragPanning)
 				{
@@ -346,38 +341,41 @@ public sealed partial class Camera : Dynamic
 					StopTurning();
 				}
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[ScriptProperty]
 	public bool AlwaysLocked
 	{
-		get => _alwaysLocked;
+		get;
 		set
 		{
-			_alwaysLocked = value;
-			if (_alwaysLocked)
+			field = value;
+			if (field)
 			{
 				CtrlLocked = true;
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[ScriptProperty]
 	public Dynamic? Target
 	{
 		get
 		{
-			if (_target != null && _target.IsDeleted)
+			if (field != null && field.IsDeleted)
 			{
-				_target = null;
+				field = null;
 			}
-			return _target;
+
+			return field;
 		}
-		set => _target = value;
-	}
+		set;
+	} = null;
 
 	[ScriptEnum]
 	public enum CameraModeEnum
@@ -395,10 +393,10 @@ public sealed partial class Camera : Dynamic
 	}
 
 	[ScriptProperty]
-	public PTSignal FirstPersonEntered { get; private set; } = new();
+	public PTSignal FirstPersonEntered { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal FirstPersonExited { get; private set; } = new();
+	public PTSignal FirstPersonExited { get; } = new();
 
 	/// <summary>
 	/// Should camera be updating itself or not.
@@ -547,7 +545,7 @@ public sealed partial class Camera : Dynamic
 				_clipQuery.To = desiredCamPos;
 				_clipQuery.HitFromInside = false;
 
-				// Fliter only clipping layers
+				// Filter only clipping layers
 				_clipQuery.CollisionMask = Entity.CameraClipCollisionLayerMask;
 
 				using Dictionary result = spaceState.IntersectRay(_clipQuery);
@@ -563,16 +561,16 @@ public sealed partial class Camera : Dynamic
 
 			_distance = finalizedZoom;
 
-			Vector3 posSetto = computedPosition + (currentQuaternion * new Vector3(0, 0, _distance));
+			Vector3 posSetTo = computedPosition + currentQuaternion * new Vector3(0, 0, _distance);
 
 			// Apply position/rotation
 			if (FollowLerp)
 			{
-				GDNode3D.GlobalPosition = GDNode3D.GlobalPosition.Lerp(posSetto, MathUtils.ExpDecay((float)delta, LerpSpeed));
+				GDNode3D.GlobalPosition = GDNode3D.GlobalPosition.Lerp(posSetTo, MathUtils.ExpDecay((float)delta, LerpSpeed));
 			}
 			else
 			{
-				GDNode3D.GlobalPosition = posSetto;
+				GDNode3D.GlobalPosition = posSetTo;
 			}
 		}
 		else if (Mode == CameraModeEnum.Free)
@@ -639,7 +637,7 @@ public sealed partial class Camera : Dynamic
 			Root.Input.CursorLocked = true;
 			StartTurning();
 		}
-		FirstPersonEntered?.Invoke();
+		FirstPersonEntered.Invoke();
 	}
 
 	private void ExitFirstPerson(bool resetZoom = false)
@@ -656,7 +654,7 @@ public sealed partial class Camera : Dynamic
 			Root.Input.CursorLocked = false;
 			StopTurning();
 		}
-		FirstPersonExited?.Invoke();
+		FirstPersonExited.Invoke();
 	}
 
 	private void OnGameFocused()

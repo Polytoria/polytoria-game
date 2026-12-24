@@ -11,12 +11,10 @@ namespace Polytoria.Datamodel.Resources;
 [Instantiable]
 public partial class PTMeshAnimationAsset : MeshAnimationAsset
 {
-	private uint _assetID;
-
 	[ScriptMethod]
 	public static PTMeshAnimationAsset FromID([ScriptingCaller] Script caller, uint id)
 	{
-		PTMeshAnimationAsset asset = (PTMeshAnimationAsset)NetworkedObject.NewFromScript(caller, "PTMeshAnimationAsset")!;
+		PTMeshAnimationAsset asset = (PTMeshAnimationAsset)NewFromScript(caller, "PTMeshAnimationAsset")!;
 		asset.AssetID = id;
 		return asset;
 	}
@@ -24,10 +22,10 @@ public partial class PTMeshAnimationAsset : MeshAnimationAsset
 	[Editable, ScriptProperty]
 	public uint AssetID
 	{
-		get => _assetID;
+		get;
 		set
 		{
-			_assetID = value;
+			field = value;
 			LoadResource();
 			OnPropertyChanged();
 		}

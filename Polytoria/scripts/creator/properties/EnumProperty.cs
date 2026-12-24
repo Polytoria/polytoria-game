@@ -11,14 +11,12 @@ namespace Polytoria.Creator.Properties;
 
 public sealed partial class EnumProperty : OptionButton, IProperty<int>
 {
-	private int _value;
-
 	public int Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
 	}

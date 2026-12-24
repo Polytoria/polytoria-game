@@ -4,7 +4,6 @@
 
 using Godot;
 using Polytoria.Attributes;
-using Polytoria.Datamodel.Data;
 using Polytoria.Networking;
 using Polytoria.Scripting;
 using Polytoria.Shared;
@@ -44,36 +43,29 @@ public partial class Physical : Dynamic
 	private const double TouchEndDelay = 0.1;
 	private const double LateMotionWindow = 0.5;
 	private const float NetGainNearDistance = 6f;
-	private bool _anchored = true;
-	private bool _canCollide = true;
-	private uint _collisionLayers = 1, _collisionMask = 1;
 	private Vector3 _velocity = Vector3.Zero;
-	private Vector3 _angularVelocity = Vector3.Zero;
-	private uint _rayPassthrough = 0;
-
-	private bool _netEnsureTouchArea = false;
 
 	private CollisionObject3D? _registeredCollisionBody;
 	private CollisionObject3D? _appliedLayersBody;
 	private uint _appliedLayers, _appliedMask;
 
-	private int _touchedListenerCount = 0;
-	private bool _canTouch = false;
+	private int _touchedListenerCount;
+	private bool _canTouch;
 
 	private readonly Dictionary<Physical, int> _touchContacts = [];
 	private readonly Dictionary<Physical, ulong> _touchEnding = [];
-	private ulong _touchEndCount = 0;
+	private ulong _touchEndCount;
 
 	public List<CollisionShape3D> CollisionShapes = [];
 	public List<CollisionShape3D> AreaCollisionShapes = [];
 	public List<CollisionShape3D> CollisionRootShapes = [];
 	private readonly HashSet<CollisionShape3D> _pendingAreaShapes = [];
 
-	[ScriptProperty] public PTSignal<Physical> Touched { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Physical> TouchEnded { get; private set; } = new();
-	[ScriptProperty] public PTSignal MouseEnter { get; private set; } = new();
-	[ScriptProperty] public PTSignal MouseExit { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Player> Clicked { get; private set; } = new();
+	[ScriptProperty] public PTSignal<Physical> Touched { get; } = new();
+	[ScriptProperty] public PTSignal<Physical> TouchEnded { get; } = new();
+	[ScriptProperty] public PTSignal MouseEnter { get; } = new();
+	[ScriptProperty] public PTSignal MouseExit { get; } = new();
+	[ScriptProperty] public PTSignal<Player> Clicked { get; } = new();
 
 	public event Action<CollisionShape3D>? CollisionShapeAdded;
 	public event Action<CollisionShape3D>? CollisionShapeRemoved;
@@ -83,115 +75,112 @@ public partial class Physical : Dynamic
 	[SyncVar]
 	public bool NetEnsureTouchArea
 	{
-		get => _netEnsureTouchArea;
+		get;
 		set
 		{
-			_netEnsureTouchArea = value;
+			field = value;
 
-			if (_netEnsureTouchArea)
+			if (field)
 			{
 				EnsureTouchArea();
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public virtual bool Anchored
 	{
-		get => _anchored;
+		get;
 		set
 		{
-			if (_anchored == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			bool oldVal = _anchored;
-			_anchored = value;
+			bool oldVal = field;
+			field = value;
 			AnchoredChangedAt = World.LocalClock;
 			Root?.Network?.TransformSync.Ownership.Update(this);
 
-			if (oldVal != _anchored)
+			if (oldVal != field)
 			{
 				UpdateFreeze();
 			}
 
-			if (_anchored)
+			if (field)
 			{
-				if (this is RigidBody && Root != null && Root.Network != null && Root.Network.IsServer && NetTransformAuthority != 1)
+				if (this is RigidBody && Root is { Network.IsServer: true } &&
+					NetTransformAuthority != 1)
 				{
 					AssignNetworkOwner(1);
 				}
+
 				SendRestNetTransform();
 			}
 
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public virtual bool CanCollide
 	{
-		get => _canCollide;
+		get;
 		set
 		{
-			if (_canCollide == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_canCollide = value;
+			field = value;
 
 			UpdateCollision();
 
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	internal double AnchoredChangedAt { get; private set; } = double.MinValue;
 
 	[Editable(CustomPropertyControl = "Bitmap32"), ScriptProperty]
 	public virtual uint CollisionLayers
 	{
-		get => _collisionLayers;
+		get;
 		set
 		{
-			if (_collisionLayers == value)
+			if (field == value)
 			{
 				return;
 			}
 
-			_collisionLayers = value;
+			field = value;
 
 			UpdateCollision();
 
 			OnPropertyChanged();
 		}
-	}
+	} = 1;
 
 	[Editable(CustomPropertyControl = "Bitmap32"), ScriptProperty]
 	public virtual uint CollisionMask
 	{
-		get => _collisionMask;
+		get;
 		set
 		{
-			if (_collisionMask == value)
+			if (field == value)
 			{
 				return;
 			}
 
-			_collisionMask = value;
+			field = value;
 
 			UpdateCollision();
 
 			OnPropertyChanged();
 		}
-	}
+	} = 1;
 
 	protected virtual uint GetAppliedCollisionLayers()
 	{
-		return _collisionLayers;
+		return CollisionLayers;
 	}
 
 	protected void ApplyCollisionObjectLayers()
@@ -203,23 +192,23 @@ public partial class Physical : Dynamic
 		}
 
 		uint layers = GetAppliedCollisionLayers();
-		if (_appliedLayersBody == collisionObject3D && _appliedLayers == layers && _appliedMask == _collisionMask)
+		if (_appliedLayersBody == collisionObject3D && _appliedLayers == layers && _appliedMask == CollisionMask)
 		{
 			return;
 		}
 
 		_appliedLayersBody = collisionObject3D;
 		_appliedLayers = layers;
-		_appliedMask = _collisionMask;
+		_appliedMask = CollisionMask;
 		collisionObject3D.CollisionLayer = layers;
-		collisionObject3D.CollisionMask = _collisionMask;
+		collisionObject3D.CollisionMask = CollisionMask;
 	}
 
 	internal void UpdateFreeze()
 	{
-		bool finalVal = _anchored;
+		bool finalVal = Anchored;
 
-		if (Root != null && Root.Network != null)
+		if (Root?.Network != null)
 		{
 			if (Root.SessionType == World.SessionTypeEnum.Creator || !Root.IsLoaded)
 			{
@@ -241,7 +230,7 @@ public partial class Physical : Dynamic
 
 		ApplyFreeze(finalVal);
 
-		if (Root != null && Root.Network != null)
+		if (Root?.Network != null)
 		{
 			// Ignore player
 			if (Root.Network.IsServer && this is not Player)
@@ -257,7 +246,7 @@ public partial class Physical : Dynamic
 	{
 		if (OverridePhysicsProcess) return;
 
-		SetPhysicsProcess(!_anchored && !IsAsleep && !IsFrozen);
+		SetPhysicsProcess(!Anchored && !IsAsleep && !IsFrozen);
 	}
 
 	internal virtual bool IsFrozen => false;
@@ -280,11 +269,11 @@ public partial class Physical : Dynamic
 		if (!IsHidden)
 		{
 			// Stop collision override if player's not ready
-			if (this is Player plr && !plr.IsReady) { return; }
-			bool setTo = !_canCollide;
+			if (this is Player { IsReady: false }) { return; }
+			bool setTo = !CanCollide;
 
 #if CREATOR
-			if (Root != null && Root.SessionType == World.SessionTypeEnum.Creator)
+			if (Root is { SessionType: World.SessionTypeEnum.Creator })
 			{
 				setTo = false;
 			}
@@ -310,7 +299,7 @@ public partial class Physical : Dynamic
 
 	internal void SetCollisionDisabled(bool disabled)
 	{
-		foreach (CollisionShape3D c in CollisionShapes.ToArray())
+		foreach (CollisionShape3D c in CollisionShapes)
 		{
 			if (!Node.IsInstanceValid(c)) continue;
 			c.Disabled = disabled;
@@ -320,30 +309,13 @@ public partial class Physical : Dynamic
 	[Editable, ScriptProperty, SyncVar(Unreliable = true, AllowAuthorWrite = true)]
 	public virtual Vector3 Velocity
 	{
-		get
-		{
-			if (this is NPC npc)
-			{
-				return npc.CharacterVelocity;
-			}
-
-			return _velocity;
-		}
+		get => _velocity;
 		set
 		{
 			_velocity = value;
 
-			var setto = _velocity;
-
-			if (this is Player plr)
-			{
-				plr.LastVelocity = _velocity;
-			}
-
-			if (this is NPC npc)
-			{
-				npc.CharacterVelocity = setto;
-			}
+			if (this is Player plr) plr.LastVelocity = value;
+			if (this is NPC npc) npc.CharacterVelocity = value;
 
 			OnPropertyChanged();
 		}
@@ -352,27 +324,24 @@ public partial class Physical : Dynamic
 	[Editable, ScriptProperty, SyncVar(Unreliable = true, AllowAuthorWrite = true)]
 	public virtual Vector3 AngularVelocity
 	{
-		get
-		{
-			return _angularVelocity;
-		}
+		get;
 		set
 		{
-			_angularVelocity = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = Vector3.Zero;
 
 	[Editable(CustomPropertyControl = "Bitmap32"), ScriptProperty]
 	public uint RayPassthrough
 	{
-		get => _rayPassthrough;
+		get;
 		set
 		{
-			_rayPassthrough = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	public Physical? PhysicalRoot { get; private set; }
 
@@ -544,7 +513,7 @@ public partial class Physical : Dynamic
 		UpdateFreeze();
 		base.Ready();
 
-		if (this is RigidBody && Root != null && Root.Network != null && Root.Network.IsServer)
+		if (this is RigidBody && Root is { Network.IsServer: true })
 		{
 			Root.Network.TransformSync.Ownership.Add(this);
 		}
@@ -585,8 +554,7 @@ public partial class Physical : Dynamic
 
 	public static Physical? GetPhysicalFromBody(CollisionObject3D body)
 	{
-		if (_bodyToPhysical.TryGetValue(body, out Physical? val)) return val;
-		return null;
+		return _bodyToPhysical.GetValueOrDefault(body);
 	}
 
 	private void OnTouchSubscribed()
@@ -651,7 +619,7 @@ public partial class Physical : Dynamic
 
 		bool localSim = NetTransformAuthority == Root.Network.LocalPeerID || !ExistInNetwork;
 
-		// Sync if has authority and not anchored, if so. sync in interval
+		// Sync in interval if it has authority and is not anchored.
 		bool sample = NetTransformAuthority == Root.Network.LocalPeerID && !Anchored && !OverrideNetworkTransform && !IsNetGaining &&
 			Engine.GetPhysicsFrames() % NetworkTransformSync.TickSteps == 0;
 		bool markMoved = localSim && !Anchored && Root.Bridge != null && this is Part;
@@ -687,7 +655,7 @@ public partial class Physical : Dynamic
 
 	private int GetOwnerPeerID(Player? plr)
 	{
-		return plr != null && !plr.IsDeleted && Root.Players.GetPlayerFromPeerID(plr.PeerID) == plr ? plr.PeerID : 1;
+		return plr is { IsDeleted: false } && Root.Players.GetPlayerFromPeerID(plr.PeerID) == plr ? plr.PeerID : 1;
 	}
 
 	[ScriptMethod]
@@ -815,7 +783,7 @@ public partial class Physical : Dynamic
 
 	protected virtual void ApplyNetVelocity(Vector3 linear, Vector3 angular) { }
 
-	internal bool IsNetBridging => netMotion != null && netMotion.IsBridging;
+	internal bool IsNetBridging => netMotion is { IsBridging: true };
 
 	internal bool IsNetResting => netMotion == null || netMotion.IsResting;
 
@@ -844,7 +812,7 @@ public partial class Physical : Dynamic
 
 	private bool IsNearLocalPlayer()
 	{
-		return Root.Players.LocalPlayer is Player local &&
+		return Root.Players.LocalPlayer is { } local &&
 			local.GetGlobalPosition().DistanceTo(GetGlobalPosition()) < Size.Length() / 2 + NetGainNearDistance;
 	}
 
@@ -1133,7 +1101,7 @@ public partial class Physical : Dynamic
 	{
 		if (!Node.IsInstanceValid(origin)) return;
 
-		if (this is Part && origin.GetParent() == GDNode && GetRemoteLinkConfig(origin) is RemoteLinkConfig config && config.Target is Node3D target)
+		if (this is Part && origin.GetParent() == GDNode && GetRemoteLinkConfig(origin) is { Target: Node3D target } config)
 		{
 			origin.Transform = target == GDNode ? new(Basis.FromScale(config.Scale), Vector3.Zero) : target.Transform;
 			return;
@@ -1205,16 +1173,12 @@ public partial class Physical : Dynamic
 
 	public static Physical? GetPhysicalFromCollider(Node collider)
 	{
-		if (_proxyToPhysical.TryGetValue(collider, out Physical? val)) return val;
-		return null;
+		return _proxyToPhysical.GetValueOrDefault(collider);
 	}
 
 	public static Physical? GetPhysicalFromBodyShape(CollisionObject3D body)
 	{
-		if (_bodyToPhysical.TryGetValue(body, out Physical? val))
-			return val;
-
-		return null;
+		return _bodyToPhysical.GetValueOrDefault(body);
 	}
 
 	private Node GetCollisionShapeRoot()
@@ -1338,7 +1302,7 @@ public partial class Physical : Dynamic
 			rids.Add(PhysicalArea.GetRid());
 		}
 
-		if (GetCollisionObject() is CollisionObject3D val)
+		if (GetCollisionObject() is { } val)
 		{
 			rids.Add(val.GetRid());
 		}
@@ -1371,7 +1335,7 @@ public partial class Physical : Dynamic
 		NetworkedObject? hit = Root.GetNetObjectFromID(touchedBy);
 
 		// Only allow player hit invoke
-		if (hit != null && hit is Player plr && !plr.IsDead)
+		if (hit is Player { IsDead: false } plr)
 		{
 			// Ignore invalid touches (touches that are out of range)
 			if (!IsTouchedValid(plr)) return;
@@ -1386,7 +1350,7 @@ public partial class Physical : Dynamic
 		NetworkedObject? hit = Root.GetNetObjectFromID(touchedBy);
 
 		// Only allow player hit invoke
-		if (hit != null && hit is Player plr)
+		if (hit is Player plr)
 		{
 			InternalInvokeTouchEnded(plr, true);
 		}
@@ -1394,7 +1358,7 @@ public partial class Physical : Dynamic
 
 	private bool IsTouchedValid(Player plr)
 	{
-		// Check if player position is in vaild range
+		// Check if player position is in valid range
 		return GetSelfBound().Grow(TouchedGapCheck).HasPoint(plr.GetGlobalPosition());
 	}
 
@@ -1404,7 +1368,7 @@ public partial class Physical : Dynamic
 		NetworkedObject? hit = Root.GetNetObjectFromID(touchedBy);
 
 		// Only allow player hit invoke
-		if (hit != null && hit is Player plr)
+		if (hit is Player plr)
 		{
 			InternalInvokeClicked(plr);
 		}
@@ -1414,10 +1378,10 @@ public partial class Physical : Dynamic
 	{
 		if (physical == this) return;
 		// Ignore dead NPCs, their position could be inaccurate
-		if (physical is NPC npc && npc.IsDead) return;
+		if (physical is NPC { IsDead: true }) return;
 
 		// Ignore player that's not ready
-		if (physical is Player plr && !plr.IsReady) return;
+		if (physical is Player { IsReady: false }) return;
 
 		if (_touchContacts.TryGetValue(physical, out int count))
 		{
@@ -1438,7 +1402,7 @@ public partial class Physical : Dynamic
 	private void InternalInvokeTouchEnded(Physical physical, bool immediate = false)
 	{
 		// Ignore player that's not ready
-		if (physical is Player plr && !plr.IsReady) return;
+		if (physical is Player { IsReady: false }) return;
 
 		if (!_touchContacts.TryGetValue(physical, out int count) || count == 0)
 			return;

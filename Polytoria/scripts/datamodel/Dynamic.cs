@@ -23,17 +23,16 @@ public partial class Dynamic : Instance
 {
 	internal Node3D GDNode3D = null!;
 
-	private Vector3 _nodeSize = Vector3.One; // NodeSize is global
 	internal Vector3 NodeSize
 	{
-		get => _nodeSize;
+		get;
 		set
 		{
-			if (_nodeSize == value) return;
-			_nodeSize = value;
+			if (field == value) return;
+			field = value;
 			OnNodeSizeChanged(value);
 		}
-	}
+	} = Vector3.One;
 
 	private const float MinScale = 0.001f;
 	private const float NetVelocitySlack = 50f;
@@ -44,10 +43,9 @@ public partial class Dynamic : Instance
 	public event Action? TransformChanged;
 	public event Action? ReliableTransformChanged;
 	protected List<Node3D> excludedBoundNodes = [];
-	private bool _hasSyncedOnce = false;
-	private bool _locked;
+	private bool _hasSyncedOnce;
 	private bool _isFirstUpdate = true;
-	private bool _isDirty = false;
+	private bool _isDirty;
 
 	private static readonly HashSet<Dynamic> _pendingTransforms = [];
 	private bool _pendingSyncToNet;
@@ -128,10 +126,7 @@ public partial class Dynamic : Instance
 	[Editable, ScriptProperty, CloneIgnore, NoSync]
 	public Vector3 LocalPosition
 	{
-		get
-		{
-			return GetLocalPosition();
-		}
+		get => GetLocalPosition();
 		set
 		{
 			SyncPhysicsTransform();
@@ -143,10 +138,7 @@ public partial class Dynamic : Instance
 	[Editable, ScriptProperty, CloneIgnore, NoSync]
 	public Vector3 LocalRotation
 	{
-		get
-		{
-			return GDNode3D.RotationDegrees;
-		}
+		get => GDNode3D.RotationDegrees;
 		set
 		{
 			SyncPhysicsTransform();
@@ -158,10 +150,7 @@ public partial class Dynamic : Instance
 	[Editable, ScriptProperty, CloneIgnore]
 	public Vector3 LocalSize
 	{
-		get
-		{
-			return NodeSize / GetParentScale();
-		}
+		get => NodeSize / GetParentScale();
 		set
 		{
 			var oldN = NodeSize;
@@ -202,15 +191,12 @@ public partial class Dynamic : Instance
 	[Editable(IsHidden = true), ScriptProperty, DefaultValue(false)]
 	public bool Locked
 	{
-		get => _locked;
+		get;
 		set
 		{
-			if (_locked == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_locked = value;
+			field = value;
 
 #if CREATOR
 			Explorer.RefreshLocked(this);
@@ -235,7 +221,7 @@ public partial class Dynamic : Instance
 
 	private void ChangeNetTransformAuthority(int value)
 	{
-		int previous = _netTransformAuthority;
+		int previous = NetTransformAuthority;
 		var network = Root?.Network;
 		bool isLocal = network != null && value == network.LocalPeerID;
 		bool wasLocal = network != null && previous == network.LocalPeerID;
@@ -315,19 +301,13 @@ public partial class Dynamic : Instance
 	}
 
 	/// <summary>
-	/// Set physics process state, will check first if has authority, if currently hold an authority. Physics process will always be true
+	/// Set physics process state, forcefully enables it if invoked from network author.
 	/// This is to still allow position sync from network transform owner without server interfering physics process state
 	/// </summary>
 	/// <param name="to"></param>
 	private void SetPhysicsProcessWAuthor(bool to)
 	{
-		if (Root != null && Root.Network != null)
-			if (NetTransformAuthority == Root.Network.LocalPeerID)
-			{
-				SetPhysicsProcess(true);
-				return;
-			}
-		SetPhysicsProcess(to);
+		SetPhysicsProcess((Root?.Network != null && NetTransformAuthority == Root.Network.LocalPeerID) || to);
 	}
 
 	public override void Ready()
@@ -351,28 +331,28 @@ public partial class Dynamic : Instance
 	private bool _hasNotifiedOnce;
 
 	/// <summary>
-	/// Set if netwwork transform will be update automatically once setter called
+	/// Set if network transform will be updated automatically once setter called
 	/// set this to false if you update them manually every frame via UpdateNetTransform()
 	/// </summary>
 	public bool AutoUpdateNetTransform { get; internal set; } = true;
-	private bool _overrideNetworkTransform = false;
 
 	/// <summary>
-	/// Set to true if transform will be overrided, essentially ignoring network transform
+	/// Set to true if transform will be overriden, essentially ignoring network transform
 	/// </summary>
 	public bool OverrideNetworkTransform
 	{
-		get => _overrideNetworkTransform;
+		get;
 		internal set
 		{
-			if (value && !_overrideNetworkTransform)
+			if (value && !field)
 			{
 				_isDirty = false;
 				netMotion?.Reset();
 			}
-			_overrideNetworkTransform = value;
+
+			field = value;
 		}
-	}
+	} = false;
 
 	/// <summary>
 	/// Virtual function to notify when node size changed

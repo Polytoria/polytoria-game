@@ -9,21 +9,20 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class IntValue : ValueBase
 {
-	private int _val = 0;
-
 	[Editable, ScriptProperty, DefaultValue(0)]
 	public int Value
 	{
-		get => _val;
+		get;
 		set
 		{
-			int oldVal = _val;
-			_val = value;
-			if (_val != oldVal)
+			int oldVal = field;
+			field = value;
+			if (field != oldVal)
 			{
 				InvokeChanged();
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 }

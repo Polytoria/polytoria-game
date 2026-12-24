@@ -15,16 +15,16 @@ namespace Polytoria.Datamodel.Resources;
 [Abstract]
 public partial class ResourceAsset : BaseAsset
 {
-	private bool _queueLoadResource = false;
+	private bool _queueLoadResource;
 	public event Action<Resource>? ResourceLoaded;
 	public Resource? Resource { get; private set; }
-	public bool IsResourceLoaded = false;
-	public PTSignal ResourceLoadedInternal { get; private set; } = new();
+	public bool IsResourceLoaded;
+	public PTSignal ResourceLoadedInternal { get; } = new();
 
 	[ScriptProperty]
 	public bool Loading => !IsResourceLoaded;
 
-	[ScriptProperty] public PTSignal Loaded { get; private set; } = new();
+	[ScriptProperty] public PTSignal Loaded { get; } = new();
 
 	public override void Init()
 	{

@@ -12,9 +12,9 @@ namespace Polytoria.Datamodel;
 [Static("Stats")]
 public sealed partial class Stats : Instance
 {
-	public PTSignal<Stat> StatAdded { get; private set; } = new();
-	public PTSignal<Stat> StatRemoved { get; private set; } = new();
-	public PTSignal<Stat> StatPropertyChanged { get; private set; } = new();
+	public PTSignal<Stat> StatAdded { get; } = new();
+	public PTSignal<Stat> StatRemoved { get; } = new();
+	public PTSignal<Stat> StatPropertyChanged { get; } = new();
 
 	private readonly Dictionary<Stat, Action> _statPropertyHandlers = [];
 

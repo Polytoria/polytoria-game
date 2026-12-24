@@ -12,8 +12,8 @@ namespace Polytoria.Datamodel;
 [Static("Teams")]
 public sealed partial class Teams : Instance
 {
-	public PTSignal<Team> TeamAdded { get; private set; } = new();
-	public PTSignal<Team> TeamRemoved { get; private set; } = new();
+	public PTSignal<Team> TeamAdded { get; } = new();
+	public PTSignal<Team> TeamRemoved { get; } = new();
 	public event Action? TeamUpdateDispatch;
 
 	public override void Init()

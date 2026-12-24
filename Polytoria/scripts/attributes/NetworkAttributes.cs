@@ -31,7 +31,7 @@ public sealed class SyncVarAttribute : Attribute
 /// Mark this class/property not to be synchronized
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Property)]
-public sealed class NoSyncAttribute : Attribute { }
+public sealed class NoSyncAttribute : Attribute;
 
 /// <summary>
 /// Mark this method as callable via network RPC

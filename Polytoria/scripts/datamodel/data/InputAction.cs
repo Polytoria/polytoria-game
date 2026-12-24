@@ -68,16 +68,15 @@ public class InputButtonCollection : IEnumerable, IScriptObject
 [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
 public abstract class InputAction : IScriptObject
 {
-	private string _name = "";
 	public string Name
 	{
-		get => _name;
+		get;
 		set
 		{
-			_name = value;
+			field = value;
 			Renamed?.Invoke();
 		}
-	}
+	} = "";
 
 	public event Action? Renamed;
 	[JsonIgnore] public InputService InputService = null!;
@@ -133,8 +132,8 @@ public class InputActionButton : InputAction
 	[ScriptProperty, JsonIgnore] public bool IsPressed { get; set; }
 	[ScriptProperty, JsonIgnore] public float Weight { get; set; }
 
-	[ScriptProperty, JsonIgnore] public PTSignal Pressed { get; private set; } = new();
-	[ScriptProperty, JsonIgnore] public PTSignal Released { get; private set; } = new();
+	[ScriptProperty, JsonIgnore] public PTSignal Pressed { get; } = new();
+	[ScriptProperty, JsonIgnore] public PTSignal Released { get; } = new();
 }
 
 public class InputActionAxis : InputAction
@@ -241,4 +240,4 @@ public class InputButtonCollectionJsonConverter : JsonConverter<InputButtonColle
 
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(KeyCodeEnum))]
-public partial class InputActionsGenerationContext : JsonSerializerContext { }
+public partial class InputActionsGenerationContext : JsonSerializerContext;

@@ -13,10 +13,8 @@ using Polytoria.Scripting;
 using Polytoria.Networking;
 using Polytoria.Shared;
 using Polytoria.Utils;
-using Polytoria.Utils.DTOs;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using Polytoria.Providers.PlayerMovement;
 
@@ -31,35 +29,17 @@ public sealed partial class Player : NPC
 	public const string BubbleChatScene = "res://scenes/client/spatial/chat/bubble_chat.tscn";
 	public const string BadgeImageDirPath = "res://assets/textures/client/ui/playerlist/badges/";
 	private static readonly Dictionary<string, string> _badgePathCache = [];
-	private bool _isReady = false;
-	internal bool ClimbDebounce = false;
-	internal bool JustFinishedClimbing = false;
-	internal bool IsMoving = false;
+	internal bool ClimbDebounce;
+	internal bool JustFinishedClimbing;
+	internal bool IsMoving;
 	internal IPlayerMovement? PlayerMovement;
 	internal Vector3 LastVelocity;
 	internal Vector3 ExternalVelocity;
 
-	private float _respawnTime = 5.0f;
-	private bool _canMove = true;
 	private bool _canJumpWhileClimbing = true;
-	private float _sprintSpeed;
-	private float _stamina = 0;
-	private float _maxStamina = 3;
-	private bool _useStamina = true;
-	private float _staminaRegen = 1.2f;
-	private float _staminaBurn = 1.2f;
-	private bool _keepInventory = false;
-	private bool _useHeadTurning = false;
-	private int _userID;
-	private bool _useBubbleChat = true;
-	private bool _chatBubbleVisible = true;
-	private bool _autoLoadAppearance = true;
-	private bool _allowAnimationWhileMoving = false;
-	private PlayerRotationModeEnum _rotationMode = PlayerRotationModeEnum.Automatic;
-	private Team? _team;
 	private Color _chatColorBeforeTeam;
 
-	internal bool SprintOverride = false;
+	internal bool SprintOverride;
 	internal bool SprintHoldAgain = false;
 
 	private double _afkTimer;
@@ -72,12 +52,12 @@ public sealed partial class Player : NPC
 	private Physical? _mouseHoveringOn;
 	private Physical? _grabbing;
 
-	private Vector3 DefaultSpawnLocation = new(0, 5, 0);
+	private readonly Vector3 DefaultSpawnLocation = new(0, 5, 0);
 	internal event Action<APIUserInfo>? UserInfoReady;
 
 #if CREATOR
-	private bool _spawnedAtCreatorPos = false;
-	private bool _spawnedAtCreatorRot = false;
+	private bool _spawnedAtCreatorPos;
+	private bool _spawnedAtCreatorRot;
 #endif
 
 	// internal peer ID
@@ -93,31 +73,31 @@ public sealed partial class Player : NPC
 	internal APIUserInfo? UserInfo { get; private set; }
 
 	[ScriptProperty]
-	public PTSignal<string> Chatted { get; private set; } = new();
+	public PTSignal<string> Chatted { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<Stat, object?> StatChanged { get; private set; } = new();
+	public PTSignal<Stat, object?> StatChanged { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<Team?> TeamChanged { get; private set; } = new();
+	public PTSignal<Team?> TeamChanged { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal Respawned { get; private set; } = new();
+	public PTSignal Respawned { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<Physical> Grabbed { get; private set; } = new();
+	public PTSignal<Physical> Grabbed { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<Physical> Ungrabbed { get; private set; } = new();
+	public PTSignal<Physical> Ungrabbed { get; } = new();
 
 	[SyncVar, ScriptProperty]
 	public int UserID
 	{
-		get => _userID;
+		get;
 		internal set
 		{
-			_userID = value;
-			if (_userID != 0)
+			field = value;
+			if (field != 0)
 			{
 				FetchUserInfo();
 			}
@@ -127,21 +107,21 @@ public sealed partial class Player : NPC
 	[Editable, ScriptProperty]
 	public bool CanMove
 	{
-		get => _canMove;
+		get;
 		set
 		{
-			_canMove = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public float SprintSpeed
 	{
-		get => _sprintSpeed;
+		get;
 		set
 		{
-			_sprintSpeed = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -149,136 +129,136 @@ public sealed partial class Player : NPC
 	[Editable, ScriptProperty, SyncVar(Unreliable = true, AllowAuthorWrite = true)]
 	public float Stamina
 	{
-		get => _stamina;
+		get;
 		set
 		{
-			_stamina = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	[Editable, ScriptProperty]
 	public float MaxStamina
 	{
-		get => _maxStamina;
+		get;
 		set
 		{
-			_maxStamina = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 3;
 
 	[Editable, ScriptProperty, ScriptLegacyProperty("StaminaEnabled")]
 	public bool UseStamina
 	{
-		get => _useStamina;
+		get;
 		set
 		{
-			_useStamina = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public float StaminaRegen
 	{
-		get => _staminaRegen;
+		get;
 		set
 		{
-			_staminaRegen = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 1.2f;
 
 	[Editable, ScriptProperty]
 	public float StaminaBurn
 	{
-		get => _staminaBurn;
+		get;
 		set
 		{
-			_staminaBurn = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 1.2f;
 
 	[Editable, ScriptProperty]
 	public float RespawnTime
 	{
-		get => _respawnTime;
+		get;
 		set
 		{
-			_respawnTime = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 5.0f;
 
 	[Editable, ScriptProperty]
 	public bool KeepInventory
 	{
-		get => _keepInventory;
+		get;
 		set
 		{
-			_keepInventory = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public bool UseHeadTurning
 	{
-		get => _useHeadTurning;
+		get;
 		set
 		{
-			_useHeadTurning = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public bool UseBubbleChat
 	{
-		get => _useBubbleChat;
+		get;
 		set
 		{
-			_useBubbleChat = value;
+			field = value;
 			UpdateChatBubbleVisibility();
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public bool AutoLoadAppearance
 	{
-		get => _autoLoadAppearance;
+		get;
 		set
 		{
-			_autoLoadAppearance = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public bool AllowAnimationWhileMoving
 	{
-		get => _allowAnimationWhileMoving;
+		get;
 		set
 		{
-			_allowAnimationWhileMoving = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public Team? Team
 	{
-		get => _team;
+		get;
 		set
 		{
-			var old = _team;
-			_team = value;
-			if (_team != old)
+			var old = field;
+			field = value;
+			if (field != old)
 			{
-				TeamChanged.Invoke(_team);
+				TeamChanged.Invoke(field);
 				Root.Teams.DispatchTeamUpdate();
 				if (value != null)
 				{
@@ -288,6 +268,7 @@ public sealed partial class Player : NPC
 				else
 					ChatColor = _chatColorBeforeTeam;
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -295,29 +276,29 @@ public sealed partial class Player : NPC
 	[Editable, ScriptProperty]
 	public PlayerRotationModeEnum RotationMode
 	{
-		get => _rotationMode;
+		get;
 		set
 		{
-			_rotationMode = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = PlayerRotationModeEnum.Automatic;
 
 	[Editable, ScriptProperty]
 	public bool ChatBubbleVisible
 	{
-		get => _chatBubbleVisible;
+		get;
 		set
 		{
-			_chatBubbleVisible = value;
+			field = value;
 			UpdateChatBubbleVisibility();
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	private void UpdateChatBubbleVisibility()
 	{
-		_bubbleChat.Visible = _useBubbleChat && _chatBubbleVisible;
+		_bubbleChat.Visible = UseBubbleChat && ChatBubbleVisible;
 	}
 
 	[ScriptProperty]
@@ -417,16 +398,17 @@ public sealed partial class Player : NPC
 	[SyncVar(ServerOnly = true)]
 	public bool IsReady
 	{
-		get => _isReady;
+		get;
 		set
 		{
-			bool oldVal = _isReady;
-			_isReady = value;
+			bool oldVal = field;
+			field = value;
 			UpdatePlrReady();
 			if (value != oldVal && value)
 			{
 				OnPlayerReady();
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -467,7 +449,7 @@ public sealed partial class Player : NPC
 		"disappointed",
 	];
 
-	// Oneshot emotes
+	// One shot emotes
 	public static readonly string[] OneShotEmoteList =
 	[
 		"wave",
@@ -491,7 +473,7 @@ public sealed partial class Player : NPC
 
 		Root.Input.GodotInputEvent += OnInput;
 
-		if (Root.SessionType == World.SessionTypeEnum.Client && Root.Network.IsServer)
+		if (Root is { SessionType: World.SessionTypeEnum.Client, Network.IsServer: true })
 		{
 			Inventory inventory = Globals.LoadInstance<Inventory>(Root);
 			inventory.NameOverride = "Inventory";
@@ -503,7 +485,7 @@ public sealed partial class Player : NPC
 
 		_bubbleChat = Globals.CreateInstanceFromScene<BubbleChat>(BubbleChatScene);
 		_bubbleChat.TargetPlayer = this;
-		ChatBubbleVisible = _useBubbleChat;
+		ChatBubbleVisible = UseBubbleChat;
 		GDNode.AddChild(_bubbleChat, @internal: Node.InternalMode.Back);
 		excludedBoundNodes.Add(_bubbleChat);
 	}
@@ -535,8 +517,8 @@ public sealed partial class Player : NPC
 
 	private void UpdatePlrReady()
 	{
-		SetCollisionDisabled(!_isReady);
-		GDNode3D?.Visible = _isReady;
+		SetCollisionDisabled(!IsReady);
+		GDNode3D?.Visible = IsReady;
 	}
 
 	private void SetCamRemoteAttachEnabled(bool enabled)
@@ -599,11 +581,6 @@ public sealed partial class Player : NPC
 				LastVelocity = Vector3.Zero;
 				ApplyPushForce();
 			}
-		}
-
-		if (!IsLocal || !IsReady)
-		{
-			return;
 		}
 	}
 
@@ -674,7 +651,7 @@ public sealed partial class Player : NPC
 
 		if (Root.SessionType != World.SessionTypeEnum.Client || !IsLocal || !IsReady) { return; }
 
-		if (Character is PolytorianModel pt && pt.Ragdolling)
+		if (Character is PolytorianModel { Ragdolling: true })
 		{
 			// ragdoll camera update
 			UpdateCamera(delta);
@@ -682,7 +659,7 @@ public sealed partial class Player : NPC
 		}
 
 		Environment.RayResult? ray = Root.Environment.CurrentCamera?.ScreenPointToRay(Root.Input.MousePosition, passthroughMask: 1 << 0);
-		if (ray.HasValue && ray.Value.Instance is Physical p)
+		if (ray is { Instance: Physical p })
 		{
 			if (_mouseHoveringOn != p)
 			{
@@ -726,7 +703,7 @@ public sealed partial class Player : NPC
 		if (Anchored)
 		{
 			// just in case it's anchored cuz ragdoll
-			if (Character is PolytorianModel pt2 && pt2.Ragdolling == false)
+			if (Character is PolytorianModel { Ragdolling: false })
 			{
 				UpdateCamera(delta);
 			}
@@ -737,7 +714,7 @@ public sealed partial class Player : NPC
 		Camera? cam = Root.Environment.CurrentCamera;
 
 		// Apply camera modifier if enabled
-		if (UseHeadTurning && cam != null && cam.Mode == Camera.CameraModeEnum.Follow && cam.Target == CamAttach)
+		if (UseHeadTurning && cam is { Mode: Camera.CameraModeEnum.Follow } && cam.Target == CamAttach)
 		{
 			Character?.ApplyCameraModifier(cam);
 		}
@@ -789,7 +766,7 @@ public sealed partial class Player : NPC
 		if (@event.IsActionPressed("activate"))
 		{
 			Environment.RayResult? ray = Root.Environment.CurrentCamera?.ScreenPointToRay(Root.Input.MousePosition, passthroughMask: 1 << 1);
-			if (ray.HasValue && ray.Value.Instance is Physical p)
+			if (ray is { Instance: Physical p })
 			{
 				p.InvokeClicked(this);
 			}
@@ -841,7 +818,7 @@ public sealed partial class Player : NPC
 		Respawn();
 	}
 
-	// Emit when network has received LocalPlayer, This can also be used to initialize localplayer
+	// Emit when network has received LocalPlayer, This can also be used to initialize LocalPlayer
 	internal void OnNetReady()
 	{
 		IsLocal = true;
@@ -902,11 +879,7 @@ public sealed partial class Player : NPC
 	{
 		if (IsSitting || IsDead) return;
 		if (!EmoteList.Contains(emoteName)) return;
-		bool isOneShot = false;
-		if (OneShotEmoteList.Contains(emoteName))
-		{
-			isOneShot = true;
-		}
+		bool isOneShot = OneShotEmoteList.Contains(emoteName);
 
 		Character?.Animator?.StopAnimation();
 		Character?.Animator?.StopOneShotAnimation();
@@ -925,16 +898,14 @@ public sealed partial class Player : NPC
 
 	internal bool IsMuted
 	{
-		get => _isMuted;
+		get;
 		set
 		{
-			if (_isMuted == value) return;
-			_isMuted = value;
+			if (field == value) return;
+			field = value;
 			MutedChanged?.Invoke();
 		}
 	}
-
-	private bool _isMuted;
 
 	internal void InvokeChatted(string msg)
 	{
@@ -966,7 +937,7 @@ public sealed partial class Player : NPC
 		ChatBubbleVisible = true;
 	}
 
-	public async Task WarpToSpawnPoint()
+	public void WarpToSpawnPoint()
 	{
 		if (Root.Environment.SpawnPoints.Count > 0)
 		{
@@ -982,7 +953,7 @@ public sealed partial class Player : NPC
 
 		// Spawn at custom position and rotation
 #if CREATOR
-		if (Root.Entry != null && Root.Entry.DebugSpawnPos != null && Root.Entry.DebugSpawnRot != null)
+		if (Root.Entry is { DebugSpawnPos: not null, DebugSpawnRot: not null })
 		{
 			if (!_spawnedAtCreatorPos)
 			{
@@ -997,12 +968,17 @@ public sealed partial class Player : NPC
 					Root.Entry.DebugSpawnRot.Value,
 					0
 				);
-				while (Root.Environment.CurrentCamera == null) await Task.Delay(100);
-				Root.Environment.CurrentCamera.Rotation = Root.Environment.CurrentCamera.Rotation with { Y = 180 + Root.Entry.DebugSpawnRot.Value };
+				_ = WarpCameraRotation(Root.Entry.DebugSpawnRot.Value);
 			}
 		}
 #endif
 		SendNetTransformReliable();
+	}
+
+	public async Task WarpCameraRotation(float yrot)
+	{
+		while (Root.Environment.CurrentCamera == null) await Task.Delay(100);
+		Root.Environment.CurrentCamera.Rotation = Root.Environment.CurrentCamera.Rotation with { Y = 180 + yrot };
 	}
 
 	[ScriptMethod]
@@ -1012,7 +988,7 @@ public sealed partial class Player : NPC
 		if (Root.Network.IsServer)
 		{
 			// Kick by server
-			Root.Network.DisconnectPeer((int)PeerID, reason, NetworkService.DisconnectionCodeEnum.Kicked);
+			Root.Network.DisconnectPeer(PeerID, reason, NetworkService.DisconnectionCodeEnum.Kicked);
 		}
 		else if (Root.Network.LocalPeerID == PeerID)
 		{
@@ -1148,17 +1124,8 @@ public sealed partial class Player : NPC
 	public void ResetAppearance()
 	{
 		ClearAppearance();
-		if (AutoLoadAppearance)
-		{
-			if (Root.Entry != null && Root.Entry.IsSoloTest)
-			{
-				LoadAppearance(1144);
-			}
-			else
-			{
-				LoadAppearance(UserID);
-			}
-		}
+		if (!AutoLoadAppearance) return;
+		LoadAppearance(Root.Entry is { IsSoloTest: true } ? 1144 : UserID);
 	}
 
 	internal void AdminKick()

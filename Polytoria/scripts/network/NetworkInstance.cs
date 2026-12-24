@@ -636,4 +636,4 @@ public enum TransferMode
 	Unreliable = (int)ENetPacketPeer.FlagUnsequenced,
 }
 
-public class NetworkException(string err) : Exception(err) { }
+public class NetworkException(string err) : Exception(err);
