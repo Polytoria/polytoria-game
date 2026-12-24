@@ -14,15 +14,11 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public sealed partial class Image3D : Dynamic
 {
-	private string _imageID = "";
-	private ImageTypeEnum _imageType;
 	private readonly StandardMaterial3D _material = new();
 	private BaseMaterial3D.TransparencyEnum _transparencyType = BaseMaterial3D.TransparencyEnum.Disabled;
 	private MeshInstance3D _mesh = null!;
 
 	private Texture2D? _prevImg;
-
-	private Color _color = new(1, 1, 1);
 
 	[Editable, ScriptProperty]
 	public ImageAsset? Image
@@ -60,22 +56,22 @@ public sealed partial class Image3D : Dynamic
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use Asset instead"), CloneIgnore, SaveIgnore]
 	public string ImageID
 	{
-		get => _imageID;
+		get;
 		set
 		{
-			_imageID = value;
+			field = value;
 			CreatePTImageAsset();
 			OnPropertyChanged();
 		}
-	}
+	} = "";
 
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use Asset instead"), CloneIgnore, SaveIgnore]
 	public ImageTypeEnum ImageType
 	{
-		get => _imageType;
+		get;
 		set
 		{
-			_imageType = value;
+			field = value;
 			CreatePTImageAsset();
 			OnPropertyChanged();
 		}
@@ -109,15 +105,15 @@ public sealed partial class Image3D : Dynamic
 	[Editable, ScriptProperty]
 	public Color Color
 	{
-		get => _color;
+		get;
 		set
 		{
-			_color = value;
+			field = value;
 			_material.AlbedoColor = value;
 			UpdateMaterialTransparency();
 			OnPropertyChanged();
 		}
-	}
+	} = new(1, 1, 1);
 
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool CastShadows
@@ -254,16 +250,16 @@ public sealed partial class Image3D : Dynamic
 
 	private void CreatePTImageAsset()
 	{
-		if (!uint.TryParse(_imageID, out uint result))
+		if (!uint.TryParse(ImageID, out uint result))
 		{
 			return;
 		}
 
-		if (Image is PTImageAsset { IsDeleted: false } current && current.ImageType == _imageType && current.ImageID == result) return;
+		if (Image is PTImageAsset { IsDeleted: false } current && current.ImageType == ImageType && current.ImageID == result) return;
 
 		PTImageAsset polyImg = New<PTImageAsset>();
 		Image = polyImg;
-		polyImg.ImageType = _imageType;
+		polyImg.ImageType = ImageType;
 		polyImg.ImageID = result;
 	}
 
@@ -291,10 +287,10 @@ public sealed partial class Image3D : Dynamic
 		}
 	}
 
-	// Updates _material.Transparency depending on _color.A
+	// Updates _material.Transparency depending on Color.A
 	private void UpdateMaterialTransparency()
 	{
-		_material.Transparency = _color.A == 1
+		_material.Transparency = Color.A == 1
 			? _transparencyType
 			: BaseMaterial3D.TransparencyEnum.Alpha;
 	}

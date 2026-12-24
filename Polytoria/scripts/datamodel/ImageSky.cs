@@ -16,8 +16,6 @@ public sealed partial class ImageSky : Sky
 	private static readonly Shader _linearShader = GD.Load<Shader>("res://resources/shaders/imagesky_linear.gdshader");
 	private static readonly Shader _nearestShader = GD.Load<Shader>("res://resources/shaders/imagesky_nearest.gdshader");
 
-	private TextureFilterEnum _textureFilter = TextureFilterEnum.Linear;
-
 	[Editable, ScriptProperty]
 	public ImageAsset? TopImage
 	{
@@ -213,15 +211,15 @@ public sealed partial class ImageSky : Sky
 	[Editable, ScriptProperty]
 	public TextureFilterEnum TextureFilter
 	{
-		get => _textureFilter;
+		get;
 		set
 		{
-			_textureFilter = value;
+			field = value;
 			RebuildMaterial();
 			Root.Lighting.ApplySky(this);
 			OnPropertyChanged();
 		}
-	}
+	} = TextureFilterEnum.Linear;
 
 	[Editable, Obsolete("Use Image instead"), NoSync, ScriptLegacyProperty(nameof(TopId))]
 	public int TopId
@@ -329,7 +327,7 @@ public sealed partial class ImageSky : Sky
 
 	private void RebuildMaterial()
 	{
-		var shader = _textureFilter is TextureFilterEnum.Nearest || _textureFilter is TextureFilterEnum.NearestNoMipmaps ? _nearestShader : _linearShader;
+		var shader = TextureFilter is TextureFilterEnum.Nearest or TextureFilterEnum.NearestNoMipmaps ? _nearestShader : _linearShader;
 		_mat = new() { Shader = shader };
 		SkyMaterial = _mat;
 		ApplyTextures();

@@ -9,19 +9,15 @@ namespace Polytoria.Client.UI.Chat;
 
 public partial class UIChatLabel : RichTextLabel
 {
-	private bool _isPending = false;
-	private bool _isDeclined = false;
-	private string _content = "";
-
 	public string Content
 	{
-		get => _content;
+		get;
 		set
 		{
-			_content = value;
+			field = value;
 			UpdateContent();
 		}
-	}
+	} = "";
 
 	public Color NameColor = new(1, 1, 1);
 	public string AuthorName = null!;
@@ -32,21 +28,21 @@ public partial class UIChatLabel : RichTextLabel
 
 	public bool IsPending
 	{
-		get => _isPending;
+		get;
 		set
 		{
-			_isPending = value;
+			field = value;
 
-			SelfModulate = _isPending ? new Color(1, 1, 1, 0.3f) : new Color(1, 1, 1, 1);
+			SelfModulate = value ? new Color(1, 1, 1, 0.3f) : new Color(1, 1, 1);
 		}
 	}
 	public bool IsDeclined
 	{
-		get => _isDeclined;
+		get;
 		set
 		{
-			_isDeclined = value;
-			Visible = !_isDeclined;
+			field = value;
+			Visible = !value;
 		}
 	}
 

@@ -10,14 +10,12 @@ namespace Polytoria.Creator.Properties;
 
 public sealed partial class ColorProperty : Button, IProperty<Color>
 {
-	private Color _value;
-
 	public Color Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
 	}
@@ -43,7 +41,7 @@ public sealed partial class ColorProperty : Button, IProperty<Color>
 
 	public void Refresh()
 	{
-		_preview.BgColor = _value;
+		_preview.BgColor = Value;
 	}
 
 	public override void _Ready()
@@ -53,14 +51,13 @@ public sealed partial class ColorProperty : Button, IProperty<Color>
 
 		Pressed += () =>
 		{
-			ColorPicker.Singleton.SwitchTo(this, _value, previewColor =>
+			ColorPicker.Singleton.SwitchTo(this, Value, previewColor =>
 			{
-				_value = previewColor;
+				Value = previewColor;
 				PreviewChanged?.Invoke(previewColor);
-				Refresh();
 			}, () =>
 			{
-				ValueChanged?.Invoke(_value);
+				ValueChanged?.Invoke(Value);
 			});
 		};
 

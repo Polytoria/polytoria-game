@@ -14,22 +14,20 @@ namespace Polytoria.Datamodel.Data;
 [MemoryPackable]
 public partial struct ShadowLayer : IScriptObject, IData
 {
-	private float _radius;
+	[MemoryPackAllowSerialize]
+	[ScriptProperty]
+	public Color Color { get; set; } = new(0, 0, 0, 0.2f);
 
 	[MemoryPackAllowSerialize]
 	[ScriptProperty]
-	public Color Color { get; set; }
-
-	[MemoryPackAllowSerialize]
-	[ScriptProperty]
-	public Vector2 Offset { get; set; }
+	public Vector2 Offset { get; set; } = new(0, 4);
 
 	[ScriptProperty]
 	public float Radius
 	{
-		get => _radius;
-		set => _radius = Mathf.Max(0, value);
-	}
+		get;
+		set => field = Mathf.Max(0, value);
+	} = 8;
 
 	[ScriptProperty]
 	public float Spread
@@ -39,16 +37,9 @@ public partial struct ShadowLayer : IScriptObject, IData
 	}
 
 	[ScriptProperty]
-	public BlendModeEnum BlendMode { get; set; }
+	public BlendModeEnum BlendMode { get; set; } = BlendModeEnum.Mix;
 
-	public ShadowLayer()
-	{
-		Color = new Color(0, 0, 0, 0.2f);
-		Offset = new Vector2(0, 4);
-		_radius = 8f;
-		Spread = 0f;
-		BlendMode = BlendModeEnum.Mix;
-	}
+	public ShadowLayer() { }
 
 	[ScriptMethod]
 	public static ShadowLayer New()

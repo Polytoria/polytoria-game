@@ -9,14 +9,12 @@ namespace Polytoria.Creator.Properties;
 
 public sealed partial class UInt32Property : SpinBox, IProperty<uint>
 {
-	private uint _value;
-
 	public new uint Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
 	}

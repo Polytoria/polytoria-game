@@ -23,8 +23,6 @@ public sealed partial class Lighting : Instance
 	internal Godot.Environment environment = null!;
 	private Godot.Sky _sky = null!;
 
-	private SkyboxEnum _skybox;
-
 	public bool CustomSkyApplied { get; private set; }
 	private Sky? _currentSky;
 
@@ -99,17 +97,17 @@ public sealed partial class Lighting : Instance
 		{
 			return;
 		}
-		_sky.SkyMaterial = Globals.LoadSkybox(_skybox.ToString());
+		_sky.SkyMaterial = Globals.LoadSkybox(Skybox.ToString());
 		environment.EmitChanged();
 	}
 
 	[Editable, ScriptProperty]
 	public SkyboxEnum Skybox
 	{
-		get => _skybox;
+		get;
 		set
 		{
-			_skybox = value;
+			field = value;
 			UpdateSkybox();
 		}
 	}

@@ -9,17 +9,16 @@ namespace Polytoria.Creator.Spatial;
 public partial class SphereSpatial : Node3D
 {
 	private MeshInstance3D _meshInstance = null!;
-	private float _radius = 3;
 
 	public float Radius
 	{
-		get => _radius;
+		get;
 		set
 		{
-			_radius = value;
+			field = value;
 			RenderGizmo();
 		}
-	}
+	} = 3;
 
 	public float Segments { get; set; } = 32;
 

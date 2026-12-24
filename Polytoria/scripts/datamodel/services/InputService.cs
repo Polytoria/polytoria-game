@@ -22,9 +22,6 @@ public sealed partial class InputService : Instance
 	private const float StickDeadzone = 0.2f;
 	private const float PressThreshold = 0.5f;
 
-	private bool _cursorLocked = false;
-	private bool _cursorVisible = true;
-
 	private InputMapData MapData
 	{
 		get
@@ -69,23 +66,25 @@ public sealed partial class InputService : Instance
 	[ScriptProperty]
 	public bool CursorLocked
 	{
-		get => _cursorLocked;
+		get;
 		set
 		{
-			_cursorLocked = value;
+			field = value;
 			RecomputeMouseMode();
 		}
-	}
+	} = false;
+
 	[ScriptProperty]
 	public bool CursorVisible
 	{
-		get => _cursorVisible;
+		get;
 		set
 		{
-			_cursorVisible = value;
+			field = value;
 			RecomputeMouseMode();
 		}
-	}
+	} = true;
+
 	[ScriptProperty] public Vector2 MouseDelta { get; private set; } = Vector2.Zero;
 	[ScriptProperty] public Vector2 MousePosition => OverrideMousePos ? OverrideMousePosTo : GDNode.GetViewport().GetMousePosition();
 	[ScriptLegacyProperty("MousePosition")] public Vector3 LegacyMousePosition => new(MousePosition.X, ScreenHeight - MousePosition.Y, 0);
@@ -421,9 +420,9 @@ public sealed partial class InputService : Instance
 		Camera? cam = Root.Environment.CurrentCamera;
 		bool camCapturing = cam?.IsTurning ?? false;
 
-		Input.MouseMode = (_cursorLocked || camCapturing)
+		Input.MouseMode = (CursorLocked || camCapturing)
 			? Input.MouseModeEnum.Captured
-			: (_cursorVisible ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Hidden);
+			: CursorVisible ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Hidden;
 	}
 
 	private bool RecomputeGameFocused()

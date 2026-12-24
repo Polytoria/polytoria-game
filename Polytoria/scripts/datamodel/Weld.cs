@@ -15,7 +15,6 @@ public partial class Weld : Instance
 	static readonly Dictionary<Instance, System.Action> _handlers = new();
 
 	Transform3D _c0 = Transform3D.Identity;
-	Transform3D _c1 = Transform3D.Identity;
 	bool _needsRebuild;
 	Generic6DofJoint3D? _joint;
 
@@ -75,14 +74,14 @@ public partial class Weld : Instance
 	[SyncVar]
 	public Transform3D C1
 	{
-		get => _c1;
+		get;
 		set
 		{
-			if (_c1 == value) return;
-			_c1 = value;
+			if (field == value) return;
+			field = value;
 			RequestRebuild();
 		}
-	}
+	} = Transform3D.Identity;
 
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool Enabled
@@ -243,7 +242,7 @@ public partial class Weld : Instance
 		Transform3D part0Transform = node0.GlobalTransform;
 		TryAutoComputeC0(part0Transform, node1.GlobalTransform);
 
-		Transform3D targetPart1 = part0Transform * _c0 * _c1.AffineInverse();
+		Transform3D targetPart1 = part0Transform * C0 * C1.AffineInverse();
 
 		Vector3 part1Size = dyn1.Size;
 		dyn1.SetGlobalTransform(new Transform3D(
@@ -252,7 +251,7 @@ public partial class Weld : Instance
 
 		_joint = new Generic6DofJoint3D();
 		GDNode.AddChild(_joint);
-		_joint.GlobalTransform = part0Transform * _c0;
+		_joint.GlobalTransform = part0Transform * C0;
 		_joint.NodeA = body0.GetPath();
 		_joint.NodeB = body1.GetPath();
 
@@ -266,7 +265,7 @@ public partial class Weld : Instance
 
 	void TryAutoComputeC0(Transform3D part0Transform, Transform3D part1Transform)
 	{
-		if (_c0 == Transform3D.Identity && _c1 == Transform3D.Identity)
+		if (C0 == Transform3D.Identity && C1 == Transform3D.Identity)
 		{
 			_c0 = part0Transform.AffineInverse() * part1Transform;
 		}

@@ -29,7 +29,6 @@ public sealed partial class Player : NPC
 	public const string BubbleChatScene = "res://scenes/client/spatial/chat/bubble_chat.tscn";
 	public const string BadgeImageDirPath = "res://assets/textures/client/ui/playerlist/badges/";
 	private static readonly Dictionary<string, string> _badgePathCache = [];
-	private bool _isReady;
 	internal bool ClimbDebounce;
 	internal bool JustFinishedClimbing;
 	internal bool IsMoving;
@@ -38,8 +37,6 @@ public sealed partial class Player : NPC
 	internal Vector3 ExternalVelocity;
 
 	private bool _canJumpWhileClimbing = true;
-	private bool _useBubbleChat = true;
-	private bool _chatBubbleVisible = true;
 	private Color _chatColorBeforeTeam;
 
 	internal bool SprintOverride;
@@ -220,14 +217,14 @@ public sealed partial class Player : NPC
 	[Editable, ScriptProperty]
 	public bool UseBubbleChat
 	{
-		get => _useBubbleChat;
+		get;
 		set
 		{
-			_useBubbleChat = value;
+			field = value;
 			UpdateChatBubbleVisibility();
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public bool AutoLoadAppearance
@@ -290,18 +287,18 @@ public sealed partial class Player : NPC
 	[Editable, ScriptProperty]
 	public bool ChatBubbleVisible
 	{
-		get => _chatBubbleVisible;
+		get;
 		set
 		{
-			_chatBubbleVisible = value;
+			field = value;
 			UpdateChatBubbleVisibility();
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	private void UpdateChatBubbleVisibility()
 	{
-		_bubbleChat.Visible = _useBubbleChat && _chatBubbleVisible;
+		_bubbleChat.Visible = UseBubbleChat && ChatBubbleVisible;
 	}
 
 	[ScriptProperty]
@@ -401,16 +398,17 @@ public sealed partial class Player : NPC
 	[SyncVar(ServerOnly = true)]
 	public bool IsReady
 	{
-		get => _isReady;
+		get;
 		set
 		{
-			bool oldVal = _isReady;
-			_isReady = value;
+			bool oldVal = field;
+			field = value;
 			UpdatePlrReady();
 			if (value != oldVal && value)
 			{
 				OnPlayerReady();
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -487,7 +485,7 @@ public sealed partial class Player : NPC
 
 		_bubbleChat = Globals.CreateInstanceFromScene<BubbleChat>(BubbleChatScene);
 		_bubbleChat.TargetPlayer = this;
-		ChatBubbleVisible = _useBubbleChat;
+		ChatBubbleVisible = UseBubbleChat;
 		GDNode.AddChild(_bubbleChat, @internal: Node.InternalMode.Back);
 		excludedBoundNodes.Add(_bubbleChat);
 	}
@@ -519,8 +517,8 @@ public sealed partial class Player : NPC
 
 	private void UpdatePlrReady()
 	{
-		SetCollisionDisabled(!_isReady);
-		GDNode3D?.Visible = _isReady;
+		SetCollisionDisabled(!IsReady);
+		GDNode3D?.Visible = IsReady;
 	}
 
 	private void SetCamRemoteAttachEnabled(bool enabled)

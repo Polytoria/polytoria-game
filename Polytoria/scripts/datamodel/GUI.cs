@@ -15,20 +15,19 @@ namespace Polytoria.Datamodel;
 public partial class GUI : Instance
 {
 	private Control _control = null!;
-	private bool _visible = true;
 
 	[Editable, ScriptProperty]
 	public bool Visible
 	{
-		get => _visible;
+		get;
 		set
 		{
-			_visible = value;
-			_control.Visible = _visible;
+			field = value;
+			_control.Visible = field;
 			RecomputeVisible();
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public int ZIndex
@@ -89,7 +88,7 @@ public partial class GUI : Instance
 #endif
 			;
 
-		_control.Visible = _visible && isValidParent;
+		_control.Visible = Visible && isValidParent;
 	}
 
 	public override void PreDelete()

@@ -9,14 +9,12 @@ namespace Polytoria.Creator.Properties;
 
 public sealed partial class SingleProperty : SpinBox, IProperty<float>
 {
-	private float _value;
-
 	public new float Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
 	}

@@ -43,7 +43,6 @@ public partial class Physical : Dynamic
 	private const double TouchEndDelay = 0.1;
 	private const double LateMotionWindow = 0.5;
 	private const float NetGainNearDistance = 6f;
-	private uint _collisionLayers = 1, _collisionMask = 1;
 	private Vector3 _velocity = Vector3.Zero;
 
 	private CollisionObject3D? _registeredCollisionBody;
@@ -144,40 +143,40 @@ public partial class Physical : Dynamic
 	[Editable(CustomPropertyControl = "Bitmap32"), ScriptProperty]
 	public virtual uint CollisionLayers
 	{
-		get => _collisionLayers;
+		get;
 		set
 		{
-			if (_collisionLayers == value)
+			if (field == value)
 			{
 				return;
 			}
 
-			_collisionLayers = value;
+			field = value;
 
 			UpdateCollision();
 
 			OnPropertyChanged();
 		}
-	}
+	} = 1;
 
 	[Editable(CustomPropertyControl = "Bitmap32"), ScriptProperty]
 	public virtual uint CollisionMask
 	{
-		get => _collisionMask;
+		get;
 		set
 		{
-			if (_collisionMask == value)
+			if (field == value)
 			{
 				return;
 			}
 
-			_collisionMask = value;
+			field = value;
 
 			UpdateCollision();
 
 			OnPropertyChanged();
 		}
-	}
+	} = 1;
 
 	protected virtual uint GetAppliedCollisionLayers()
 	{

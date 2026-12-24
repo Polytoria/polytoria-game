@@ -15,22 +15,21 @@ namespace Polytoria.Datamodel.Services;
 public sealed partial class PresenceService : Instance
 {
 	private const long DiscordAppID = 715468601540476959;
-	private string? _state;
 	private ActivityManager? _activityManager;
 	private Discord.Discord? _discord;
-	private bool _updateDirty = false;
+	private bool _updateDirty;
 	private string? _imageURL;
-	private static bool _creatorActivityStarted = false;
+	private static bool _creatorActivityStarted;
 
-	private long _startTime = 0;
+	private long _startTime;
 
 	[ScriptProperty, SyncVar]
 	public string? State
 	{
-		get => _state;
+		get;
 		set
 		{
-			_state = value;
+			field = value;
 			QueueUpdatePresence();
 			OnPropertyChanged();
 		}
@@ -199,7 +198,7 @@ public sealed partial class PresenceService : Instance
 
 		Discord.Activity activity = new()
 		{
-			State = _state != null ? FilterService.Filter(_state) : "",
+			State = State != null ? FilterService.Filter(State) : "",
 			Details = details,
 			Timestamps =
 			{

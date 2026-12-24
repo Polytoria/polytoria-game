@@ -22,9 +22,6 @@ public sealed partial class Mesh : Entity
 	private Node3D _meshContainer = null!; // scaled
 	private Node3D? _meshNode; // offset only
 
-	private TextureFilterEnum _textureFilter;
-	private Color _color = new(1, 1, 1);
-	private bool _castShadows;
 	private AnimationPlayer? _animPlay;
 	private bool _animPaused;
 	private double _animPausedAt;
@@ -138,10 +135,10 @@ public sealed partial class Mesh : Entity
 	[Editable, ScriptProperty, DefaultValue(TextureFilterEnum.Linear)]
 	public TextureFilterEnum TextureFilter
 	{
-		get => _textureFilter;
+		get;
 		set
 		{
-			_textureFilter = value;
+			field = value;
 			UpdateMaterials();
 			OnPropertyChanged();
 		}
@@ -173,22 +170,22 @@ public sealed partial class Mesh : Entity
 	[Editable, ScriptProperty]
 	public override Color Color
 	{
-		get => _color;
+		get;
 		set
 		{
-			_color = value;
+			field = value;
 			UpdateColor();
 			OnPropertyChanged();
 		}
-	}
+	} = new(1, 1, 1);
 
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public override bool CastShadows
 	{
-		get => _castShadows;
+		get;
 		set
 		{
-			_castShadows = value;
+			field = value;
 			UpdateShadows();
 			OnPropertyChanged();
 		}
@@ -583,12 +580,12 @@ public sealed partial class Mesh : Entity
 	private void UpdateMaterials()
 	{
 		Texture2D? assetTexture = Asset is PTMeshAsset ptma && ptma.Texture?.Resource is Texture2D t2d ? t2d : null;
-		BaseMaterial3D.TextureFilterEnum godotFilter = ToGodotTextureFilter(_textureFilter);
+		BaseMaterial3D.TextureFilterEnum godotFilter = ToGodotTextureFilter(TextureFilter);
 
 		foreach (SurfaceMaterial item in _materials)
 		{
 			MaterialState original = item.OriginalState;
-			Color color = UsePartColor ? _color : original.Color;
+			Color color = UsePartColor ? Color : original.Color;
 
 			BaseMaterial3D.TransparencyEnum transparency = original.Transparency;
 			if (transparency == BaseMaterial3D.TransparencyEnum.Disabled)
@@ -636,7 +633,7 @@ public sealed partial class Mesh : Entity
 	{
 		foreach (MeshInstance3D item in _meshInstances)
 		{
-			item.CastShadow = _castShadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
+			item.CastShadow = CastShadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
 		}
 	}
 

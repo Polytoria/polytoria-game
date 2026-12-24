@@ -15,10 +15,10 @@ public partial class UIToolItem : Button
 
 	public bool IsInBackpack
 	{
-		get => _isInBackpack;
+		get;
 		set
 		{
-			_isInBackpack = value;
+			field = value;
 			UpdateLabel();
 		}
 	}
@@ -26,16 +26,13 @@ public partial class UIToolItem : Button
 	[Export]
 	public int ToolIndex
 	{
-		get => _toolIndex;
+		get;
 		set
 		{
-			_toolIndex = value;
+			field = value;
 			UpdateLabel();
 		}
 	}
-
-	private int _toolIndex = 0;
-	private bool _isInBackpack = false;
 
 	private Label _toolNameLabel = null!;
 	private TextureRect _toolIconRect = null!;

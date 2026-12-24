@@ -33,7 +33,6 @@ public partial class Instance : NetworkedObject
 
 	private string? _legacyName;
 	internal readonly Dictionary<string, Instance> legacyChild = [];
-	private bool _isHidden;
 
 	internal Dictionary<string, Instance> NameToChild = [];
 	internal HashSet<string>? DuplicateNames;
@@ -255,15 +254,15 @@ public partial class Instance : NetworkedObject
 
 	public bool IsHidden
 	{
-		get => _isHidden;
+		get;
 		set
 		{
-			if (_isHidden == value)
+			if (field == value)
 			{
 				return;
 			}
 
-			_isHidden = value;
+			field = value;
 			InvokeHiddenChanged();
 			OnPropertyChanged();
 		}
@@ -996,12 +995,12 @@ public partial class Instance : NetworkedObject
 	private void InvokeHiddenChanged()
 	{
 		// Put in callable so when reparented to another hidden it doesn't stack
-		bool myVal = _isHidden;
+		bool myVal = IsHidden;
 		Callable.From(() =>
 		{
-			if (_isHidden != myVal) return;
+			if (IsHidden != myVal) return;
 			if (IsDeleted) return;
-			HiddenChanged(_isHidden);
+			HiddenChanged(IsHidden);
 		}).CallDeferred();
 	}
 

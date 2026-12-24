@@ -19,7 +19,6 @@ public partial class BaseAsset : NetworkedObject
 	private static readonly List<Type> _allDerivedTypes = [];
 	internal bool PendingDeletion;
 
-	[Export]
 	public int LinkCount;
 
 	private Timer? _timer;

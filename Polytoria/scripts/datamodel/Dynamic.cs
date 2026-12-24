@@ -43,7 +43,7 @@ public partial class Dynamic : Instance
 	public event Action? TransformChanged;
 	public event Action? ReliableTransformChanged;
 	protected List<Node3D> excludedBoundNodes = [];
-	private bool _hasSyncedOnce = false;
+	private bool _hasSyncedOnce;
 	private bool _isFirstUpdate = true;
 	private bool _isDirty;
 
@@ -221,7 +221,7 @@ public partial class Dynamic : Instance
 
 	private void ChangeNetTransformAuthority(int value)
 	{
-		int previous = _netTransformAuthority;
+		int previous = NetTransformAuthority;
 		var network = Root?.Network;
 		bool isLocal = network != null && value == network.LocalPeerID;
 		bool wasLocal = network != null && previous == network.LocalPeerID;
