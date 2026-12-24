@@ -19,7 +19,7 @@ public partial class BodyRotation : Instance
 		{
 			field = value;
 			OnPropertyChanged();
-			OnPropertyChanged("TargetRotation");
+			OnPropertyChanged(nameof(TargetRotation));
 		}
 	} = Quaternion.Identity;
 
