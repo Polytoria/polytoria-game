@@ -17,8 +17,6 @@ namespace Polytoria.Datamodel;
 [Instantiable, PhysicalRootStop]
 public sealed partial class Tool : RigidBody
 {
-	private NPC? _holder = null;
-
 	private double _dropEquipCooldown;
 	private Timer _equipTimer = null!;
 
@@ -85,15 +83,15 @@ public sealed partial class Tool : RigidBody
 	{
 		get
 		{
-			if (_holder != null && _holder.IsDeleted)
+			if (field != null && field.IsDeleted)
 			{
-				_holder = null;
+				field = null;
 			}
-			return _holder;
+			return field;
 		}
 		set
 		{
-			_holder = value;
+			field = value;
 			UpdateHandHold();
 			OnPropertyChanged();
 		}
@@ -137,7 +135,7 @@ public sealed partial class Tool : RigidBody
 
 	private void OnToolTouched(Physical physical)
 	{
-		if (physical is NPC npc && _holder == null && Parent is not (Inventory or Player) && _equipTimer.IsStopped())
+		if (physical is NPC npc && Holder == null && Parent is not (Inventory or Player) && _equipTimer.IsStopped())
 		{
 			npc.EquipTool(this);
 		}
