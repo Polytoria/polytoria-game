@@ -24,12 +24,10 @@ public sealed partial class Particles : Dynamic
 
 	private double _aabbUpdateTimer = Random.Shared.NextDouble() * AabbUpdateIntervalSec;
 
-
 	private static QuadMesh? _quadMesh;
 	private StandardMaterial3D _material = null!;
 
 	private bool _paused;
-	private float _speedScale = 1f;
 	private float _previousSpeedScale = 1f;
 
 	[Editable, ScriptProperty]
@@ -46,14 +44,14 @@ public sealed partial class Particles : Dynamic
 	[Editable, ScriptProperty, DefaultValue(1f)]
 	public float SpeedScale
 	{
-		get => _speedScale;
+		get;
 		set
 		{
-			_speedScale = value;
+			field = value;
 			_particles.SpeedScale = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 1f;
 
 	[Editable, ScriptProperty]
 	public ImageAsset? Image
@@ -114,7 +112,7 @@ public sealed partial class Particles : Dynamic
 		{
 			field = value;
 			_particle.ColorRamp = value.ToGradientTexture1D();
-			_particle.AlphaCurve = new CurveTexture() { Curve = value.ToAlphaCurve() };
+			_particle.AlphaCurve = new CurveTexture { Curve = value.ToAlphaCurve() };
 			OnPropertyChanged();
 		}
 	} = new();
@@ -405,9 +403,9 @@ public sealed partial class Particles : Dynamic
 
 			bool allZero = true;
 			float[] vals = value.GetValues();
-			for (int i = 0; i < vals.Length; i++)
+			foreach (var val in vals)
 			{
-				if (vals[i] != 0f)
+				if (val != 0f)
 				{
 					allZero = false;
 					break;
@@ -548,9 +546,9 @@ public sealed partial class Particles : Dynamic
 
 			bool allZero = true;
 			float[] vals = value.GetValues();
-			for (int i = 0; i < vals.Length; i++)
+			foreach (var val in vals)
 			{
-				if (vals[i] != 0f)
+				if (val != 0f)
 				{
 					allZero = false;
 					break;
@@ -587,11 +585,11 @@ public sealed partial class Particles : Dynamic
 			field = value;
 			_material.BlendMode = field switch
 			{
-				BlendModeEnum.Mix => StandardMaterial3D.BlendModeEnum.Mix,
-				BlendModeEnum.Add => StandardMaterial3D.BlendModeEnum.Add,
-				BlendModeEnum.Subtract => StandardMaterial3D.BlendModeEnum.Sub,
-				BlendModeEnum.Multiply => StandardMaterial3D.BlendModeEnum.Mul,
-				_ => StandardMaterial3D.BlendModeEnum.Mix,
+				BlendModeEnum.Mix => BaseMaterial3D.BlendModeEnum.Mix,
+				BlendModeEnum.Add => BaseMaterial3D.BlendModeEnum.Add,
+				BlendModeEnum.Subtract => BaseMaterial3D.BlendModeEnum.Sub,
+				BlendModeEnum.Multiply => BaseMaterial3D.BlendModeEnum.Mul,
+				_ => BaseMaterial3D.BlendModeEnum.Mix,
 			};
 			OnPropertyChanged();
 		}
@@ -775,7 +773,7 @@ public sealed partial class Particles : Dynamic
 	{
 		if (_paused) return;
 
-		_previousSpeedScale = _speedScale;
+		_previousSpeedScale = SpeedScale;
 		SpeedScale = 0f;
 		_paused = true;
 	}
