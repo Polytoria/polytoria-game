@@ -18,10 +18,7 @@ public abstract partial class Entity : RigidBody
 		get;
 		set
 		{
-			if (field == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
 			field = value;
 			OnPropertyChanged();
@@ -34,10 +31,7 @@ public abstract partial class Entity : RigidBody
 		get;
 		set
 		{
-			if (field == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
 			field = value;
 			OnPropertyChanged();
@@ -50,10 +44,7 @@ public abstract partial class Entity : RigidBody
 		get;
 		set
 		{
-			if (field == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
 			field = value;
 

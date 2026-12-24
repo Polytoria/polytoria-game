@@ -363,10 +363,7 @@ public partial class Instance : NetworkedObject
 		get;
 		set
 		{
-			if (field == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
 			field = value;
 			OnPropertyChanged();

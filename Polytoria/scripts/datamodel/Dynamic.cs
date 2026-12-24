@@ -194,10 +194,7 @@ public partial class Dynamic : Instance
 		get;
 		set
 		{
-			if (field == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
 			field = value;
 

@@ -96,10 +96,7 @@ public partial class Physical : Dynamic
 		get;
 		set
 		{
-			if (field == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
 			bool oldVal = field;
 			field = value;
@@ -132,10 +129,7 @@ public partial class Physical : Dynamic
 		get;
 		set
 		{
-			if (field == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
 			field = value;
 
