@@ -523,9 +523,9 @@ public sealed partial class Player : NPC
 
 	private void OnPlayerChatted(string msg)
 	{
-		if (_useBubbleChat)
+		if (UseBubbleChat)
 		{
-			_bubbleChat.Speak(msg);
+			_bubbleChat?.Speak(msg);
 		}
 	}
 
