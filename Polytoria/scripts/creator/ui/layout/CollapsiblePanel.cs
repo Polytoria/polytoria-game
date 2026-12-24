@@ -24,7 +24,7 @@ public enum CollapseEdge
 /// </summary>
 public sealed partial class CollapsiblePanel : Control
 {
-	// Id like: left_dock", "right_dock", "bottom_dock", set through Godot.
+	// I'd like: "left_dock", "right_dock", "bottom_dock", set through Godot.
 	[Export] public string PanelId = "";
 
 	[Export] public CollapseEdge Edge = CollapseEdge.Start;
@@ -111,12 +111,12 @@ public sealed partial class CollapsiblePanel : Control
 
 	private int GetCurrentSplitSize()
 	{
-		return _split != null ? Mathf.Abs(_split.SplitOffset) : Mathf.Max(0, (int)(_vertical ? Size.Y : Size.X));
+		return _split != null ? Mathf.Abs(_split.SplitOffsets[0]) : Mathf.Max(0, (int)(_vertical ? Size.Y : Size.X));
 	}
 
 	private void ApplySplitSize(int size)
 	{
-		_split?.SplitOffset = Edge == CollapseEdge.Start ? size : -size;
+		_split?.SplitOffsets[0] = Edge == CollapseEdge.Start ? size : -size;
 
 		CustomMinimumSize = _vertical ? new Vector2(CustomMinimumSize.X, size) : new Vector2(size, CustomMinimumSize.Y);
 		RequestSplitLayout();

@@ -110,7 +110,7 @@ public partial class Physical : Dynamic
 			if (field)
 			{
 				if (this is RigidBody && Root is { Network.IsServer: true } &&
-				    NetTransformAuthority != 1)
+					NetTransformAuthority != 1)
 				{
 					AssignNetworkOwner(1);
 				}

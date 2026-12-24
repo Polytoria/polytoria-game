@@ -425,27 +425,27 @@ public partial class UIField : Instance
 		switch (@event)
 		{
 			case InputEventMouseButton { ButtonIndex: MouseButton.Left } btn:
-			{
-				(btn.Pressed ? MouseDown : MouseUp).Invoke();
-#if CREATOR
-				if (btn.Pressed && !IsParentedToCreatorGUI && !IsMouseOverChildUIField())
 				{
-					if (Root.CreatorContext?.Selections.HasSelected(this) == false)
+					(btn.Pressed ? MouseDown : MouseUp).Invoke();
+#if CREATOR
+					if (btn.Pressed && !IsParentedToCreatorGUI && !IsMouseOverChildUIField())
 					{
-						Root.CreatorContext.Selections.SelectOnly(this);
+						if (Root.CreatorContext?.Selections.HasSelected(this) == false)
+						{
+							Root.CreatorContext.Selections.SelectOnly(this);
+						}
+						NodeControl.AcceptEvent();
 					}
-					NodeControl.AcceptEvent();
-				}
 #endif
-				break;
-			}
+					break;
+				}
 			case InputEventScreenTouch touch:
-			{
-				(touch.Pressed ? MouseDown : MouseUp).Invoke();
+				{
+					(touch.Pressed ? MouseDown : MouseUp).Invoke();
 
-				NodeControl.AcceptEvent();
-				return;
-			}
+					NodeControl.AcceptEvent();
+					return;
+				}
 		}
 	}
 

@@ -937,7 +937,7 @@ public sealed partial class Player : NPC
 		ChatBubbleVisible = true;
 	}
 
-	public async Task WarpToSpawnPoint()
+	public void WarpToSpawnPoint()
 	{
 		if (Root.Environment.SpawnPoints.Count > 0)
 		{
@@ -968,12 +968,17 @@ public sealed partial class Player : NPC
 					Root.Entry.DebugSpawnRot.Value,
 					0
 				);
-				while (Root.Environment.CurrentCamera == null) await Task.Delay(100);
-				Root.Environment.CurrentCamera.Rotation = Root.Environment.CurrentCamera.Rotation with { Y = 180 + Root.Entry.DebugSpawnRot.Value };
+				_ = WarpCameraRotation(Root.Entry.DebugSpawnRot.Value);
 			}
 		}
 #endif
 		SendNetTransformReliable();
+	}
+
+	public async Task WarpCameraRotation(float yrot)
+	{
+		while (Root.Environment.CurrentCamera == null) await Task.Delay(100);
+		Root.Environment.CurrentCamera.Rotation = Root.Environment.CurrentCamera.Rotation with { Y = 180 + yrot };
 	}
 
 	[ScriptMethod]
