@@ -199,6 +199,23 @@ public partial class Dynamic : Instance
 		}
 	}
 
+	protected virtual void OnVisibleChanged(bool v)
+	{
+		GDNode3D.Visible = v;
+	}
+
+	[Editable, ScriptProperty]
+	public bool Visible
+	{
+		get;
+		set
+		{
+			field = value;
+			OnVisibleChanged(value);
+			OnPropertyChanged();
+		}
+	} = true;
+
 	[Editable(IsHidden = true), ScriptProperty, DefaultValue(false)]
 	public bool Locked
 	{
@@ -1185,7 +1202,7 @@ public partial class Dynamic : Instance
 		// Player cannot be hidden
 		if (this is Player) return;
 
-		GDNode3D.Visible = !to;
+		Visible = !to;
 
 #if CREATOR
 		if (_boundShape != null)
