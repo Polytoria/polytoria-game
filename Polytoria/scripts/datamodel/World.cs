@@ -18,7 +18,6 @@ using Polytoria.Utils;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using System.Threading;
 using System.Linq;
 using Polytoria.Networking;
 using Polytoria.Shared.AssetLoaders;
@@ -29,30 +28,45 @@ namespace Polytoria.Datamodel;
 [Static("world")]
 public sealed partial class World : Instance
 {
-	private const double SyncInterval = 5.0;
+	private const double ClockSyncFastInterval = 0.25;
+	private const double ClockSyncInterval = 1.0;
+	private const int ClockSyncFastCount = 8;
+	private const int ClockSampleCount = 16;
+	private const double ClockSlewRate = 0.05;
+	private const double ClockSnapThreshold = 0.25;
 	private const double VitalInterval = 3.0;
-	private const int SyncSampleCount = 5;
 
 	private double _vitalTimer = 0;
 
-	private decimal _serverTime = 0;
+	private static ulong _clockFrame = ulong.MaxValue;
+	private static double _clock;
+	private static double _previousClock;
+	private static ulong _physicsClockFrame;
+	private static double _physicsClock;
 
-	private decimal _clientTimeOffset = 0;
+	private double _clockOffset;
+	private double _clockOffsetTarget;
+	private bool _clockSynced;
+	private int _clockSyncCount;
 	private double _lastSyncRequest = 0;
+	private readonly List<(double Delay, double Offset)> _clockSamples = [];
+	private readonly HashSet<Dynamic> _interpolating = [];
+	internal IReadOnlySet<Dynamic> Interpolating => _interpolating;
+	private readonly List<Dynamic> _interpolationDone = [];
+	private int _interpolateStart;
+	private readonly Dictionary<int, NetTimeline> _netTimelines = [];
+	private readonly HashSet<int> _removedTimelinePeers = [];
 	private uint _nextId = 0;
 	private long _vitalAssetMemory = 0;
 
 	private bool _isLegacyWorld = false;
 
-	private readonly Queue<double> _rttSamples = new();
-	private double _averageRtt = 0;
-
 	private const int ServerHighLoadThreshold = 10;
 	private static World? _current;
 	private int _worldID = 0;
 	private bool _serverUnderLoad = false;
-	private readonly ConcurrentDictionary<string, TaskCompletionSource<NetworkedObject?>> _pendingRequests = [];
-	private readonly ConcurrentDictionary<string, TaskCompletionSource<NetworkedObject?>> _pendingReadyRequests = [];
+	private readonly ConcurrentDictionary<string, List<TaskCompletionSource<NetworkedObject?>>> _pendingRequests = [];
+	private readonly ConcurrentDictionary<string, List<TaskCompletionSource<NetworkedObject?>>> _pendingReadyRequests = [];
 
 	internal int WorldSessionID = 0;
 
@@ -191,22 +205,76 @@ public sealed partial class World : Instance
 	public decimal UpTime { get; private set; } = 0;
 
 	[ScriptProperty]
-	public decimal ServerTime
+	public decimal ServerTime => (decimal)NetTime;
+
+	internal static double LocalClock
 	{
 		get
 		{
-			if (Network.IsServer)
+			ulong frame = Engine.GetProcessFrames();
+			if (frame != _clockFrame)
 			{
-				return _serverTime;
+				_clockFrame = frame;
+				_previousClock = _clock;
+				_clock = Time.GetTicksUsec() / 1e6;
 			}
-			else
-			{
-				// Client: local time + offset - half RTT to account for network delay
-				decimal localTime = Time.GetTicksMsec() / 1000m;
-				decimal rttCompensation = (decimal)(_averageRtt / 2.0);
-				return localTime + _clientTimeOffset - rttCompensation;
-			}
+			return _clock;
 		}
+	}
+
+	internal static double PhysicsClock
+	{
+		get
+		{
+			ulong frame = Engine.GetPhysicsFrames();
+			if (frame != _physicsClockFrame)
+			{
+				double now = Time.GetTicksUsec() / 1e6;
+				double step = 1.0 / Engine.PhysicsTicksPerSecond;
+				double next = _physicsClock + (frame - _physicsClockFrame) * step;
+				_physicsClock = _physicsClockFrame == 0 || next < now - 0.1 ? now : Mathf.Min(next, now);
+				_physicsClockFrame = frame;
+			}
+			return _physicsClock;
+		}
+	}
+
+	internal static double LocalFrameTime => LocalClock - _previousClock;
+
+	internal double NetTime => LocalClock + _clockOffset;
+
+	internal double NetTimeNow => Time.GetTicksUsec() / 1e6 + _clockOffset;
+
+	internal double NetReceiveTime => (Network?.NetInstance?.LastReceiveTime ?? LocalClock) + _clockOffset;
+
+	internal int SnapshotThrottle { get; set; } = 1;
+
+	internal double PhysicsNetTime => PhysicsClock + _clockOffset;
+
+	internal double ClockSnapTotal { get; private set; }
+
+	internal bool IsClockSynced => _clockSynced || Network == null || Network.IsServer;
+
+	internal void AddInterpolating(Dynamic dyn)
+	{
+		_interpolating.Add(dyn);
+	}
+
+	internal NetTimeline GetNetTimeline(int peerID)
+	{
+		if (!_netTimelines.TryGetValue(peerID, out NetTimeline? timeline))
+		{
+			if (_removedTimelinePeers.Contains(peerID)) return GetNetTimeline(1);
+			timeline = new(this);
+			_netTimelines[peerID] = timeline;
+		}
+		return timeline;
+	}
+
+	internal void RemoveNetTimeline(int peerID)
+	{
+		_netTimelines.Remove(peerID);
+		_removedTimelinePeers.Add(peerID);
 	}
 
 	[ScriptProperty, Attributes.Obsolete("Use Players.PlayersCount instead")]
@@ -252,6 +320,7 @@ public sealed partial class World : Instance
 	{
 		base.Init();
 		SetProcess(true);
+		_clockOffset = -LocalClock;
 #if CREATOR
 		Properties.Singleton?.Insert(this);
 #endif
@@ -267,6 +336,7 @@ public sealed partial class World : Instance
 		Objects.Clear();
 		_pendingReadyRequests.Clear();
 		_pendingRequests.Clear();
+		_interpolating.Clear();
 		base.PreDelete();
 	}
 
@@ -280,9 +350,6 @@ public sealed partial class World : Instance
 		{
 			if (Network.IsServer)
 			{
-				// Server: increment authoritative time
-				_serverTime += (decimal)delta;
-
 				_vitalTimer += delta;
 
 				if (_vitalTimer > VitalInterval)
@@ -291,18 +358,64 @@ public sealed partial class World : Instance
 					SyncVitals();
 				}
 			}
-			else if (SessionType == SessionTypeEnum.Client)
+			else if (SessionType == SessionTypeEnum.Client && Network.NetInstance != null)
 			{
-				// Client: periodically request sync
-				double currentTime = Time.GetTicksMsec() / 1000.0;
-				if (currentTime - _lastSyncRequest >= SyncInterval)
+				double currentTime = Time.GetTicksUsec() / 1e6;
+				if (currentTime - _lastSyncRequest >= (_clockSyncCount < ClockSyncFastCount ? ClockSyncFastInterval : ClockSyncInterval))
 				{
 					_lastSyncRequest = currentTime;
-					RequestClockSync();
+					_clockSyncCount++;
+					RpcId(1, nameof(NetRecvClockSyncRequest), currentTime);
+				}
+
+				if (_clockSynced)
+				{
+					double diff = _clockOffsetTarget - _clockOffset;
+					if (Mathf.Abs(diff) > ClockSnapThreshold)
+					{
+						_clockOffset += diff;
+						ClockSnapTotal += diff;
+					}
+					else
+					{
+						double step = delta * ClockSlewRate;
+						_clockOffset += Mathf.Clamp(diff, -step, step);
+					}
 				}
 			}
 		}
+
+		int start = _interpolateStart < _interpolating.Count ? _interpolateStart : 0;
+		_interpolateStart = 0;
+		int index = 0;
+		foreach (Dynamic dyn in _interpolating)
+		{
+			if (index >= start) TickInterpolation(dyn, delta, index);
+			index++;
+		}
+		index = 0;
+		foreach (Dynamic dyn in _interpolating)
+		{
+			if (index >= start) break;
+			TickInterpolation(dyn, delta, index);
+			index++;
+		}
+		if (_interpolationDone.Count > 0)
+		{
+			_interpolating.ExceptWith(_interpolationDone);
+			_interpolationDone.Clear();
+		}
 		base.Process(delta);
+	}
+
+	private void TickInterpolation(Dynamic dyn, double delta, int index)
+	{
+		bool hadBudget = !NetMotion.CastBudgetSpent;
+		if (dyn.IsDeleted || !dyn.UpdateTransformTick(delta))
+		{
+			_interpolationDone.Add(dyn);
+		}
+		if (hadBudget && NetMotion.CastBudgetSpent) _interpolateStart = index;
 	}
 
 	// update server vital signs
@@ -316,45 +429,33 @@ public sealed partial class World : Instance
 
 	#region Clock Sync
 
-	private void RequestClockSync()
-	{
-		double clientSendTime = Time.GetTicksMsec() / 1000.0;
-		RpcId(1, nameof(NetRecvClockSyncRequest), clientSendTime);
-	}
-
-	[NetRpc(AuthorityMode.Any, TransferMode = TransferMode.Reliable)]
+	[NetRpc(AuthorityMode.Any, TransferMode = TransferMode.Unreliable)]
 	private void NetRecvClockSyncRequest(double clientSendTime)
 	{
-		RpcId(RemoteSenderId, nameof(NetRecvSyncResponse), _serverTime, clientSendTime);
+		double serverReceiveTime = Network.NetInstance!.LastReceiveTime + _clockOffset;
+		RpcId(RemoteSenderId, nameof(NetRecvSyncResponse), clientSendTime, serverReceiveTime, Time.GetTicksUsec() / 1e6 + _clockOffset);
 	}
 
-	[NetRpc(AuthorityMode.Authority, TransferMode = TransferMode.Reliable)]
-	private void NetRecvSyncResponse(decimal serverTime, double clientSendTime)
+	[NetRpc(AuthorityMode.Authority, TransferMode = TransferMode.Unreliable)]
+	private void NetRecvSyncResponse(double clientSendTime, double serverReceiveTime, double serverSendTime)
 	{
-		double clientReceiveTime = Time.GetTicksMsec() / 1000.0;
-		double rtt = clientReceiveTime - clientSendTime;
+		double clientReceiveTime = Network.NetInstance!.LastReceiveTime;
+		double delay = clientReceiveTime - clientSendTime - (serverSendTime - serverReceiveTime);
+		if (delay < 0) return;
 
-		// Track RTT samples for averaging
-		_rttSamples.Enqueue(rtt);
-		if (_rttSamples.Count > SyncSampleCount)
+		_clockSamples.Add((delay, (serverReceiveTime - clientSendTime + serverSendTime - clientReceiveTime) / 2));
+		if (_clockSamples.Count > ClockSampleCount)
 		{
-			_rttSamples.Dequeue();
+			_clockSamples.RemoveAt(0);
 		}
 
-		// Calculate average RTT
-		double totalRtt = 0;
-		foreach (double sample in _rttSamples)
+		_clockOffsetTarget = _clockSamples.MinBy(s => s.Delay).Offset;
+
+		if (!_clockSynced)
 		{
-			totalRtt += sample;
+			_clockOffset = _clockOffsetTarget;
+			_clockSynced = true;
 		}
-		_averageRtt = totalRtt / _rttSamples.Count;
-
-		// Calculate offset, server time was accurate at (clientSendTime + RTT/2)
-		decimal estimatedServerTimeNow = serverTime + (decimal)(rtt / 2.0);
-		decimal currentLocalTime = (decimal)clientReceiveTime;
-
-		// Update offset
-		_clientTimeOffset = estimatedServerTimeNow - currentLocalTime;
 	}
 
 	#endregion
@@ -417,44 +518,50 @@ public sealed partial class World : Instance
 		}
 	}
 
-	private Task<NetworkedObject?> WaitForNetObjectExistAsync(string networkID, int timeoutMs = 5000)
+	private async Task<NetworkedObject?> WaitForNetObjectExistAsync(string networkID, int timeoutMs = 5000)
 	{
 		if (NetworkObjects.TryGetValue(networkID, out NetworkedObject? netObj))
-			return Task.FromResult<NetworkedObject?>(netObj);
+			return netObj;
 
-		TaskCompletionSource<NetworkedObject?> tcs = new();
-		_pendingRequests[networkID] = tcs;
-
-		CancellationTokenSource cts = new(timeoutMs);
-		cts.Token.Register(() =>
-		{
-			_pendingRequests.Remove(networkID, out _);
-			tcs.TrySetResult(null);
-		});
-
-		return tcs.Task;
+		return await WaitPending(_pendingRequests, networkID, timeoutMs);
 	}
 
-	private Task<NetworkedObject?> WaitForNetObjectReadyAsync(string networkID, int timeoutMs = 5000)
+	private async Task<NetworkedObject?> WaitForNetObjectReadyAsync(string networkID, int timeoutMs = 5000)
 	{
 		// Try to get the object first
 		if (!NetworkObjects.TryGetValue(networkID, out NetworkedObject? netObj))
-			return Task.FromResult<NetworkedObject?>(null);
+			return null;
 
 		if (netObj.IsPropReady)
-			return Task.FromResult<NetworkedObject?>(netObj);
+			return netObj;
 
+		return await WaitPending(_pendingReadyRequests, networkID, timeoutMs);
+	}
+
+	private static async Task<NetworkedObject?> WaitPending(ConcurrentDictionary<string, List<TaskCompletionSource<NetworkedObject?>>> pending,
+		string networkID, int timeoutMs)
+	{
 		TaskCompletionSource<NetworkedObject?> tcs = new();
-		_pendingReadyRequests[networkID] = tcs;
+		List<TaskCompletionSource<NetworkedObject?>> waiters = pending.GetOrAdd(networkID, _ => []);
+		lock (waiters) waiters.Add(tcs);
 
-		CancellationTokenSource cts = new(timeoutMs);
-		cts.Token.Register(() =>
+		await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs));
+
+		lock (waiters)
 		{
-			if (_pendingReadyRequests.Remove(networkID, out _))
-				tcs.TrySetResult(null);
-		});
+			waiters.Remove(tcs);
+			if (waiters.Count == 0) pending.TryRemove(KeyValuePair.Create(networkID, waiters));
+		}
+		return tcs.Task.IsCompleted ? tcs.Task.Result : null;
+	}
 
-		return tcs.Task;
+	private static void CompletePending(ConcurrentDictionary<string, List<TaskCompletionSource<NetworkedObject?>>> pending, NetworkedObject netObj)
+	{
+		if (!pending.TryRemove(netObj.NetworkedObjectID, out List<TaskCompletionSource<NetworkedObject?>>? waiters)) return;
+
+		TaskCompletionSource<NetworkedObject?>[] toComplete;
+		lock (waiters) toComplete = [.. waiters];
+		foreach (TaskCompletionSource<NetworkedObject?> tcs in toComplete) tcs.TrySetResult(netObj);
 	}
 
 
@@ -471,11 +578,7 @@ public sealed partial class World : Instance
 	internal void RegisterNetworkedObject(NetworkedObject netObj)
 	{
 		NetworkObjects[netObj.NetworkedObjectID] = netObj;
-		if (_pendingRequests.TryGetValue(netObj.NetworkedObjectID, out var tcs))
-		{
-			_pendingRequests.Remove(netObj.NetworkedObjectID, out _);
-			tcs.SetResult(netObj);
-		}
+		CompletePending(_pendingRequests, netObj);
 	}
 
 	internal void UnregisterNetworkedObject(NetworkedObject netObj)
@@ -495,11 +598,7 @@ public sealed partial class World : Instance
 
 	internal void ReportNetworkedObjectReady(NetworkedObject netObj)
 	{
-		if (_pendingReadyRequests.TryGetValue(netObj.NetworkedObjectID, out var tcs))
-		{
-			_pendingReadyRequests.Remove(netObj.NetworkedObjectID, out _);
-			tcs.SetResult(netObj);
-		}
+		CompletePending(_pendingReadyRequests, netObj);
 	}
 
 	internal void InvokeReady()

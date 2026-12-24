@@ -5,8 +5,6 @@
 using Godot;
 using Polytoria.Datamodel;
 using Polytoria.Datamodel.Creator;
-using Polytoria.Shared;
-using System;
 using System.Collections.Generic;
 
 namespace Polytoria.Creator.UI.Gizmos;
@@ -36,16 +34,19 @@ public partial class UIGizmoBox : Control
 
 	private DragState _dragState;
 	private Handle _resizeCorner;
-	private Vector2 _resizeStartPosOffset;
-	private Vector2 _resizeStartSizeOffset;
 	private Vector2 _resizeStartGlobalMouse;
+	private Vector2 _resizeStartPosOffset;
+	private Vector2 _resizeStartPosRelative;
+	private Vector2 _resizeStartSizeOffset;
+	private Vector2 _resizeStartSizeRelative;
 	private Vector2 _totalResizeDelta;
 	private Vector2 _dragGrabOffset;
+	private bool _dragScale;
 	private bool _showingMeasures;
 	private Vector2 _lastMeasurePos;
 	private Vector2 _lastMeasureSize;
-	private Vector2 _lastNudge;
-	private CreatorHistory? _nudgeHistory;
+	private Vector2? _nudgeStart;
+	private UIFieldState? _dragStartState;
 
 	private readonly List<SnapGuide> _activeGuides = [];
 	private Control? _sizeIndParent;
@@ -80,8 +81,7 @@ public partial class UIGizmoBox : Control
 
 	public override void _ExitTree()
 	{
-		_nudgeHistory?.CommitAction();
-		_nudgeHistory = null;
+		CommitNudge();
 		EndDrag();
 
 		Target?.TransformChanged.Disconnect(OnTransformChanged);
@@ -114,10 +114,23 @@ public partial class UIGizmoBox : Control
 		if (_dragState == DragState.Dragging)
 		{
 			if (Target?.NodeControl == null) { EndDrag(); return; }
-
 			Vector2 targetAbs = globalMouse - _dragGrabOffset;
 			Vector2 snappedAbs = SnapPosition(targetAbs);
-			Target.PositionOffset += (snappedAbs - Target.AbsolutePosition);
+			Vector2 deltaAbs = snappedAbs - Target.AbsolutePosition;
+			if (_dragScale)
+			{
+				Vector2 parentSize = GetParentSize();
+				Vector2 newRelative = Target.PositionRelative;
+				if (parentSize.X > 0)
+					newRelative.X += deltaAbs.X / parentSize.X;
+				if (parentSize.Y > 0)
+					newRelative.Y += deltaAbs.Y / parentSize.Y;
+				Target.PositionRelative = newRelative;
+			}
+			else
+			{
+				Target.PositionOffset += deltaAbs;
+			}
 		}
 		else
 		{
@@ -135,6 +148,7 @@ public partial class UIGizmoBox : Control
 		if (_dragState == DragState.None) return;
 		bool wasResizing = _dragState == DragState.Resizing;
 		_dragState = DragState.None;
+		_dragScale = false;
 		Gizmos?.HideGuidelines();
 		CommitHistory(wasResizing);
 	}
@@ -151,7 +165,7 @@ public partial class UIGizmoBox : Control
 		return expanded.HasPoint(localPos);
 	}
 
-	private Vector2 GetLocalMousePosition() => GetLocalMousePosition(GetGlobalMousePosition());
+	private new Vector2 GetLocalMousePosition() => GetLocalMousePosition(GetGlobalMousePosition());
 
 	private Vector2 GetLocalMousePosition(Vector2 globalMouse)
 	{
@@ -388,48 +402,42 @@ public partial class UIGizmoBox : Control
 
 	private CreatorHistory? BeginHistoryAction()
 	{
-		_nudgeHistory?.CommitAction();
-		_nudgeHistory = null;
+		CommitNudge();
 		return GetHistory();
 	}
 
 	private void StartDrag()
 	{
-		_nudgeHistory?.CommitAction();
-		_nudgeHistory = null;
-		CreatorHistory? history = BeginHistoryAction();
-		if (history == null) return;
+		CommitNudge();
+		if (GetHistory() == null) return;
 
 		_dragState = DragState.Dragging;
 		_dragGrabOffset = GetGlobalMousePosition() - Target.AbsolutePosition;
 
-		history.NewAction("Move UI Element");
-		Vector2 savedPos = Target.PositionOffset;
-		history.AddUndoCallback(new((_) => Target.PositionOffset = savedPos));
+		Vector2 parentSize = GetParentSize();
+		_dragScale = Mathf.IsZeroApprox(Target.PositionOffset.X) &&
+			Mathf.IsZeroApprox(Target.PositionOffset.Y) &&
+			(!Mathf.IsZeroApprox(Target.PositionRelative.X) || !Mathf.IsZeroApprox(Target.PositionRelative.Y)) &&
+			parentSize.X > 0 && parentSize.Y > 0;
+
+		_dragStartState = UIFieldState.Capture(Target);
 	}
 
 	private void StartResize(Handle handle)
 	{
-		_nudgeHistory?.CommitAction();
-		_nudgeHistory = null;
-		CreatorHistory? history = BeginHistoryAction();
-		if (history == null) return;
+		CommitNudge();
+		if (GetHistory() == null) return;
 
 		_dragState = DragState.Resizing;
 		_resizeCorner = handle;
 		_resizeStartPosOffset = Target.PositionOffset;
+		_resizeStartPosRelative = Target.PositionRelative;
 		_resizeStartSizeOffset = Target.SizeOffset;
+		_resizeStartSizeRelative = Target.SizeRelative;
 		_resizeStartGlobalMouse = GetGlobalMousePosition();
 		_totalResizeDelta = Vector2.Zero;
 
-		history.NewAction("Resize UI Element");
-		Vector2 savedPos = Target.PositionOffset;
-		Vector2 savedSize = Target.SizeOffset;
-		history.AddUndoCallback(new((_) =>
-		{
-			Target.PositionOffset = savedPos;
-			Target.SizeOffset = savedSize;
-		}));
+		_dragStartState = UIFieldState.Capture(Target);
 	}
 
 	private void ApplyResize()
@@ -446,7 +454,7 @@ public partial class UIGizmoBox : Control
 		}
 		else if (uniform)
 		{
-			Vector2 startSize = _resizeStartSizeOffset;
+			Vector2 startSize = Target.AbsoluteSize;
 			if (startSize.X == 0 || startSize.Y == 0) { EndDrag(); return; }
 			float scaleX = (startSize.X + totalDelta.X) / startSize.X;
 			float scaleY = (startSize.Y + totalDelta.Y) / startSize.Y;
@@ -467,32 +475,67 @@ public partial class UIGizmoBox : Control
 			onLeft ? totalDelta.X : 0,
 			onTop ? totalDelta.Y : 0);
 
-		Vector2 newSizeOffset = (_resizeStartSizeOffset + sizeChange).Max(Vector2.One).Round();
-		Vector2 actualSizeChange = newSizeOffset - _resizeStartSizeOffset;
+		Vector2 parentSize = GetParentSize();
+		bool useRelativeSizeX = Mathf.IsZeroApprox(_resizeStartSizeOffset.X) && !Mathf.IsZeroApprox(_resizeStartSizeRelative.X) && parentSize.X > 0;
+		bool useRelativeSizeY = Mathf.IsZeroApprox(_resizeStartSizeOffset.Y) && !Mathf.IsZeroApprox(_resizeStartSizeRelative.Y) && parentSize.Y > 0;
+		Vector2 newSizeOffset = _resizeStartSizeOffset;
+		Vector2 newSizeRelative = _resizeStartSizeRelative;
 
+		if (useRelativeSizeX)
+			newSizeRelative.X = Mathf.Max(0.001f, _resizeStartSizeRelative.X + (sizeChange.X / parentSize.X));
+		else
+			newSizeOffset.X = Mathf.Max(1f, Mathf.Round(_resizeStartSizeOffset.X + sizeChange.X));
+		if (useRelativeSizeY)
+			newSizeRelative.Y = Mathf.Max(0.001f, _resizeStartSizeRelative.Y + (sizeChange.Y / parentSize.Y));
+		else
+			newSizeOffset.Y = Mathf.Max(1f, Mathf.Round(_resizeStartSizeOffset.Y + sizeChange.Y));
 
+		Vector2 actualPixelSizeChange = new(
+			useRelativeSizeX ? (newSizeRelative.X - _resizeStartSizeRelative.X) * parentSize.X : newSizeOffset.X - _resizeStartSizeOffset.X,
+			useRelativeSizeY ? (newSizeRelative.Y - _resizeStartSizeRelative.Y) * parentSize.Y : newSizeOffset.Y - _resizeStartSizeOffset.Y
+		);
 		float nodeRot = Target.NodeControl.Rotation;
+		Vector2 totalPosDelta;
 
-		Vector2 newPosOffset;
 		if (centerScale)
 		{
-			Vector2 pivotDelta = ((Target.PivotPoint - DefaultPivot) * actualSizeChange).Rotated(nodeRot);
-			newPosOffset = _resizeStartPosOffset + pivotDelta;
+			totalPosDelta = ((Target.PivotPoint - DefaultPivot) * actualPixelSizeChange).Rotated(nodeRot);
 		}
 		else
 		{
-			Vector2 totalPosDelta = (posChange + Target.PivotPoint * actualSizeChange).Rotated(nodeRot);
-			newPosOffset = _resizeStartPosOffset + totalPosDelta;
+			totalPosDelta = (posChange + Target.PivotPoint * actualPixelSizeChange).Rotated(nodeRot);
 		}
 
+		bool useRelativePosX = Mathf.IsZeroApprox(_resizeStartPosOffset.X) && !Mathf.IsZeroApprox(_resizeStartPosRelative.X) && parentSize.X > 0;
+		bool useRelativePosY = Mathf.IsZeroApprox(_resizeStartPosOffset.Y) && !Mathf.IsZeroApprox(_resizeStartPosRelative.Y) && parentSize.Y > 0;
+		Vector2 newPosOffset = _resizeStartPosOffset;
+		Vector2 newPosRelative = _resizeStartPosRelative;
+
+		if (useRelativePosX)
+			newPosRelative.X += totalPosDelta.X / parentSize.X;
+		else
+			newPosOffset.X = Mathf.Round(_resizeStartPosOffset.X + totalPosDelta.X);
+		if (useRelativePosY)
+			newPosRelative.Y += totalPosDelta.Y / parentSize.Y;
+		else
+			newPosOffset.Y = Mathf.Round(_resizeStartPosOffset.Y + totalPosDelta.Y);
+
+		Target.SizeRelative = newSizeRelative;
 		Target.SizeOffset = newSizeOffset;
-		Target.PositionOffset = newPosOffset.Round();
+		Target.PositionRelative = newPosRelative;
+		Target.PositionOffset = newPosOffset;
 	}
 
 	public override void _UnhandledInput(InputEvent @event)
 	{
 		if (_dragState != DragState.None) return;
-		if (@event is not InputEventKey keyEvent || !keyEvent.Pressed) return;
+		if (@event is not InputEventKey keyEvent) return;
+
+		if (!keyEvent.Pressed)
+		{
+			CommitNudge();
+			return;
+		}
 
 		Vector2 nudge = keyEvent.Keycode switch
 		{
@@ -505,26 +548,22 @@ public partial class UIGizmoBox : Control
 
 		if (nudge == Vector2.Zero) return;
 
-		CreatorHistory? history = GetHistory();
-		if (history == null || Target == null) return;
-		bool sameDirection = nudge == _lastNudge;
-		_lastNudge = nudge;
+		if (Target == null) return;
 
-		if (!sameDirection)
-		{
-			_nudgeHistory?.CommitAction();
-			_nudgeHistory = history;
-			history.NewAction("Nudge UI Element");
-			Vector2 savedPos = Target.PositionOffset;
-			history.AddUndoCallback(new((_) => Target.PositionOffset = savedPos));
-		}
-
+		_nudgeStart ??= Target.PositionOffset;
 		Target.PositionOffset += nudge;
-		Vector2 newPos = Target.PositionOffset;
-
-		history.AddDoCallback(new((_) => Target.PositionOffset = newPos));
 
 		GetViewport()?.SetInputAsHandled();
+	}
+
+	private void CommitNudge()
+	{
+		Vector2? start = _nudgeStart;
+		_nudgeStart = null;
+		if (start is not Vector2 offset || Target == null) return;
+
+		UIFieldState after = UIFieldState.Capture(Target);
+		GetHistory()?.ChangeUIField("Nudge UI Element", Target, after with { PositionOffset = offset }, after);
 	}
 
 	private static UIBounds GetBounds(UIField field)
@@ -751,24 +790,11 @@ public partial class UIGizmoBox : Control
 
 	private void CommitHistory(bool includeSize)
 	{
-		CreatorHistory? history = GetHistory();
-		if (history == null) return;
+		UIFieldState? start = _dragStartState;
+		_dragStartState = null;
+		if (Target == null || start is not UIFieldState before) return;
 
-		Vector2 savedPos = Target.PositionOffset;
-		if (includeSize)
-		{
-			Vector2 savedSize = Target.SizeOffset;
-			history.AddDoCallback(new((_) =>
-			{
-				Target.PositionOffset = savedPos;
-				Target.SizeOffset = savedSize;
-			}));
-		}
-		else
-		{
-			history.AddDoCallback(new((_) => Target.PositionOffset = savedPos));
-		}
-		history.CommitAction();
+		GetHistory()?.ChangeUIField(includeSize ? "Resize UI Element" : "Move UI Element", Target, before, UIFieldState.Capture(Target));
 	}
 
 	private CreatorHistory? GetHistory()
@@ -847,5 +873,16 @@ public partial class UIGizmoBox : Control
 			SnapY = [bounds.TL.Y, bounds.TR.Y, bounds.BL.Y, bounds.BR.Y, pivot.Y];
 			Color = color;
 		}
+	}
+
+	private Vector2 GetParentSize()
+	{
+		if (Target?.Parent is UIField parentField)
+			return parentField.AbsoluteSize;
+		if (Target?.Parent is GUI gui)
+			return gui.AbsoluteSize;
+		if (Target?.Parent is GUI3D g3D)
+			return g3D.AbsoluteSize;
+		return Vector2.Zero;
 	}
 }

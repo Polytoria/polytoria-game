@@ -32,6 +32,7 @@ public partial class VoiceBox : Dynamic
 	[ScriptMethod]
 	public void Speak(string msg)
 	{
+		msg = Services.FilterService.Filter(msg);
 		if (Root.Network.IsServer)
 		{
 			Rpc(nameof(SpeakInternal), msg);
