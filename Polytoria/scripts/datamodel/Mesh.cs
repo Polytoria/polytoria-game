@@ -19,12 +19,8 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public sealed partial class Mesh : Entity
 {
-	private MeshAsset? _asset;
-
-	private int _assetID = 0;
-
 	private Node3D _meshContainer = null!; // scaled
-	private Node3D? _meshNode = null; // offset only
+	private Node3D? _meshNode; // offset only
 
 	private TextureFilterEnum _textureFilter;
 	private Color _color = new(1, 1, 1);
@@ -45,23 +41,25 @@ public sealed partial class Mesh : Entity
 	[Editable, ScriptProperty]
 	public MeshAsset? Asset
 	{
-		get => _asset;
+		get;
 		set
 		{
-			if (_asset != null)
+			if (field != null)
 			{
-				_asset.ResourceLoaded -= OnResourceLoaded;
-				_asset.PropertyChanged.Disconnect(UpdateColor);
-				if (_asset != value)
+				field.ResourceLoaded -= OnResourceLoaded;
+				field.PropertyChanged.Disconnect(UpdateColor);
+				if (field != value)
 				{
-					_asset.UnlinkFrom(this);
+					field.UnlinkFrom(this);
 				}
 			}
-			_asset = value;
+
+			field = value;
 			if (_meshNode != null && Node.IsInstanceValid(_meshNode))
 			{
 				_meshNode.QueueFree();
 			}
+
 			_collisionAnchors.Clear();
 			_animNotifier = null;
 			ClearCollisionShapes();
@@ -70,21 +68,22 @@ public sealed partial class Mesh : Entity
 			_meshInstances.Clear();
 			_materials.Clear();
 			_prevResource = null;
-			if (_asset != null)
+			if (field != null)
 			{
 				Loading = true;
-				_asset.LinkTo(this);
-				_asset.ResourceLoaded += OnResourceLoaded;
-				if (_asset.IsResourceLoaded && _asset.Resource != null)
+				field.LinkTo(this);
+				field.ResourceLoaded += OnResourceLoaded;
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnResourceLoaded(_asset.Resource);
+					OnResourceLoaded(field.Resource);
 				}
 				else
 				{
-					_asset.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
-			_asset?.PropertyChanged.Connect(UpdateColor);
+
+			field?.PropertyChanged.Connect(UpdateColor);
 			OnPropertyChanged();
 		}
 	}
@@ -92,25 +91,26 @@ public sealed partial class Mesh : Entity
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use Asset instead"), CloneIgnore]
 	public int AssetID
 	{
-		get => _assetID;
+		get;
 		set
 		{
-			_assetID = value;
+			field = value;
 			CreatePTMeshAsset();
-			if (_asset != null)
+			if (Asset != null)
 			{
-				if (_asset.IsResourceLoaded && _asset.Resource != null)
+				if (Asset.IsResourceLoaded && Asset.Resource != null)
 				{
-					OnResourceLoaded(_asset.Resource);
+					OnResourceLoaded(Asset.Resource);
 				}
 				else
 				{
-					_asset.QueueLoadResource();
+					Asset.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool IncludeOffset
@@ -222,7 +222,7 @@ public sealed partial class Mesh : Entity
 		}
 	}
 
-	[ScriptProperty] public bool Loading { get; private set; } = false;
+	[ScriptProperty] public bool Loading { get; private set; }
 
 	[ScriptProperty] public PTSignal Loaded { get; } = new();
 
@@ -267,7 +267,7 @@ public sealed partial class Mesh : Entity
 
 	public override void PreDelete()
 	{
-		_asset?.PropertyChanged.Disconnect(UpdateColor);
+		Asset?.PropertyChanged.Disconnect(UpdateColor);
 		_materials.Clear();
 		_meshInstances.Clear();
 		_collisionAnchors.Clear();
@@ -280,7 +280,7 @@ public sealed partial class Mesh : Entity
 		Asset = New<PTMeshAsset>();
 		if (Asset is PTMeshAsset mesh)
 		{
-			mesh.AssetID = (uint)_assetID;
+			mesh.AssetID = (uint)AssetID;
 		}
 	}
 
@@ -773,14 +773,7 @@ public sealed partial class Mesh : Entity
 				continue;
 			}
 
-			if (bounds == null)
-			{
-				bounds = vBounds;
-			}
-			else
-			{
-				bounds = bounds.Value.Merge(vBounds);
-			}
+			bounds = bounds?.Merge(vBounds) ?? vBounds;
 		}
 
 		return bounds ?? default;
