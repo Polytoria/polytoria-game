@@ -24,8 +24,6 @@ public sealed partial class PlayerDefaults : HiddenBase
 	private bool _useStamina;
 	private float _staminaRegen;
 	private float _staminaBurn;
-	private float _accelerationFactor;
-	private float _airAccelerationFactor;
 	private bool _keepInventory;
 	private bool _useHeadTurning;
 	private bool _useBubbleChat;
@@ -198,10 +196,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public float AccelerationFactor
 	{
-		get => _accelerationFactor;
+		get;
 		set
 		{
-			_accelerationFactor = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -209,10 +207,10 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[Editable, ScriptProperty]
 	public float AirAccelerationFactor
 	{
-		get => _airAccelerationFactor;
+		get;
 		set
 		{
-			_airAccelerationFactor = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}

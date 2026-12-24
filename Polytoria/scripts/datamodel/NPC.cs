@@ -27,7 +27,6 @@ public partial class NPC : Physical
 	private Node? _seatCollisionNode;
 	private CharacterModel? _character;
 	private Dynamic? _moveTarget;
-	private bool _stopsWithoutTarget = true;
 
 	public CharacterBody3D CharBody3D = null!;
 	public const float ForwardRaycastRange = 1;
@@ -40,8 +39,6 @@ public partial class NPC : Physical
 	private float _maxHealth = 100;
 	private float _jumpPower = 36;
 	private float _walkSpeed = 16;
-	private float _accelerationFactor = -1f;
-	private float _airAccelerationFactor = -1f;
 	private PlayerMovementModeEnum _movementMode = PlayerMovementModeEnum.Default;
 	private string _displayName = "";
 	protected RayCast3D FootFwdRaycast = null!;
@@ -450,13 +447,13 @@ public partial class NPC : Physical
 	[Editable, ScriptProperty, SyncVar]
 	public float AccelerationFactor
 	{
-		get => _accelerationFactor;
+		get;
 		set
 		{
-			_accelerationFactor = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = -1f;
 
 
 	/// <summary>
@@ -465,13 +462,13 @@ public partial class NPC : Physical
 	[Editable, ScriptProperty, SyncVar]
 	public float AirAccelerationFactor
 	{
-		get => _airAccelerationFactor;
+		get;
 		set
 		{
-			_airAccelerationFactor = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = -1f;
 
 	[SyncVar, ScriptProperty]
 	public Dynamic? MoveTarget
@@ -490,13 +487,13 @@ public partial class NPC : Physical
 	[Editable, ScriptProperty, SyncVar]
 	public bool StopsWithoutTarget
 	{
-		get => _stopsWithoutTarget;
+		get;
 		set
 		{
-			_stopsWithoutTarget = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[ScriptProperty, ScriptLegacyProperty("Grounded")]
 	public bool IsOnGround => CharBody3D.IsOnFloor();
