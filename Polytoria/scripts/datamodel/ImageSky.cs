@@ -6,8 +6,6 @@ using Godot;
 using Polytoria.Attributes;
 using Polytoria.Datamodel.Resources;
 using Polytoria.Enums;
-using System;
-using Obsolete = Polytoria.Attributes.ObsoleteAttribute;
 
 namespace Polytoria.Datamodel;
 
@@ -18,40 +16,36 @@ public sealed partial class ImageSky : Sky
 	private static readonly Shader _linearShader = GD.Load<Shader>("res://resources/shaders/imagesky_linear.gdshader");
 	private static readonly Shader _nearestShader = GD.Load<Shader>("res://resources/shaders/imagesky_nearest.gdshader");
 
-	private ImageAsset? _topImage;
-	private ImageAsset? _bottomImage;
-	private ImageAsset? _leftImage;
-	private ImageAsset? _rightImage;
-	private ImageAsset? _frontImage;
-	private ImageAsset? _backImage;
 	private TextureFilterEnum _textureFilter = TextureFilterEnum.Linear;
 
 	[Editable, ScriptProperty]
 	public ImageAsset? TopImage
 	{
-		get => _topImage;
+		get;
 		set
 		{
-			if (_topImage != null && _topImage != value)
+			if (field != null && field != value)
 			{
-				_topImage.ResourceLoaded -= OnTopImageLoaded;
-				_topImage.UnlinkFrom(this);
+				field.ResourceLoaded -= OnTopImageLoaded;
+				field.UnlinkFrom(this);
 			}
-			_topImage = value;
+
+			field = value;
 			OnTopImageLoaded(null);
-			if (_topImage != null)
+			if (field != null)
 			{
-				_topImage.LinkTo(this);
-				_topImage.ResourceLoaded += OnTopImageLoaded;
-				if (_topImage.IsResourceLoaded && _topImage.Resource != null)
+				field.LinkTo(this);
+				field.ResourceLoaded += OnTopImageLoaded;
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnTopImageLoaded(_topImage.Resource);
+					OnTopImageLoaded(field.Resource);
 				}
 				else
 				{
-					_topImage.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -59,29 +53,31 @@ public sealed partial class ImageSky : Sky
 	[Editable, ScriptProperty]
 	public ImageAsset? BottomImage
 	{
-		get => _bottomImage;
+		get;
 		set
 		{
-			if (_bottomImage != null && _bottomImage != value)
+			if (field != null && field != value)
 			{
-				_bottomImage.ResourceLoaded -= OnBottomImageLoaded;
-				_bottomImage.UnlinkFrom(this);
+				field.ResourceLoaded -= OnBottomImageLoaded;
+				field.UnlinkFrom(this);
 			}
-			_bottomImage = value;
+
+			field = value;
 			OnBottomImageLoaded(null);
-			if (_bottomImage != null)
+			if (field != null)
 			{
-				_bottomImage.LinkTo(this);
-				_bottomImage.ResourceLoaded += OnBottomImageLoaded;
-				if (_bottomImage.IsResourceLoaded && _bottomImage.Resource != null)
+				field.LinkTo(this);
+				field.ResourceLoaded += OnBottomImageLoaded;
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnBottomImageLoaded(_bottomImage.Resource);
+					OnBottomImageLoaded(field.Resource);
 				}
 				else
 				{
-					_bottomImage.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -89,29 +85,31 @@ public sealed partial class ImageSky : Sky
 	[Editable, ScriptProperty]
 	public ImageAsset? LeftImage
 	{
-		get => _leftImage;
+		get;
 		set
 		{
-			if (_leftImage != null && _leftImage != value)
+			if (field != null && field != value)
 			{
-				_leftImage.ResourceLoaded -= OnLeftImageLoaded;
-				_leftImage.UnlinkFrom(this);
+				field.ResourceLoaded -= OnLeftImageLoaded;
+				field.UnlinkFrom(this);
 			}
-			_leftImage = value;
+
+			field = value;
 			OnLeftImageLoaded(null);
-			if (_leftImage != null)
+			if (field != null)
 			{
-				_leftImage.LinkTo(this);
-				_leftImage.ResourceLoaded += OnLeftImageLoaded;
-				if (_leftImage.IsResourceLoaded && _leftImage.Resource != null)
+				field.LinkTo(this);
+				field.ResourceLoaded += OnLeftImageLoaded;
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnLeftImageLoaded(_leftImage.Resource);
+					OnLeftImageLoaded(field.Resource);
 				}
 				else
 				{
-					_leftImage.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -119,29 +117,31 @@ public sealed partial class ImageSky : Sky
 	[Editable, ScriptProperty]
 	public ImageAsset? RightImage
 	{
-		get => _rightImage;
+		get;
 		set
 		{
-			if (_rightImage != null && _rightImage != value)
+			if (field != null && field != value)
 			{
-				_rightImage.ResourceLoaded -= OnRightImageLoaded;
-				_rightImage.UnlinkFrom(this);
+				field.ResourceLoaded -= OnRightImageLoaded;
+				field.UnlinkFrom(this);
 			}
-			_rightImage = value;
+
+			field = value;
 			OnRightImageLoaded(null);
-			if (_rightImage != null)
+			if (field != null)
 			{
-				_rightImage.LinkTo(this);
-				_rightImage.ResourceLoaded += OnRightImageLoaded;
-				if (_rightImage.IsResourceLoaded && _rightImage.Resource != null)
+				field.LinkTo(this);
+				field.ResourceLoaded += OnRightImageLoaded;
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnRightImageLoaded(_rightImage.Resource);
+					OnRightImageLoaded(field.Resource);
 				}
 				else
 				{
-					_rightImage.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -149,29 +149,31 @@ public sealed partial class ImageSky : Sky
 	[Editable, ScriptProperty]
 	public ImageAsset? FrontImage
 	{
-		get => _frontImage;
+		get;
 		set
 		{
-			if (_frontImage != null && _frontImage != value)
+			if (field != null && field != value)
 			{
-				_frontImage.ResourceLoaded -= OnFrontImageLoaded;
-				_frontImage.UnlinkFrom(this);
+				field.ResourceLoaded -= OnFrontImageLoaded;
+				field.UnlinkFrom(this);
 			}
-			_frontImage = value;
+
+			field = value;
 			OnFrontImageLoaded(null);
-			if (_frontImage != null)
+			if (field != null)
 			{
-				_frontImage.LinkTo(this);
-				_frontImage.ResourceLoaded += OnFrontImageLoaded;
-				if (_frontImage.IsResourceLoaded && _frontImage.Resource != null)
+				field.LinkTo(this);
+				field.ResourceLoaded += OnFrontImageLoaded;
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnFrontImageLoaded(_frontImage.Resource);
+					OnFrontImageLoaded(field.Resource);
 				}
 				else
 				{
-					_frontImage.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -179,29 +181,31 @@ public sealed partial class ImageSky : Sky
 	[Editable, ScriptProperty]
 	public ImageAsset? BackImage
 	{
-		get => _backImage;
+		get;
 		set
 		{
-			if (_backImage != null && _backImage != value)
+			if (field != null && field != value)
 			{
-				_backImage.ResourceLoaded -= OnBackImageLoaded;
-				_backImage.UnlinkFrom(this);
+				field.ResourceLoaded -= OnBackImageLoaded;
+				field.UnlinkFrom(this);
 			}
-			_backImage = value;
+
+			field = value;
 			OnBackImageLoaded(null);
-			if (_backImage != null)
+			if (field != null)
 			{
-				_backImage.LinkTo(this);
-				_backImage.ResourceLoaded += OnBackImageLoaded;
-				if (_backImage.IsResourceLoaded && _backImage.Resource != null)
+				field.LinkTo(this);
+				field.ResourceLoaded += OnBackImageLoaded;
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnBackImageLoaded(_backImage.Resource);
+					OnBackImageLoaded(field.Resource);
 				}
 				else
 				{
-					_backImage.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -333,12 +337,12 @@ public sealed partial class ImageSky : Sky
 
 	private void ApplyTextures()
 	{
-		_mat.SetShaderParameter("top", (Texture2D?)(_topImage?.Resource) ?? _empty);
-		_mat.SetShaderParameter("bottom", (Texture2D?)(_bottomImage?.Resource) ?? _empty);
-		_mat.SetShaderParameter("left", (Texture2D?)(_leftImage?.Resource) ?? _empty);
-		_mat.SetShaderParameter("right", (Texture2D?)(_rightImage?.Resource) ?? _empty);
-		_mat.SetShaderParameter("front", (Texture2D?)(_frontImage?.Resource) ?? _empty);
-		_mat.SetShaderParameter("back", (Texture2D?)(_backImage?.Resource) ?? _empty);
+		_mat.SetShaderParameter("top", (Texture2D?)(TopImage?.Resource) ?? _empty);
+		_mat.SetShaderParameter("bottom", (Texture2D?)(BottomImage?.Resource) ?? _empty);
+		_mat.SetShaderParameter("left", (Texture2D?)(LeftImage?.Resource) ?? _empty);
+		_mat.SetShaderParameter("right", (Texture2D?)(RightImage?.Resource) ?? _empty);
+		_mat.SetShaderParameter("front", (Texture2D?)(FrontImage?.Resource) ?? _empty);
+		_mat.SetShaderParameter("back", (Texture2D?)(BackImage?.Resource) ?? _empty);
 	}
 
 	public override void Init()
