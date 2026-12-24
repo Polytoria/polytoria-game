@@ -294,7 +294,7 @@ public sealed partial class Image3D : Dynamic
 	// Updates _material.Transparency depending on _color.A
 	private void UpdateMaterialTransparency()
 	{
-		_material.Transparency = (_color.A == 1)
+		_material.Transparency = _color.A == 1
 			? _transparencyType
 			: BaseMaterial3D.TransparencyEnum.Alpha;
 	}
