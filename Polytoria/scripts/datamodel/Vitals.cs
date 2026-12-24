@@ -13,56 +13,55 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class Vitals : Instance
 {
-	private float _maxHealth = 100;
-	private float _health = 100;
-	private bool _isdead = false;
+	private bool _isdead;
 
 	[ScriptProperty]
-	public PTSignal<float, float> HealthChanged { get; private set; } = new();
+	public PTSignal<float, float> HealthChanged { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<float, float> MaxHealthChanged { get; private set; } = new();
+	public PTSignal<float, float> MaxHealthChanged { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal Died { get; private set; } = new();
+	public PTSignal Died { get; } = new();
 
 	[Editable, ScriptProperty]
 	public float Health
 	{
-		get => _health;
+		get;
 		set
 		{
-			float oldHealth = _health;
-			_health = Mathf.Min(value, MaxHealth);
-			if (_health <= 0 && !IsDead)
+			float oldHealth = field;
+			field = Mathf.Min(value, MaxHealth);
+			if (field <= 0 && !IsDead)
 			{
 				_isdead = true;
 				Died.Invoke();
 			}
+
 			OnPropertyChanged();
-			if (_health != oldHealth)
+			if (field != oldHealth)
 			{
-				HealthChanged.Invoke(_health, oldHealth);
+				HealthChanged.Invoke(field, oldHealth);
 			}
 		}
-	}
+	} = 100;
 
 	[Editable, ScriptProperty]
 	public float MaxHealth
 	{
-		get => _maxHealth;
+		get;
 		set
 		{
-			float oldMaxHealth = _maxHealth;
-			_maxHealth = value;
+			float oldMaxHealth = field;
+			field = value;
 			if (Health > value) Health = value;
 			OnPropertyChanged();
-			if (_maxHealth != oldMaxHealth)
+			if (field != oldMaxHealth)
 			{
-				HealthChanged.Invoke(_maxHealth, oldMaxHealth);
+				HealthChanged.Invoke(field, oldMaxHealth);
 			}
 		}
-	}
+	} = 100;
 
 	[Editable, ScriptProperty, SyncVar]
 	public bool IsDead
