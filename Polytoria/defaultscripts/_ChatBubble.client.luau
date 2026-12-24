@@ -21,7 +21,14 @@ if cam then
 		cb.Visible = false
 	end)
 	cam.FirstPersonExited:Connect(function()
-		cb.Visible = true
+		cb.Visible = lp.ChatBubbleVisible
 	end)
 end
 
+lp.PropertyChanged:Connect(function(prop)
+	if prop == "ChatBubbleVisible" then
+		cb.Visible = lp.ChatBubbleVisible and not (cam and cam.IsFirstPerson)
+	end
+end)
+
+cb.Visible = lp.ChatBubbleVisible and not (cam and cam.IsFirstPerson)
