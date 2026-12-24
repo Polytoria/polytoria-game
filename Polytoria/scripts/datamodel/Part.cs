@@ -13,7 +13,6 @@ namespace Polytoria.Datamodel;
 public partial class Part : Entity
 {
 	private CollisionShape3D _collider = null!;
-	private ShapeEnum _shape;
 
 	internal Shape3D ColliderShape => _collider.Shape;
 	public event Action? ShapeChanged;
@@ -82,21 +81,22 @@ public partial class Part : Entity
 	[Editable, ScriptProperty, DefaultValue(ShapeEnum.Brick)]
 	public ShapeEnum Shape
 	{
-		get => _shape;
+		get;
 		set
 		{
-			if (_shape == value)
+			if (field == value)
 			{
 				return;
 			}
 
-			_shape = value;
+			field = value;
 
 			ShapeChanged?.Invoke();
 			if (IsPropReady)
 			{
 				UpdateShape();
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -159,7 +159,7 @@ public partial class Part : Entity
 	internal void UpdateShape()
 	{
 		if (_collider == null) return;
-		(_, Shape3D shape) = Globals.LoadShape(_shape.ToString());
+		(_, Shape3D shape) = Globals.LoadShape(Shape.ToString());
 		_collider.Shape = shape;
 		PostCollisionShapeUpdate(_collider);
 	}
