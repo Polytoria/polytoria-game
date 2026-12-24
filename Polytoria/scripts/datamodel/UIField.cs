@@ -193,7 +193,9 @@ public partial class UIField : Instance
 	[ScriptProperty] public bool IsVisibleInTree => NodeControl.IsVisibleInTree();
 
 	internal bool IsParentedToUI;
+#if CREATOR
 	internal bool IsParentedToCreatorGUI;
+#endif
 
 	private Rect2 _oldRect;
 	private bool _oldVisible;

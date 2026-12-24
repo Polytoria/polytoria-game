@@ -55,7 +55,7 @@ public partial class Marker3D : Dynamic
 		{
 			field = value;
 #if !CREATOR
-			_meshInstance.Visible = _visible;
+			_meshInstance.Visible = value;
 #endif
 			RenderGizmo();
 		}

@@ -305,7 +305,7 @@ public partial class UILabel : UIView
 
 	public override void Init()
 	{
-		Services.FilterService.Loaded += RefreshDisplayText;;
+		Services.FilterService.Loaded += RefreshDisplayText; ;
 		GDNode.AddChild(_label, @internal: Node.InternalMode.Front);
 		GDNode.AddChild(_richLabel, @internal: Node.InternalMode.Front);
 		_richLabel.Text = "";
