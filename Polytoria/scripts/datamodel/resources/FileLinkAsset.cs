@@ -29,11 +29,6 @@ public partial class FileLinkAsset : BaseAsset
 
 	public string? LinkedPath => Root.IO.GetPathFromID(LinkedID);
 
-	public override void Init()
-	{
-		base.Init();
-	}
-
 	public byte[]? ReadFile()
 	{
 		if (string.IsNullOrWhiteSpace(LinkedID)) return null;

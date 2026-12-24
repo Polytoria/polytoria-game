@@ -14,7 +14,7 @@ public partial class PTImageAsset : ImageAsset
 	[ScriptMethod]
 	public static PTImageAsset FromID([ScriptingCaller] Script caller, uint id)
 	{
-		PTImageAsset asset = (PTImageAsset)NetworkedObject.NewFromScript(caller, "PTImageAsset")!;
+		PTImageAsset asset = (PTImageAsset)NewFromScript(caller, "PTImageAsset")!;
 		asset.ImageID = id;
 		return asset;
 	}

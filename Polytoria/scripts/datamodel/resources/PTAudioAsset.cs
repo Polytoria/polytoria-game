@@ -13,7 +13,7 @@ public partial class PTAudioAsset : AudioAsset
 	[ScriptMethod]
 	public static PTAudioAsset FromID([ScriptingCaller] Script caller, uint id)
 	{
-		PTAudioAsset asset = (PTAudioAsset)NetworkedObject.NewFromScript(caller, "PTAudioAsset")!;
+		PTAudioAsset asset = (PTAudioAsset)NewFromScript(caller, "PTAudioAsset")!;
 		asset.AudioID = id;
 		return asset;
 	}

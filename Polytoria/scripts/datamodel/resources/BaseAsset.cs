@@ -17,10 +17,10 @@ public partial class BaseAsset : NetworkedObject
 	public List<NetworkedObject> LinkedTo = [];
 
 	private static readonly List<Type> _allDerivedTypes = [];
-	internal bool PendingDeletion = false;
+	internal bool PendingDeletion;
 
 	[Export]
-	public int LinkCount = 0;
+	public int LinkCount;
 
 	private Timer? _timer;
 
@@ -45,7 +45,7 @@ public partial class BaseAsset : NetworkedObject
 			UnlinkFrom(obj);
 		};
 
-		if (Root != null && Root.Network != null)
+		if (Root is { Network: not null })
 		{
 			if (Root.Network.IsServer || !ExistInNetwork)
 			{

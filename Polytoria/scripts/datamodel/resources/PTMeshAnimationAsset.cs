@@ -14,7 +14,7 @@ public partial class PTMeshAnimationAsset : MeshAnimationAsset
 	[ScriptMethod]
 	public static PTMeshAnimationAsset FromID([ScriptingCaller] Script caller, uint id)
 	{
-		PTMeshAnimationAsset asset = (PTMeshAnimationAsset)NetworkedObject.NewFromScript(caller, "PTMeshAnimationAsset")!;
+		PTMeshAnimationAsset asset = (PTMeshAnimationAsset)NewFromScript(caller, "PTMeshAnimationAsset")!;
 		asset.AssetID = id;
 		return asset;
 	}
