@@ -58,8 +58,8 @@ public partial class Seat : Part
 		}
 	}
 
-	[ScriptProperty] public PTSignal<NPC> Sat { get; private set; } = new();
-	[ScriptProperty] public PTSignal<NPC> Vacated { get; private set; } = new();
+	[ScriptProperty] public PTSignal<NPC> Sat { get; } = new();
+	[ScriptProperty] public PTSignal<NPC> Vacated { get; } = new();
 
 	public override void Init()
 	{

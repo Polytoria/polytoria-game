@@ -28,7 +28,7 @@ public sealed partial class AchievementsService : Instance
 	private int _requestsThisMinute = 0;
 	private int _currentMinute = 0;
 
-	[ScriptProperty] public PTSignal<int> GotAchievement { get; private set; } = new();
+	[ScriptProperty] public PTSignal<int> GotAchievement { get; } = new();
 
 	[Editable, ScriptProperty]
 	public bool UseAchievementSound

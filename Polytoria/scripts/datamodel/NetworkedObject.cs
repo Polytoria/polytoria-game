@@ -248,7 +248,7 @@ public partial class NetworkedObject : IScriptObject
 	public event Action? NetPropertiesReady;
 	public event Action? Deleted;
 
-	[ScriptProperty] public PTSignal<string> PropertyChanged { get; private set; } = new();
+	[ScriptProperty] public PTSignal<string> PropertyChanged { get; } = new();
 	[ScriptProperty] public PTSignal Renamed { get; } = new();
 
 	[ScriptProperty, CloneIgnore, SaveIgnore]

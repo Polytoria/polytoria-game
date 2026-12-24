@@ -67,7 +67,7 @@ public sealed partial class World : Instance
 
 	[Attributes.Obsolete("Use 'Hooks.Updated' instead.")]
 	[ScriptProperty]
-	public PTSignal<double> Rendered { get; private set; } = new();
+	public PTSignal<double> Rendered { get; } = new();
 
 	[ScriptProperty]
 	public bool IsLocalTest => _worldID == 0;

@@ -65,11 +65,11 @@ public partial class Physical : Dynamic
 	public List<CollisionShape3D> CollisionRootShapes = [];
 	private readonly HashSet<CollisionShape3D> _pendingAreaShapes = [];
 
-	[ScriptProperty] public PTSignal<Physical> Touched { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Physical> TouchEnded { get; private set; } = new();
+	[ScriptProperty] public PTSignal<Physical> Touched { get; } = new();
+	[ScriptProperty] public PTSignal<Physical> TouchEnded { get; } = new();
 	[ScriptProperty] public PTSignal MouseEnter { get; } = new();
 	[ScriptProperty] public PTSignal MouseExit { get; } = new();
-	[ScriptProperty] public PTSignal<Player> Clicked { get; private set; } = new();
+	[ScriptProperty] public PTSignal<Player> Clicked { get; } = new();
 
 	public event Action<CollisionShape3D>? CollisionShapeAdded;
 	public event Action<CollisionShape3D>? CollisionShapeRemoved;

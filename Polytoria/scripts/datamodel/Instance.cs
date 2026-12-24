@@ -375,12 +375,12 @@ public partial class Instance : NetworkedObject
 
 	public bool IsInTemporary => IsDescendantOfClass<Temporary>();
 
-	[ScriptProperty] public PTSignal<Instance> ChildAdded { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Instance> ChildRemoved { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Instance> ChildDeleting { get; private set; } = new();
-	[ScriptProperty] public PTSignal<Instance> ChildDeleted { get; private set; } = new();
-	[ScriptProperty] public PTSignal<string> TagAdded { get; private set; } = new();
-	[ScriptProperty] public PTSignal<string> TagRemoved { get; private set; } = new();
+	[ScriptProperty] public PTSignal<Instance> ChildAdded { get; } = new();
+	[ScriptProperty] public PTSignal<Instance> ChildRemoved { get; } = new();
+	[ScriptProperty] public PTSignal<Instance> ChildDeleting { get; } = new();
+	[ScriptProperty] public PTSignal<Instance> ChildDeleted { get; } = new();
+	[ScriptProperty] public PTSignal<string> TagAdded { get; } = new();
+	[ScriptProperty] public PTSignal<string> TagRemoved { get; } = new();
 
 	internal void AddLegacyNameToParent()
 	{

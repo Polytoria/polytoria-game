@@ -78,22 +78,22 @@ public sealed partial class Player : NPC
 	internal APIUserInfo? UserInfo { get; private set; }
 
 	[ScriptProperty]
-	public PTSignal<string> Chatted { get; private set; } = new();
+	public PTSignal<string> Chatted { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<Stat, object?> StatChanged { get; private set; } = new();
+	public PTSignal<Stat, object?> StatChanged { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<Team?> TeamChanged { get; private set; } = new();
+	public PTSignal<Team?> TeamChanged { get; } = new();
 
 	[ScriptProperty]
 	public PTSignal Respawned { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<Physical> Grabbed { get; private set; } = new();
+	public PTSignal<Physical> Grabbed { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<Physical> Ungrabbed { get; private set; } = new();
+	public PTSignal<Physical> Ungrabbed { get; } = new();
 
 	[SyncVar, ScriptProperty]
 	public int UserID

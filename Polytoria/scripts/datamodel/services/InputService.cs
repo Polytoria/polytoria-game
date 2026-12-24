@@ -95,16 +95,16 @@ public sealed partial class InputService : Instance
 	internal bool OverrideMousePos { get; set; }
 	internal Vector2 OverrideMousePosTo { get; set; }
 
-	[ScriptProperty] public PTSignal<Vector2> MouseMoved { get; private set; } = new();
+	[ScriptProperty] public PTSignal<Vector2> MouseMoved { get; } = new();
 
 	[ScriptProperty] public PTSignal GameFocused { get; } = new();
 	[ScriptProperty] public PTSignal GameUnfocused { get; } = new();
 	[ScriptProperty] public PTSignal GamepadConnected { get; } = new();
 	[ScriptProperty] public PTSignal GamepadDisconnected { get; } = new();
 
-	[ScriptProperty] public PTSignal<KeyCodeEnum, bool> KeyDown { get; private set; } = new();
-	[ScriptProperty] public PTSignal<KeyCodeEnum, bool> KeyUp { get; private set; } = new();
-	[ScriptProperty] public PTSignal<KeyCodeEnum, float> AxisValueChanged { get; private set; } = new();
+	[ScriptProperty] public PTSignal<KeyCodeEnum, bool> KeyDown { get; } = new();
+	[ScriptProperty] public PTSignal<KeyCodeEnum, bool> KeyUp { get; } = new();
+	[ScriptProperty] public PTSignal<KeyCodeEnum, float> AxisValueChanged { get; } = new();
 	[ScriptLegacyProperty("KeyDown")] public PTSignal LegacyKeyDown { get; } = new();
 	[ScriptLegacyProperty("KeyUp")] public PTSignal LegacyKeyUp { get; } = new();
 
