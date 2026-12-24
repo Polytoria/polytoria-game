@@ -21,10 +21,10 @@ namespace Polytoria.Datamodel;
 [Abstract]
 public partial class Script : Instance
 {
-	public bool Ran = false;
+	public bool Ran;
 
-	internal Scripting.Luau.LuaState? LuauState;
-	internal Scripting.Luau.LuaState? LuauMainThread;
+	internal LuaState? LuauState;
+	internal LuaState? LuauMainThread;
 	internal int? LuauStateRef;
 	internal int? LuauMainThreadRef;
 	internal bool LuauActive;
@@ -34,27 +34,25 @@ public partial class Script : Instance
 	public byte[]? Bytecode { get; internal set; }
 
 	internal readonly Dictionary<object, int> LuauUserdataCache = [];
-	internal readonly HashSet<Scripting.Luau.LuaObject> LuauObjectCache = [];
+	internal readonly HashSet<LuaObject> LuauObjectCache = [];
 	internal readonly HashSet<IntPtr> LuauFunctionPointers = [];
 	internal readonly HashSet<int> LuauFunctionReferences = [];
 	internal readonly HashSet<int> LuauThreadReferences = [];
-	internal readonly Stack<(Scripting.Luau.LuaState Thread, int Ref)> LuauIdleThreads = [];
+	internal readonly Stack<(LuaState Thread, int Ref)> LuauIdleThreads = [];
 	internal readonly HashSet<IntPtr> LuauRentedThreads = [];
 	internal Task? LuauUpdateTask;
 	internal Task? LuauFixedUpdateTask;
 
-	private FileLinkAsset? _linkedFile;
-
-	private bool _isErrorSignaled = false;
+	private bool _isErrorSignaled;
 
 	[Editable(IsHidden = true), NoSync, CloneInclude, SaveIgnore]
 	public string Source
 	{
 		get
 		{
-			if (_linkedFile != null)
+			if (LinkedScript != null)
 			{
-				byte[]? data = _linkedFile.ReadFile();
+				byte[]? data = LinkedScript.ReadFile();
 				if (data != null)
 				{
 					return data.GetStringFromUtf8();
@@ -69,10 +67,7 @@ public partial class Script : Instance
 	[Editable, ScriptProperty]
 	public bool IsEnabled
 	{
-		get
-		{
-			return field;
-		}
+		get;
 		set
 		{
 			field = value;
@@ -93,24 +88,21 @@ public partial class Script : Instance
 	[Editable, NoSync, CloneInclude, SaveInclude]
 	public FileLinkAsset? LinkedScript
 	{
-		get => _linkedFile;
+		get;
 		set
 		{
-			if (_linkedFile != null && _linkedFile != value)
+			if (field != null && field != value)
 			{
-				_linkedFile.UnlinkFrom(this);
+				field.UnlinkFrom(this);
 			}
-			_linkedFile = value;
-			_linkedFile?.LinkTo(this);
+
+			field = value;
+			field?.LinkTo(this);
 		}
 	}
 
 	[Editable]
-	public bool Compatibility
-	{
-		get;
-		set { field = value; }
-	} = false;
+	public bool Compatibility { get; set; } = false;
 
 	/// <summary>
 	/// Determine if this script should execute
@@ -179,18 +171,16 @@ public partial class Script : Instance
 	{
 		base.Process(delta);
 		if (!ShouldContinue) return;
-		if (LanguageProvider == null) return;
 
-		LanguageProvider.CallUpdate(this, delta);
+		LanguageProvider?.CallUpdate(this, delta);
 	}
 
 	public override void PhysicsProcess(double delta)
 	{
 		base.PhysicsProcess(delta);
 		if (!ShouldContinue) return;
-		if (LanguageProvider == null) return;
 
-		LanguageProvider.CallFixedUpdate(this, delta);
+		LanguageProvider?.CallFixedUpdate(this, delta);
 	}
 
 	public override void HiddenChanged(bool to)
@@ -223,18 +213,12 @@ public partial class Script : Instance
 
 	internal string CreateLuaFileName()
 	{
-		if (this is ServerScript)
+		return this switch
 		{
-			return $"{Name}.server.luau";
-		}
-		else if (this is ClientScript)
-		{
-			return $"{Name}.client.luau";
-		}
-		else
-		{
-			return $"{Name}.luau";
-		}
+			ServerScript => $"{Name}.server.luau",
+			ClientScript => $"{Name}.client.luau",
+			_ => $"{Name}.luau"
+		};
 	}
 
 	[ScriptMethod(Permissions = ScriptPermissionFlags.IOWrite)]
