@@ -92,7 +92,7 @@ public abstract partial class Entity : RigidBody
 		switch (propertyName)
 		{
 			case "Size":
-				OnPropertyChanged("Volume");
+				OnPropertyChanged(nameof(Volume));
 				break;
 			case "Volume":
 				if (_lastVolume < 0)
@@ -105,7 +105,7 @@ public abstract partial class Entity : RigidBody
 				_lastVolume = vol;
 				break;
 			case "Mass":
-				OnPropertyChanged("Density");
+				OnPropertyChanged(nameof(Density));
 				break;
 		}
 	}

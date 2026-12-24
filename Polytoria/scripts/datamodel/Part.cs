@@ -102,7 +102,7 @@ public partial class Part : Entity
 			}
 			OnPropertyChanged();
 
-			OnPropertyChanged("Volume");
+			OnPropertyChanged(nameof(Volume));
 		}
 	}
 

@@ -21,8 +21,6 @@ public sealed partial class VariantProperty : Control, IProperty<Variant>
 	[Export] private Control _controlNode = null!;
 	private Control? _valueNode;
 
-	private bool _editable = true;
-
 	public Variant Value
 	{
 		get => _value;
@@ -35,13 +33,13 @@ public sealed partial class VariantProperty : Control, IProperty<Variant>
 
 	public bool Editable
 	{
-		get => _editable;
+		get;
 		set
 		{
-			_editable = value;
+			field = value;
 			RefreshEditability();
 		}
-	}
+	} = true;
 
 	public void RefreshEditability()
 	{
