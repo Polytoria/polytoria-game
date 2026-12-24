@@ -40,6 +40,17 @@ public sealed partial class GamepadKeyCodeProperty : OptionButton, IProperty<Key
 		}
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			if (!IsNodeReady()) return;
+			Disabled = !value;
+		}
+	} = true;
+
 	public void Refresh()
 	{
 		Selected = GetItemIndex((int)Value);

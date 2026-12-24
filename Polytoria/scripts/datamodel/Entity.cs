@@ -73,9 +73,47 @@ public abstract partial class Entity : RigidBody
 		}
 	}
 
+	[VisibleProperty, ScriptProperty]
+	public virtual float Volume => 1;
+
+	[Editable, ScriptProperty, SaveIgnore]
+	public float Density
+	{
+		get => Mass / Volume;
+		set
+		{
+			Mass = value * Volume;
+		}
+	}
+
+	private float _lastVolume = -1;
+	private void PropertyChangedListener(string propertyName)
+	{
+		switch (propertyName)
+		{
+			case "Size":
+				OnPropertyChanged(nameof(Volume));
+				break;
+			case "Volume":
+				if (_lastVolume < 0)
+				{
+					_lastVolume = Volume;
+					break;
+				}
+				float vol = Volume;
+				Mass *= vol / _lastVolume;
+				_lastVolume = vol;
+				break;
+			case "Mass":
+				OnPropertyChanged(nameof(Density));
+				break;
+		}
+	}
+
 	public override void Init()
 	{
 		base.Init();
+		PropertyChanged.Connect(PropertyChangedListener);
 		UpdateCamLayer();
 	}
 

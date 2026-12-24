@@ -44,6 +44,23 @@ public sealed partial class UIScaleProperty : HBoxContainer, IProperty<UIScale>
 		_scale.SetValueNoSignal(value.Scale * 100f);
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			RefreshEditability();
+		}
+	} = true;
+
+	public void RefreshEditability()
+	{
+		if (!IsNodeReady()) return;
+		_offset.Editable = Editable;
+		_scale.Editable = Editable;
+	}
+
 	public override void _Ready()
 	{
 		_offset = GetNode<SpinBox>("Offset");
@@ -62,5 +79,6 @@ public sealed partial class UIScaleProperty : HBoxContainer, IProperty<UIScale>
 		};
 
 		Refresh();
+		RefreshEditability();
 	}
 }

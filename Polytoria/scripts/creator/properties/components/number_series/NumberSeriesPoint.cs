@@ -19,6 +19,19 @@ public partial class NumberSeriesPoint : Control
 
 	public float OffsetValue;
 	public float Value;
+
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			_percentageBox.Editable = value;
+			_valueBox.Editable = value;
+			_deleteButton.Disabled = !value;
+		}
+	} = true;
+
 	public override void _Ready()
 	{
 		_percentageBox.ValueChanged += val =>

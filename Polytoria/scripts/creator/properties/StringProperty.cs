@@ -42,6 +42,17 @@ public sealed partial class StringProperty : LineEdit, IProperty<string>
 		Text = Value;
 	}
 
+	public new bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			if (!IsNodeReady()) return;
+			base.Editable = value;
+		}
+	} = true;
+
 	public override void _Ready()
 	{
 		Refresh();

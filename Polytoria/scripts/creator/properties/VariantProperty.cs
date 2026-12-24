@@ -31,6 +31,26 @@ public sealed partial class VariantProperty : Control, IProperty<Variant>
 		}
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			RefreshEditability();
+		}
+	} = true;
+
+	public void RefreshEditability()
+	{
+		if (!IsNodeReady()) return;
+		_variantEnumNode.Disabled = !Editable;
+		if (_valueNode is IProperty prop)
+		{
+			prop.Editable = Editable;
+		}
+	}
+
 	public Type PropertyType { get; set; } = null!;
 
 	public event Action<object?>? ValueChanged;
@@ -94,6 +114,7 @@ public sealed partial class VariantProperty : Control, IProperty<Variant>
 		}
 
 		Refresh();
+		RefreshEditability();
 	}
 
 	private void OnInnerValueChanged(object? inner)

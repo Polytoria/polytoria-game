@@ -53,6 +53,17 @@ public sealed partial class InstanceProperty : Button, IProperty<Instance?>
 		base._Pressed();
 	}
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			if (!IsNodeReady()) return;
+			Disabled = !value;
+		}
+	} = true;
+
 	public void Refresh()
 	{
 		Text = _value?.Name ?? "<null>";

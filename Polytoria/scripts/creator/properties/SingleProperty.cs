@@ -43,6 +43,17 @@ public sealed partial class SingleProperty : SpinBox, IProperty<float>
 		SetValueNoSignal(Value);
 	}
 
+	public new bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			if (!IsNodeReady()) return;
+			base.Editable = value;
+		}
+	} = true;
+
 	public override void _Ready()
 	{
 		Refresh();

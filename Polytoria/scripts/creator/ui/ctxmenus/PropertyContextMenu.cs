@@ -15,12 +15,20 @@ public partial class PropertyContextMenu : ContextMenu
 	public override void _Ready()
 	{
 		base._Ready();
+
 		AddIconItem("copy", "Copy Property", 1);
 		AddIconItem("clipboard", "Paste Property", 2);
 		AddIconItem("", "Copy Property Name", 3);
 
-		// Disable paste if no clipboard, or is not the same type
-		SetItemDisabled(GetItemIndex(2), CreatorService.Clipboard.PropertyClipboard == null || CreatorService.Clipboard.PropertyClipboard.GetType() != Target.Property.PropertyType);
+		// Disable paste if...
+		SetItemDisabled(GetItemIndex(2),
+			// ...no clipboard, or...
+			CreatorService.Clipboard.PropertyClipboard == null ||
+			// ...is not the same type, or...
+			CreatorService.Clipboard.PropertyClipboard.GetType() != Target.Property.PropertyType ||
+			// ...is read-only
+			!Target.PropertyPair.Editable
+		);
 
 		IdPressed += OnIdPressed;
 	}

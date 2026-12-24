@@ -23,6 +23,18 @@ public partial class ColorSeriesPoint : Control
 	public float OffsetValue;
 	public Color ColorValue;
 
+	public bool Editable
+	{
+		get;
+		set
+		{
+			field = value;
+			_percentageBox.Editable = value;
+			_colorButton.Disabled = !value;
+			_deleteButton.Disabled = !value;
+		}
+	} = true;
+
 	public override void _Ready()
 	{
 		_percentageBox.ValueChanged += val =>
