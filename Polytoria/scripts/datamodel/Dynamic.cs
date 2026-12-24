@@ -48,7 +48,6 @@ public partial class Dynamic : Instance
 	private bool _locked;
 	private bool _isFirstUpdate = true;
 	private bool _isDirty = false;
-	private bool _visible = true;
 
 	private static readonly HashSet<Dynamic> _pendingTransforms = [];
 	private bool _pendingSyncToNet;
@@ -208,14 +207,14 @@ public partial class Dynamic : Instance
 	[Editable, ScriptProperty]
 	public bool Visible
 	{
-		get => _visible;
+		get;
 		set
 		{
-			_visible = value;
+			field = value;
 			OnVisibleChanged(value);
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable(IsHidden = true), ScriptProperty, DefaultValue(false)]
 	public bool Locked
