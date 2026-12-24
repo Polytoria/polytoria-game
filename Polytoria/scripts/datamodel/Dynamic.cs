@@ -924,11 +924,9 @@ public partial class Dynamic : Instance
 		SetLocalTransform(new Transform3D(t.Basis, to * GetParentScale()));
 	}
 
-	internal Transform3D GetGlobalTransform()
-	{
-		var t = GDNode3D.GlobalTransform;
-		return t * Transform3D.Identity.Scaled(NodeSize);
-	}
+	internal Transform3D GetUnscaledGlobalTransform() => GDNode3D.GlobalTransform;
+
+	internal Transform3D GetGlobalTransform() => GetUnscaledGlobalTransform() * Transform3D.Identity.Scaled(NodeSize);
 
 	internal Transform3D GetLocalTransform()
 	{
