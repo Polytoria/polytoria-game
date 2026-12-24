@@ -72,7 +72,6 @@ public sealed partial class Player : NPC
 	private Physical? _mouseHoveringOn;
 	private Physical? _grabbing;
 	private float? _climbSpeedOverride;
-	private bool _autoStopClimbing = true;
 
 	private Vector3 DefaultSpawnLocation = new(0, 5, 0);
 	internal event Action<APIUserInfo>? UserInfoReady;
@@ -112,10 +111,10 @@ public sealed partial class Player : NPC
 	public PTSignal<Physical> Ungrabbed { get; private set; } = new();
 
 	[ScriptProperty]
-	public PTSignal<RigidBody> ClimbStart { get; private set; } = new();
+	public PTSignal<RigidBody> ClimbStart { get; } = new();
 
 	[ScriptProperty]
-	public PTSignal<RigidBody> ClimbEnd { get; private set; } = new();
+	public PTSignal<RigidBody> ClimbEnd { get; } = new();
 
 	[SyncVar, ScriptProperty]
 	public int UserID
@@ -331,13 +330,13 @@ public sealed partial class Player : NPC
 	[ScriptProperty]
 	public bool AutoStopClimbing
 	{
-		get => _autoStopClimbing;
+		get;
 		set
 		{
-			_autoStopClimbing = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[ScriptProperty]
 	public Physical? Grabbing => _grabbing;
