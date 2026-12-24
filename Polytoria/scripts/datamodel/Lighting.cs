@@ -56,11 +56,6 @@ public sealed partial class Lighting : Instance
 		base.Init();
 	}
 
-	public override void PreDelete()
-	{
-		base.PreDelete();
-	}
-
 	public void ApplyGraphicsSettings(ISettingsContext settings)
 	{
 		bool glow = settings.Get<bool>(SharedSettingKeys.PostProcessing.Glow) && SharedSettingsRegistry.IsSupported(SharedSettingKeys.PostProcessing.Glow);
