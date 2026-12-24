@@ -36,7 +36,7 @@ public sealed partial class ProceduralSky : Sky
 			_mat.SkyTopColor = value;
 			OnPropertyChanged();
 		}
-	} = new(168 / 255f, 168 / 255f, 168 / 255f, 1);
+	} = new(168 / 255f, 168 / 255f, 168 / 255f);
 
 	[Editable, ScriptProperty]
 	public Color HorizonColor
@@ -49,7 +49,7 @@ public sealed partial class ProceduralSky : Sky
 			_mat.GroundBottomColor = value;
 			OnPropertyChanged();
 		}
-	} = new(185 / 255f, 185 / 255f, 185 / 255f, 1);
+	} = new(185 / 255f, 185 / 255f, 185 / 255f);
 
 
 	[Editable, ScriptProperty]
@@ -62,7 +62,7 @@ public sealed partial class ProceduralSky : Sky
 			_mat.GroundBottomColor = value;
 			OnPropertyChanged();
 		}
-	} = new(185 / 255f, 185 / 255f, 185 / 255f, 1);
+	} = new(185 / 255f, 185 / 255f, 185 / 255f);
 
 	[Editable, ScriptProperty]
 	public float Exposure
