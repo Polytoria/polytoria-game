@@ -330,10 +330,7 @@ public partial class UILabel : UIView
 
 	public override void PreDelete()
 	{
-		if (AutoSize)
-		{
-			AutoSize = false;
-		}
+		AutoSize = false;
 
 		base.PreDelete();
 	}
