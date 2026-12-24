@@ -441,6 +441,35 @@ public partial class NPC : Physical
 		}
 	}
 
+	/// <summary>
+	/// Acceleration factor of movement speed. Measured in movement speeds per second. -1 means instant acceleration.
+	/// </summary>
+	[Editable, ScriptProperty, SyncVar]
+	public float AccelerationFactor
+	{
+		get;
+		set
+		{
+			field = value;
+			OnPropertyChanged();
+		}
+	} = -1f;
+
+
+	/// <summary>
+	/// Acceleration factor in air of movement speed. Measured in movement speeds per second. -1 means instant acceleration.
+	/// </summary>
+	[Editable, ScriptProperty, SyncVar]
+	public float AirAccelerationFactor
+	{
+		get;
+		set
+		{
+			field = value;
+			OnPropertyChanged();
+		}
+	} = -1f;
+
 	[SyncVar, ScriptProperty]
 	public Dynamic? MoveTarget
 	{
@@ -454,6 +483,17 @@ public partial class NPC : Physical
 		}
 		set => _moveTarget = value;
 	}
+
+	[Editable, ScriptProperty, SyncVar]
+	public bool StopsWithoutTarget
+	{
+		get;
+		set
+		{
+			field = value;
+			OnPropertyChanged();
+		}
+	} = true;
 
 	[ScriptProperty, ScriptLegacyProperty("Grounded")]
 	public bool IsOnGround => CharBody3D.IsOnFloor();
@@ -748,13 +788,7 @@ public partial class NPC : Physical
 			if (walkTarget.HasValue)
 			{
 				Vector3 dir = (walkTarget.Value - GetGlobalPosition()).Slide(Vertical).Normalized();
-				CharacterVelocity = (dir * WalkSpeed).Slide(Vertical) + CharacterVelocity.Project(Vertical);
-				// Apply rotation by move direction
-				Vector3 a = new Quaternion(Up, Vertical) * Forward;
-				float angle = Mathf.Asin(Mathf.Clamp(a.Cross(dir).Dot(Vertical), -1, 1));
-				if (a.Dot(dir) < 0) angle = Mathf.Pi - angle;
-				if (angle > Mathf.Pi) angle -= Mathf.Tau;
-				Quaternion = new Quaternion(Vertical, angle * MathUtils.ExpDecay((float)delta, BodyRotateLerp)) * Quaternion;
+				TryMovement(dir, delta);
 
 				float distanceToTarget = GetGlobalPosition().DistanceTo(walkTarget.Value);
 
@@ -765,9 +799,9 @@ public partial class NPC : Physical
 					TryStepUp();
 				}
 			}
-			else if (this is not Player || playerNPCOverride)
+			else if ((this is not Player || playerNPCOverride) && StopsWithoutTarget)
 			{
-				CharacterVelocity = CharacterVelocity.Project(Vertical);
+				TryMovement(Vector3.Zero, delta, false);
 			}
 
 			if (!isOnFloor)
@@ -820,6 +854,32 @@ public partial class NPC : Physical
 					LeftGround.Invoke();
 				}
 			}
+		}
+	}
+
+	[ScriptMethod]
+	public void TryMovement(Vector3 moveDir, double delta, bool rotate = true, float? speedOverride = null)
+	{
+		float speed = speedOverride ?? WalkSpeed;
+		float accelerationFactor = IsOnGround ? AccelerationFactor : AirAccelerationFactor;
+		if (accelerationFactor < 0)
+		{
+			CharacterVelocity = moveDir * speed + CharacterVelocity.Project(Vertical);
+		}
+		else
+		{
+			float maxDeltaV = (float)delta * speed * accelerationFactor;
+			CharacterVelocity = CharacterVelocity.Slide(Vertical).MoveToward(moveDir * speed, maxDeltaV) + CharacterVelocity.Project(Vertical);
+		}
+		if (rotate)
+		{
+			// Apply rotation by move direction
+			Vector3 a = new Quaternion(Up, Vertical) * Forward;
+			Vector3 dir = moveDir.Normalized();
+			float angle = Mathf.Asin(Mathf.Clamp(a.Cross(dir).Dot(Vertical), -1, 1));
+			if (a.Dot(dir) < 0) angle = Mathf.Pi - angle;
+			if (angle > Mathf.Pi) angle -= Mathf.Tau;
+			Quaternion = new Quaternion(Vertical, angle * MathUtils.ExpDecay((float)delta, BodyRotateLerp)) * Quaternion;
 		}
 	}
 

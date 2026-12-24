@@ -193,6 +193,28 @@ public sealed partial class PlayerDefaults : HiddenBase
 		}
 	}
 
+	[Editable, ScriptProperty]
+	public float AccelerationFactor
+	{
+		get;
+		set
+		{
+			field = value;
+			OnPropertyChanged();
+		}
+	}
+
+	[Editable, ScriptProperty]
+	public float AirAccelerationFactor
+	{
+		get;
+		set
+		{
+			field = value;
+			OnPropertyChanged();
+		}
+	}
+
 
 	[Editable, ScriptProperty]
 	public bool KeepInventory
@@ -286,6 +308,8 @@ public sealed partial class PlayerDefaults : HiddenBase
 		UseStamina = true;
 		StaminaRegen = 1.2f;
 		StaminaBurn = 1.2f;
+		AccelerationFactor = -1f;
+		AirAccelerationFactor = -1f;
 		UseHeadTurning = true;
 		UseBubbleChat = true;
 		AutoLoadAppearance = true;
