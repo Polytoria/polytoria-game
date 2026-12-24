@@ -16,29 +16,24 @@ public partial class UILabel : UIView
 	private readonly Label _label = new();
 	private readonly RichTextLabel _richLabel = new();
 
-	private string _text = "";
-	private float _fontSize;
 	private int _appliedTextSize = -1;
-	private bool _autoSize;
-	private float _maxAutoSize;
-	private bool _textWrapped;
 
 	public const float FontScaleConversion = 1.35f;
 
 	[Editable, ScriptProperty]
 	public string Text
 	{
-		get => _text;
+		get;
 		set
 		{
-			if (_text == value) return;
-			_text = value;
-			_richLabel.Text = _text;
-			_label.Text = _text;
+			if (field == value) return;
+			field = value;
+			_richLabel.Text = field;
+			_label.Text = field;
 			UpdateText();
 			OnPropertyChanged();
 		}
-	}
+	} = "";
 
 	[Editable, ScriptProperty]
 	public Color TextColor
@@ -126,8 +121,6 @@ public partial class UILabel : UIView
 					break;
 			}
 
-			;
-
 			_richLabel.VerticalAlignment = _label.VerticalAlignment;
 			OnPropertyChanged();
 		}
@@ -136,10 +129,10 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public float FontSize
 	{
-		get => _fontSize;
+		get;
 		set
 		{
-			_fontSize = value;
+			field = value;
 			UpdateText();
 			OnPropertyChanged();
 		}
@@ -148,14 +141,14 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public bool AutoSize
 	{
-		get => _autoSize;
+		get;
 		set
 		{
-			bool changed = _autoSize != value;
-			if (changed && _autoSize) NodeControl.Resized -= UpdateText;
+			if (field != value) return;
+			if (field) NodeControl.Resized -= UpdateText;
 
-			_autoSize = value;
-			if (changed && _autoSize) NodeControl.Resized += UpdateText;
+			field = value;
+			if (field) NodeControl.Resized += UpdateText;
 
 			UpdateText();
 			OnPropertyChanged();
@@ -165,10 +158,10 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty]
 	public float MaxAutoSize
 	{
-		get => _maxAutoSize;
+		get;
 		set
 		{
-			_maxAutoSize = value;
+			field = value;
 			UpdateText();
 			OnPropertyChanged();
 		}
@@ -256,12 +249,13 @@ public partial class UILabel : UIView
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool TextWrapped
 	{
-		get => _textWrapped;
+		get;
 		set
 		{
-			_textWrapped = value;
+			field = value;
 
-			_label.AutowrapMode = _richLabel.AutowrapMode = _textWrapped ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
+			_label.AutowrapMode = _richLabel.AutowrapMode =
+				field ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
 
 			UpdateText();
 			OnPropertyChanged();
@@ -270,13 +264,13 @@ public partial class UILabel : UIView
 
 	private void UpdateText()
 	{
-		if (_autoSize)
+		if (AutoSize)
 		{
-			float autoSize = TextUtils.BoundsToTextSize(_label.GetThemeFont("font"), _text, NodeControl.Size, _textWrapped) / FontScaleConversion;
-			if (_maxAutoSize > 0 && autoSize > _maxAutoSize) SetTextSize(_maxAutoSize);
+			float autoSize = TextUtils.BoundsToTextSize(_label.GetThemeFont("font"), Text, NodeControl.Size, TextWrapped) / FontScaleConversion;
+			if (MaxAutoSize > 0 && autoSize > MaxAutoSize) SetTextSize(MaxAutoSize);
 			else SetTextSize(autoSize);
 		}
-		else SetTextSize(_fontSize);
+		else SetTextSize(FontSize);
 	}
 
 	private void SetTextSize(float size)
@@ -305,8 +299,8 @@ public partial class UILabel : UIView
 
 	public override void Init()
 	{
-		GDNode.AddChild(_label, false, @internal: Node.InternalMode.Front);
-		GDNode.AddChild(_richLabel, false, @internal: Node.InternalMode.Front);
+		GDNode.AddChild(_label, @internal: Node.InternalMode.Front);
+		GDNode.AddChild(_richLabel, @internal: Node.InternalMode.Front);
 		_richLabel.Text = "";
 		_richLabel.BbcodeEnabled = true;
 		_richLabel.ScrollActive = false;
@@ -336,10 +330,9 @@ public partial class UILabel : UIView
 
 	public override void PreDelete()
 	{
-		if (_autoSize)
+		if (AutoSize)
 		{
-			NodeControl.Resized -= UpdateText;
-			_autoSize = false;
+			AutoSize = false;
 		}
 
 		base.PreDelete();
