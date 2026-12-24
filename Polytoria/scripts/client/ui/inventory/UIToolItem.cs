@@ -4,6 +4,7 @@
 
 using Godot;
 using Polytoria.Datamodel;
+using Polytoria.Datamodel.Services;
 
 namespace Polytoria.Client.UI;
 
@@ -189,7 +190,7 @@ public partial class UIToolItem : Button
 	private void UpdateName()
 	{
 		var name = LinkedTool.DisplayName;
-		_toolNameLabel.Text = name != string.Empty ? name : LinkedTool.Name;
+		_toolNameLabel.Text = FilterService.Filter(name != string.Empty ? name : LinkedTool.Name);
 	}
 
 	private void OnToolEquipped()

@@ -63,8 +63,8 @@ max_value = 1000.0
 allow_greater = true
 allow_lesser = true
 alignment = 1
-prefix = "X: "
 select_all_on_focus = true
+prefix = "X: "
 
 [node name="OffsetY" type="SpinBox" parent="VBox/Row2" unique_id=1960330500]
 custom_minimum_size = Vector2(0, 24)
@@ -75,8 +75,8 @@ max_value = 1000.0
 allow_greater = true
 allow_lesser = true
 alignment = 1
-prefix = "Y: "
 select_all_on_focus = true
+prefix = "Y: "
 
 [node name="Row3" type="HBoxContainer" parent="VBox" unique_id=896312788]
 layout_mode = 2
@@ -90,8 +90,8 @@ size_flags_horizontal = 3
 max_value = 200.0
 allow_greater = true
 alignment = 1
-prefix = "Blur: "
 select_all_on_focus = true
+prefix = "Blur: "
 
 [node name="Spread" type="SpinBox" parent="VBox/Row3" unique_id=133112258]
 custom_minimum_size = Vector2(0, 24)
@@ -101,5 +101,5 @@ min_value = -100.0
 allow_greater = true
 allow_lesser = true
 alignment = 1
-prefix = "Spread: "
 select_all_on_focus = true
+prefix = "Spread: "

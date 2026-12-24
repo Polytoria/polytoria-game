@@ -240,8 +240,7 @@ public partial class ExplorerTree : Tree
 		.Where(inst => inst != null)
 		.OrderBy(inst => inst.Index)];
 
-		List<(Instance instance, Instance? oldParent, int oldIndex)> originalState = [];
-		List<(Instance instance, Instance? newParent, int newIndex)> finalState = [];
+		List<(Instance Item, Instance? OldParent, int OldIndex, Instance NewParent, int NewIndex)> moves = [];
 
 		foreach (Instance draggedInstance in sortedDraggedInstances)
 		{
@@ -249,67 +248,21 @@ public partial class ExplorerTree : Tree
 			if (draggedInstance.IsAncestorOf(parentTo) || draggedInstance == parentTo)
 				continue;
 
-			try
-			{
-				Instance? oldParent = draggedInstance.Parent;
-				int oldIndex = draggedInstance.Index;
-				originalState.Add((draggedInstance, oldParent, oldIndex));
+			// Same rule the Instance.Parent setter enforces, checked up front so a rejected move is never recorded
+			if (draggedInstance.ModelRoot != null && parentTo != draggedInstance.ModelRoot && !parentTo.IsDescendantOf(draggedInstance.ModelRoot))
+				continue;
 
-				// Calculate adjustment if moving within same parent
-				int adjustedIndex = insertIndex;
-				if (draggedInstance.Parent == parentTo && draggedInstance.Index < insertIndex)
-				{
-					// Item is being removed from before the target position
-					adjustedIndex--;
-				}
-
-				finalState.Add((draggedInstance, parentTo, adjustedIndex));
-			}
-			catch (Exception ex)
+			// Calculate adjustment if moving within same parent
+			int adjustedIndex = insertIndex;
+			if (draggedInstance.Parent == parentTo && draggedInstance.Index < insertIndex)
 			{
-				PT.PrintErr(ex);
-				CreatorService.Interface.PopupAlert(ex.Message);
-				return;
+				// Item is being removed from before the target position
+				adjustedIndex--;
 			}
+
+			moves.Add((draggedInstance, draggedInstance.Parent, draggedInstance.Index, parentTo, adjustedIndex));
 		}
 
-		// Add history action
-		if (originalState.Count <= 0) return;
-		{
-			history.NewAction($"Move {originalState.Count} instance(s)");
-
-			history.AddDoCallback(new((_) =>
-			{
-				Root.CreatorContext.Selections.DeselectAll();
-				foreach (var (instance, newParent, newIndex) in finalState)
-				{
-					if (newParent == null) continue;
-					if (instance.Parent != newParent)
-					{
-						instance.Parent = newParent;
-					}
-					newParent.MoveChild(instance, newIndex);
-					Root.CreatorContext.Selections.Select(instance);
-				}
-			}));
-
-			history.AddUndoCallback(new((_) =>
-			{
-				Root.CreatorContext.Selections.DeselectAll();
-
-				for (int i = originalState.Count - 1; i >= 0; i--)
-				{
-					var (instance, oldParent, oldIndex) = originalState[i];
-					if (oldParent == null) continue;
-					instance.Parent = oldParent;
-					oldParent.MoveChild(instance, oldIndex);
-					Root.CreatorContext.Selections.Select(instance);
-				}
-			}));
-
-			history.CommitAction();
-		}
-
+		if (moves.Count > 0) history.MoveInstances([.. moves]);
 	}
-
 }

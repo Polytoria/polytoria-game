@@ -6,6 +6,7 @@
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_0xxpl"]
 render_priority = 10
 shader = ExtResource("2_m6t0u")
+shader_parameter/value = 1.0
 shader_parameter/size = Vector2(300, 30)
 shader_parameter/radius = 8.0
 shader_parameter/border = 4.0
