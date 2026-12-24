@@ -18,25 +18,13 @@ public partial class UITextInput : UIView
 	private readonly TextEdit _textEdit = new();
 	private readonly LineEdit _lineEdit = new();
 
-	private float _fontSize;
-	private bool _autoSize;
-	private float _maxAutoSize;
-	private bool _multiLine;
-	private string _placeholder = "";
-
 	[Editable, ScriptProperty]
 	public string Text
 	{
 		get
 		{
-			if (_lineEdit.Visible)
-			{
-				return Services.FilterService.Filter(_lineEdit.Text);
-			}
-			else if (_textEdit.Visible)
-			{
-				return Services.FilterService.Filter(_textEdit.Text);
-			}
+			if (_lineEdit.Visible) return Services.FilterService.Filter(_lineEdit.Text);
+			if (_textEdit.Visible) return Services.FilterService.Filter(_textEdit.Text);
 			return "";
 		}
 		set
@@ -89,10 +77,10 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public float FontSize
 	{
-		get => _fontSize;
+		get;
 		set
 		{
-			_fontSize = value;
+			field = value;
 			UpdateTextSize();
 			OnPropertyChanged();
 		}
@@ -101,14 +89,14 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public bool AutoSize
 	{
-		get => _autoSize;
+		get;
 		set
 		{
-			bool changed = _autoSize != value;
-			if (changed && _autoSize) NodeControl.Resized -= UpdateTextSize;
+			if (field == value) return;
+			if (field) NodeControl.Resized -= UpdateTextSize;
 
-			_autoSize = value;
-			if (changed && _autoSize) NodeControl.Resized += UpdateTextSize;
+			field = value;
+			if (field) NodeControl.Resized += UpdateTextSize;
 
 			UpdateTextSize();
 			OnPropertyChanged();
@@ -118,10 +106,10 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public float MaxAutoSize
 	{
-		get => _maxAutoSize;
+		get;
 		set
 		{
-			_maxAutoSize = value;
+			field = value;
 			UpdateTextSize();
 			OnPropertyChanged();
 		}
@@ -130,12 +118,12 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public bool MultiLine
 	{
-		get => _multiLine;
+		get;
 		set
 		{
-			_multiLine = value;
-			_textEdit.Visible = _multiLine;
-			_lineEdit.Visible = !_multiLine;
+			field = value;
+			_textEdit.Visible = field;
+			_lineEdit.Visible = !field;
 			UpdateTextSize();
 			OnPropertyChanged();
 		}
@@ -144,16 +132,16 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public string Placeholder
 	{
-		get => _placeholder;
+		get;
 		set
 		{
-			_placeholder = value;
-			_textEdit.PlaceholderText = _placeholder;
-			_lineEdit.PlaceholderText = _placeholder;
+			field = value;
+			_textEdit.PlaceholderText = field;
+			_lineEdit.PlaceholderText = field;
 			UpdateTextSize();
 			OnPropertyChanged();
 		}
-	}
+	} = "";
 
 	[Editable, ScriptProperty]
 	public Color PlaceholderColor
@@ -254,14 +242,14 @@ public partial class UITextInput : UIView
 
 	private void UpdateTextSize()
 	{
-		if (_autoSize)
+		if (AutoSize)
 		{
-			string textDisplayed = !string.IsNullOrEmpty(Text) ? Text : _placeholder;
-			float autoSize = TextUtils.BoundsToTextSize(_textEdit.GetThemeFont("font"), textDisplayed, NodeControl.Size, _multiLine) / UILabel.FontScaleConversion;
-			if (_maxAutoSize > 0 && autoSize > _maxAutoSize) SetTextSize(_maxAutoSize);
+			string textDisplayed = !string.IsNullOrEmpty(Text) ? Text : Placeholder;
+			float autoSize = TextUtils.BoundsToTextSize(_textEdit.GetThemeFont("font"), textDisplayed, NodeControl.Size, MultiLine) / UILabel.FontScaleConversion;
+			if (MaxAutoSize > 0 && autoSize > MaxAutoSize) SetTextSize(MaxAutoSize);
 			else SetTextSize(autoSize);
 		}
-		else SetTextSize(_fontSize);
+		else SetTextSize(FontSize);
 	}
 
 	private void SetTextSize(float size)
@@ -322,11 +310,7 @@ public partial class UITextInput : UIView
 
 	public override void PreDelete()
 	{
-		if (_autoSize)
-		{
-			NodeControl.Resized -= UpdateTextSize;
-			_autoSize = false;
-		}
+		AutoSize = false;
 
 		_textEdit.FocusEntered -= OnTextEditFocusEntered;
 		_textEdit.FocusExited -= OnTextEditFocusExited;
