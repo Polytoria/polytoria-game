@@ -13,10 +13,8 @@ using Polytoria.Scripting;
 using Polytoria.Networking;
 using Polytoria.Shared;
 using Polytoria.Utils;
-using Polytoria.Utils.DTOs;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using Polytoria.Providers.PlayerMovement;
 
@@ -31,10 +29,10 @@ public sealed partial class Player : NPC
 	public const string BubbleChatScene = "res://scenes/client/spatial/chat/bubble_chat.tscn";
 	public const string BadgeImageDirPath = "res://assets/textures/client/ui/playerlist/badges/";
 	private static readonly Dictionary<string, string> _badgePathCache = [];
-	private bool _isReady = false;
-	internal bool ClimbDebounce = false;
-	internal bool JustFinishedClimbing = false;
-	internal bool IsMoving = false;
+	private bool _isReady;
+	internal bool ClimbDebounce;
+	internal bool JustFinishedClimbing;
+	internal bool IsMoving;
 	internal IPlayerMovement? PlayerMovement;
 	internal Vector3 LastVelocity;
 	internal Vector3 ExternalVelocity;
@@ -44,7 +42,7 @@ public sealed partial class Player : NPC
 	private bool _chatBubbleVisible = true;
 	private Color _chatColorBeforeTeam;
 
-	internal bool SprintOverride = false;
+	internal bool SprintOverride;
 	internal bool SprintHoldAgain = false;
 
 	private double _afkTimer;
@@ -57,12 +55,12 @@ public sealed partial class Player : NPC
 	private Physical? _mouseHoveringOn;
 	private Physical? _grabbing;
 
-	private Vector3 DefaultSpawnLocation = new(0, 5, 0);
+	private readonly Vector3 DefaultSpawnLocation = new(0, 5, 0);
 	internal event Action<APIUserInfo>? UserInfoReady;
 
 #if CREATOR
-	private bool _spawnedAtCreatorPos = false;
-	private bool _spawnedAtCreatorRot = false;
+	private bool _spawnedAtCreatorPos;
+	private bool _spawnedAtCreatorRot;
 #endif
 
 	// internal peer ID
@@ -453,7 +451,7 @@ public sealed partial class Player : NPC
 		"disappointed",
 	];
 
-	// Oneshot emotes
+	// One shot emotes
 	public static readonly string[] OneShotEmoteList =
 	[
 		"wave",
@@ -477,7 +475,7 @@ public sealed partial class Player : NPC
 
 		Root.Input.GodotInputEvent += OnInput;
 
-		if (Root.SessionType == World.SessionTypeEnum.Client && Root.Network.IsServer)
+		if (Root is { SessionType: World.SessionTypeEnum.Client, Network.IsServer: true })
 		{
 			Inventory inventory = Globals.LoadInstance<Inventory>(Root);
 			inventory.NameOverride = "Inventory";
@@ -586,11 +584,6 @@ public sealed partial class Player : NPC
 				ApplyPushForce();
 			}
 		}
-
-		if (!IsLocal || !IsReady)
-		{
-			return;
-		}
 	}
 
 	private void UpdateCamera(double delta)
@@ -660,7 +653,7 @@ public sealed partial class Player : NPC
 
 		if (Root.SessionType != World.SessionTypeEnum.Client || !IsLocal || !IsReady) { return; }
 
-		if (Character is PolytorianModel pt && pt.Ragdolling)
+		if (Character is PolytorianModel { Ragdolling: true })
 		{
 			// ragdoll camera update
 			UpdateCamera(delta);
@@ -668,7 +661,7 @@ public sealed partial class Player : NPC
 		}
 
 		Environment.RayResult? ray = Root.Environment.CurrentCamera?.ScreenPointToRay(Root.Input.MousePosition, passthroughMask: 1 << 0);
-		if (ray.HasValue && ray.Value.Instance is Physical p)
+		if (ray is { Instance: Physical p })
 		{
 			if (_mouseHoveringOn != p)
 			{
@@ -712,7 +705,7 @@ public sealed partial class Player : NPC
 		if (Anchored)
 		{
 			// just in case it's anchored cuz ragdoll
-			if (Character is PolytorianModel pt2 && pt2.Ragdolling == false)
+			if (Character is PolytorianModel { Ragdolling: false })
 			{
 				UpdateCamera(delta);
 			}
@@ -723,7 +716,7 @@ public sealed partial class Player : NPC
 		Camera? cam = Root.Environment.CurrentCamera;
 
 		// Apply camera modifier if enabled
-		if (UseHeadTurning && cam != null && cam.Mode == Camera.CameraModeEnum.Follow && cam.Target == CamAttach)
+		if (UseHeadTurning && cam is { Mode: Camera.CameraModeEnum.Follow } && cam.Target == CamAttach)
 		{
 			Character?.ApplyCameraModifier(cam);
 		}
@@ -775,7 +768,7 @@ public sealed partial class Player : NPC
 		if (@event.IsActionPressed("activate"))
 		{
 			Environment.RayResult? ray = Root.Environment.CurrentCamera?.ScreenPointToRay(Root.Input.MousePosition, passthroughMask: 1 << 1);
-			if (ray.HasValue && ray.Value.Instance is Physical p)
+			if (ray is { Instance: Physical p })
 			{
 				p.InvokeClicked(this);
 			}
@@ -827,7 +820,7 @@ public sealed partial class Player : NPC
 		Respawn();
 	}
 
-	// Emit when network has received LocalPlayer, This can also be used to initialize localplayer
+	// Emit when network has received LocalPlayer, This can also be used to initialize LocalPlayer
 	internal void OnNetReady()
 	{
 		IsLocal = true;
@@ -888,11 +881,7 @@ public sealed partial class Player : NPC
 	{
 		if (IsSitting || IsDead) return;
 		if (!EmoteList.Contains(emoteName)) return;
-		bool isOneShot = false;
-		if (OneShotEmoteList.Contains(emoteName))
-		{
-			isOneShot = true;
-		}
+		bool isOneShot = OneShotEmoteList.Contains(emoteName);
 
 		Character?.Animator?.StopAnimation();
 		Character?.Animator?.StopOneShotAnimation();
@@ -966,7 +955,7 @@ public sealed partial class Player : NPC
 
 		// Spawn at custom position and rotation
 #if CREATOR
-		if (Root.Entry != null && Root.Entry.DebugSpawnPos != null && Root.Entry.DebugSpawnRot != null)
+		if (Root.Entry is { DebugSpawnPos: not null, DebugSpawnRot: not null })
 		{
 			if (!_spawnedAtCreatorPos)
 			{
@@ -996,7 +985,7 @@ public sealed partial class Player : NPC
 		if (Root.Network.IsServer)
 		{
 			// Kick by server
-			Root.Network.DisconnectPeer((int)PeerID, reason, NetworkService.DisconnectionCodeEnum.Kicked);
+			Root.Network.DisconnectPeer(PeerID, reason, NetworkService.DisconnectionCodeEnum.Kicked);
 		}
 		else if (Root.Network.LocalPeerID == PeerID)
 		{
@@ -1132,17 +1121,8 @@ public sealed partial class Player : NPC
 	public void ResetAppearance()
 	{
 		ClearAppearance();
-		if (AutoLoadAppearance)
-		{
-			if (Root.Entry != null && Root.Entry.IsSoloTest)
-			{
-				LoadAppearance(1144);
-			}
-			else
-			{
-				LoadAppearance(UserID);
-			}
-		}
+		if (!AutoLoadAppearance) return;
+		LoadAppearance(Root.Entry is { IsSoloTest: true } ? 1144 : UserID);
 	}
 
 	internal void AdminKick()
