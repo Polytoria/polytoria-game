@@ -59,12 +59,12 @@ public sealed partial class Players : Instance
 	public PTSignal<Player> PlayerRemoved { get; } = new();
 
 	[ScriptProperty]
-	public int PlayersCount => GetChildren().Count(c => c is Player plr && plr.IsReady);
+	public int PlayersCount => GetChildren().Count(c => c is Player { IsReady: true });
 
 	/// <summary>
 	/// Get current player count including connecting
 	/// </summary>
-	public int AbsolutePlayersCount => GetChildren().Count(c => c is Player plr);
+	public int AbsolutePlayersCount => GetChildren().Count(c => c is Player);
 
 	internal readonly Dictionary<int, Player> PeerIDToPlayer = [];
 	public readonly Dictionary<int, Player> _idToPlayer = [];
@@ -76,8 +76,7 @@ public sealed partial class Players : Instance
 	/// <returns></returns>
 	internal Player? GetPlayerFromPeerID(int peerID)
 	{
-		if (PeerIDToPlayer.TryGetValue(peerID, out Player? player)) return player;
-		return null;
+		return PeerIDToPlayer.GetValueOrDefault(peerID);
 	}
 
 	internal int[] GetPlayerIDArray()
@@ -102,7 +101,7 @@ public sealed partial class Players : Instance
 
 		foreach (Instance n in GetChildren())
 		{
-			if (n is Player plr && plr.IsReady)
+			if (n is Player { IsReady: true } plr)
 			{
 				plrs.Add(plr);
 			}
@@ -122,7 +121,7 @@ public sealed partial class Players : Instance
 	{
 		if (_idToPlayer.TryGetValue(userID, out Player? player)) return player;
 
-		// fallback: Find from each players
+		// fallback: Find from each player
 		foreach (Player plr in GetPlayers())
 		{
 			if (plr.UserID == userID)
@@ -208,9 +207,6 @@ public sealed partial class Players : Instance
 
 	internal void AdminKick(string username)
 	{
-		if (GetPlayer(username) is Player plr)
-		{
-			plr.AdminKick();
-		}
+		if (GetPlayer(username) is { } plr) plr.AdminKick();
 	}
 }
