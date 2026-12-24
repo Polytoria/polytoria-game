@@ -37,7 +37,6 @@ public sealed partial class Player : NPC
 	internal Vector3 LastVelocity;
 	internal Vector3 ExternalVelocity;
 
-	private float _cameraHeight = 2f;
 	private float _respawnTime = 5.0f;
 	private bool _canMove = true;
 	private float _sprintSpeed;
@@ -118,17 +117,18 @@ public sealed partial class Player : NPC
 	[Editable, ScriptProperty]
 	public float CameraHeight
 	{
-		get => _cameraHeight;
+		get;
 		set
 		{
-			_cameraHeight = value;
+			field = value;
 			if (!Root.Network.IsServer)
 			{
-				CamAttach.LocalPosition = new Vector3(0, _cameraHeight, 0);
+				CamAttach.LocalPosition = new Vector3(0, field, 0);
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = 2f;
 
 	[Editable, ScriptProperty]
 	public bool CanMove
@@ -537,7 +537,7 @@ public sealed partial class Player : NPC
 		_remoteCamAttach.UpdateRotation = enabled;
 		if (enabled == false)
 		{
-			CamAttach.LocalPosition = new Vector3(0, _cameraHeight, 0);
+			CamAttach.LocalPosition = new Vector3(0, CameraHeight, 0);
 		}
 	}
 
