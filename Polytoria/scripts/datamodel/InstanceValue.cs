@@ -12,7 +12,15 @@ public partial class InstanceValue : ValueBase
 	[Editable, ScriptProperty]
 	public Instance? Value
 	{
-		get;
+		get
+		{
+			if (field != null && field.IsDeleted)
+			{
+				field = null;
+			}
+
+			return field;
+		}
 		set
 		{
 			Instance? oldVal = field;
