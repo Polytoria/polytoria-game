@@ -15,7 +15,7 @@ public partial class GUI3D : Dynamic
 	private readonly StandardMaterial3D _material = new();
 	private MeshInstance3D _mesh = null!;
 
-	private bool _mouseInArea = false;
+	private bool _mouseInArea;
 	private Vector2? _lastPos;
 
 	private SubViewport _subViewport = null!;
@@ -163,10 +163,7 @@ public partial class GUI3D : Dynamic
 		@event.Position = viewportPos;
 		@event.GlobalPosition = viewportPos;
 
-		if (_lastPos == null)
-		{
-			_lastPos = viewportPos;
-		}
+		_lastPos ??= viewportPos;
 
 		if (@event is InputEventMouseMotion em)
 		{
@@ -231,11 +228,10 @@ public partial class GUI3D : Dynamic
 
 		// Get the furthest distance between the camera and collision to avoid raycasting too far or too short
 		float farDist = 0;
-		float tempDist;
 
 		foreach (Vector3 edge in edges)
 		{
-			tempDist = origin.DistanceTo(edge);
+			float tempDist = origin.DistanceTo(edge);
 			if (tempDist > farDist)
 			{
 				farDist = tempDist;
