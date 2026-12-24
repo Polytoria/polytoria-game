@@ -11,18 +11,16 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class Team : Instance
 {
-	private string _displayName = "";
-
 	[Editable, ScriptProperty, DefaultValue("")]
 	public string DisplayName
 	{
-		get => _displayName;
+		get;
 		set
 		{
-			_displayName = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = "";
 
 	[Editable, ScriptProperty]
 	public Color Color
@@ -38,7 +36,7 @@ public partial class Team : Instance
 	[ScriptMethod]
 	public string GetDisplayName()
 	{
-		return _displayName == string.Empty ? Name : _displayName;
+		return DisplayName == string.Empty ? Name : DisplayName;
 	}
 
 	[ScriptMethod]
