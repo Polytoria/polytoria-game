@@ -17,15 +17,15 @@ public sealed partial class NetworkEvent : Instance
 	/// <summary>
 	/// Fires when the server receives a message from a client.
 	/// </summary>
-	[ScriptProperty] public PTSignal<Player, NetMessage> InvokedServer { get; private set; } = new();
+	[ScriptProperty] public PTSignal<Player, NetMessage> InvokedServer { get; } = new();
 	/// <summary>
 	/// Fires when the client receives a message from the server.
 	/// </summary>
-	[ScriptProperty] public PTSignal<NetMessage> InvokedClient { get; private set; } = new();
+	[ScriptProperty] public PTSignal<NetMessage> InvokedClient { get; } = new();
 	/// <summary>
 	/// Fires when the client receives a message from the server on clients, or when the server receives a message from a client on the server.
 	/// </summary>
-	[ScriptProperty] public PTSignal<NetMessage, Player?> Invoked { get; private set; } = new();
+	[ScriptProperty] public PTSignal<NetMessage, Player?> Invoked { get; } = new();
 
 	/// <summary>
 	/// Fires when the client receives a message from the server.
@@ -53,7 +53,7 @@ public sealed partial class NetworkEvent : Instance
 	[ScriptMethod]
 	public void InvokeServer(NetMessage? msg = null, object? _ = null)
 	{
-		if (Root.Network.IsServer) throw new System.InvalidOperationException("InvokeServer can only be called from client");
+		if (Root.Network.IsServer) throw new InvalidOperationException("InvokeServer can only be called from client");
 		msg ??= new();
 
 		if (Reliable)
@@ -109,7 +109,7 @@ public sealed partial class NetworkEvent : Instance
 	[ScriptMethod]
 	public void InvokeClients(NetMessage? msg = null)
 	{
-		if (!Root.Network.IsServer) throw new System.InvalidOperationException("InvokeClients can only be called from server");
+		if (!Root.Network.IsServer) throw new InvalidOperationException("InvokeClients can only be called from server");
 		msg ??= new();
 
 		if (Reliable)
@@ -123,7 +123,7 @@ public sealed partial class NetworkEvent : Instance
 	}
 
 	/// <summary>
-	/// Sends a network event to the server on clients, or on the server, sends a network event event to a player if the player is specified, or all players otherwise.
+	/// Sends a network event to the server on clients, or on the server, sends a network event to a player if the player is specified, or all players otherwise.
 	/// </summary>
 	/// <param name="msg">NetMessage to send</param>
 	/// <param name="player">Target player. Only valid on the server. Sends to all players if omitted.</param>
