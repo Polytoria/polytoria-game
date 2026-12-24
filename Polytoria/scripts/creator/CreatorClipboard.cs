@@ -80,8 +80,9 @@ public partial class CreatorClipboard : Node
 
 			if (i != null)
 			{
-				selections.SelectOnly(i);
 				i.DetachModel();
+				selections.DeselectAll();
+				root.CreatorContext.History.CreateInstances([i], root.Environment);
 			}
 
 			return;
@@ -112,16 +113,12 @@ public partial class CreatorClipboard : Node
 
 			foreach (Instance item in instances)
 			{
-				Instance i = (Instance)item.Clone(parentTo);
-				news.Add(i);
+				news.Add((Instance)item.Clone(parentTo));
 				item.Delete();
 			}
 
 			selections.DeselectAll();
-			foreach (Instance item in news)
-			{
-				selections.Select(item);
-			}
+			root.CreatorContext.History.CreateInstances([.. news], parentTo);
 		}
 	}
 

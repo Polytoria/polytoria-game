@@ -112,6 +112,7 @@ public class PTSignal : IScriptObject
 		_ptSet ??= [];
 		if (!_ptSet.Add(action)) return sc;
 		(_ptCallbacks ??= []).Add(action);
+		action.SignalConnections++;
 		if (action.FromScript != null)
 		{
 			AddThisSignalToScript(action.FromScript);
@@ -227,8 +228,10 @@ public class PTSignal : IScriptObject
 	public void Disconnect(PTCallback action)
 	{
 		if (_ptSet?.Remove(action) != true) return;
-		_ptCallbacks?.Remove(action);
-		ScriptService.FreePTCallback(action);
+		int index = _ptCallbacks?.LastIndexOf(action) ?? -1;
+		if (index >= 0) _ptCallbacks!.RemoveAt(index);
+		if (--action.SignalConnections <= 0)
+			ScriptService.FreePTCallback(action);
 
 		if (action.FromScript != null)
 		{
@@ -451,7 +454,7 @@ public class PTSignal : IScriptObject
 		Connect(cb);
 	}
 
-	public void DisconnectAll()
+	public void DisconnectAll(bool freeCallbacks = true)
 	{
 		List<Script> keys = [.. _subscribedScripts.Keys];
 		foreach (var key in keys)
@@ -467,11 +470,11 @@ public class PTSignal : IScriptObject
 		}
 
 		// Free all Lua callbacks
-		if (_ptCallbacks != null)
+		if (freeCallbacks && _ptCallbacks != null)
 		{
 			foreach (var cb in _ptCallbacks)
 			{
-				if (cb != null && !cb.Disposed)
+				if (cb != null && !cb.Disposed && --cb.SignalConnections <= 0)
 				{
 					ScriptService.FreePTCallback(cb);
 				}
@@ -497,6 +500,7 @@ public class PTSignal : IScriptObject
 			{
 				_ptCallbacks.RemoveAt(i);
 				if (cb is not null) _ptSet?.Remove(cb);
+				Unsubscribed?.Invoke();
 				continue;
 			}
 		}

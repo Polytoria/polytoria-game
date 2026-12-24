@@ -9,12 +9,17 @@ namespace Polytoria.Scripting.Datatypes;
 
 public class PTColor : IScriptGDObject
 {
-	Color color;
+	internal Color color;
 
 	[ScriptProperty] public float R { get => color.R; set => color.R = value; }
 	[ScriptProperty] public float G { get => color.G; set => color.G = value; }
 	[ScriptProperty] public float B { get => color.B; set => color.B = value; }
 	[ScriptProperty] public float A { get => color.A; set => color.A = value; }
+
+	[ScriptProperty] public float H { get => color.H; set => color.H = value; }
+	[ScriptProperty] public float S { get => color.S; set => color.S = value; }
+	[ScriptProperty] public float V { get => color.V; set => color.V = value; }
+
 
 	/// <summary>
 	/// Shorthand for Color.New(0, 0, 0, 0).

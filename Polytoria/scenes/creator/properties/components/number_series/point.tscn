@@ -13,8 +13,8 @@ _deleteButton = NodePath("Delete")
 layout_mode = 2
 theme_override_constants/buttons_width = 0
 rounded = true
-suffix = "%"
 select_all_on_focus = true
+suffix = "%"
 
 [node name="Value" type="SpinBox" parent="." unique_id=575965398]
 layout_mode = 2
