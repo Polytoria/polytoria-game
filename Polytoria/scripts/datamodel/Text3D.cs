@@ -20,13 +20,7 @@ public sealed partial class Text3D : Dynamic
 	private Sprite3D _sprite3D = null!;
 	private SubViewport? _subViewport;
 
-	private bool _prevRichTxtEnabled = false;
-
-	private bool _useRichText = false;
-	private bool _visible = false;
-
-	private TextHorizontalAlignmentEnum _horizontalAlignment = TextHorizontalAlignmentEnum.Center;
-	private TextVerticalAlignmentEnum _verticalAlignment = TextVerticalAlignmentEnum.Middle;
+	private bool _prevRichTxtEnabled;
 
 	[Editable, ScriptProperty]
 	public string Text
@@ -115,12 +109,12 @@ public sealed partial class Text3D : Dynamic
 	[Editable, ScriptProperty]
 	public TextHorizontalAlignmentEnum HorizontalAlignment
 	{
-		get => _horizontalAlignment;
+		get;
 		set
 		{
-			_horizontalAlignment = value;
+			field = value;
 
-			switch (_horizontalAlignment)
+			switch (field)
 			{
 				case TextHorizontalAlignmentEnum.Left:
 					_label3D.HorizontalAlignment = Godot.HorizontalAlignment.Left;
@@ -132,22 +126,21 @@ public sealed partial class Text3D : Dynamic
 					_label3D.HorizontalAlignment = Godot.HorizontalAlignment.Right;
 					break;
 			}
-			;
 
 			RecomputeSize();
 			OnPropertyChanged();
 		}
-	}
+	} = TextHorizontalAlignmentEnum.Center;
 
 	[Editable, ScriptProperty]
 	public TextVerticalAlignmentEnum VerticalAlignment
 	{
-		get => _verticalAlignment;
+		get;
 		set
 		{
-			_verticalAlignment = value;
+			field = value;
 
-			switch (_verticalAlignment)
+			switch (field)
 			{
 				case TextVerticalAlignmentEnum.Top:
 					_label3D.VerticalAlignment = Godot.VerticalAlignment.Top;
@@ -159,12 +152,11 @@ public sealed partial class Text3D : Dynamic
 					_label3D.VerticalAlignment = Godot.VerticalAlignment.Bottom;
 					break;
 			}
-			;
 
 			RecomputeSize();
 			OnPropertyChanged();
 		}
-	}
+	} = TextVerticalAlignmentEnum.Middle;
 
 	[Editable, ScriptProperty]
 	public FontAsset? FontAsset
@@ -220,10 +212,10 @@ public sealed partial class Text3D : Dynamic
 	[Editable, ScriptProperty]
 	public bool UseRichText
 	{
-		get => _useRichText;
+		get;
 		set
 		{
-			_useRichText = value;
+			field = value;
 
 			ApplyVisibleState();
 			RecomputeSize();
@@ -276,10 +268,10 @@ public sealed partial class Text3D : Dynamic
 	[Editable, ScriptProperty]
 	public bool Visible
 	{
-		get => _visible;
+		get;
 		set
 		{
-			_visible = value;
+			field = value;
 
 			ApplyVisibleState();
 			OnPropertyChanged();
@@ -304,17 +296,17 @@ public sealed partial class Text3D : Dynamic
 
 	private void ApplyVisibleState()
 	{
-		SetEnableRichTextViewport(_useRichText);
+		SetEnableRichTextViewport(UseRichText);
 
-		if (_useRichText)
+		if (UseRichText)
 		{
 			_sprite3D.Texture = _subViewport?.GetTexture();
-			_sprite3D.Visible = _visible;
+			_sprite3D.Visible = Visible;
 			_label3D.Visible = false;
 		}
 		else
 		{
-			_label3D.Visible = _visible;
+			_label3D.Visible = Visible;
 			_sprite3D.Visible = false;
 		}
 	}
@@ -330,7 +322,7 @@ public sealed partial class Text3D : Dynamic
 			Vector2 offset = Vector2.Zero;
 			Vector2I size = new Vector2I(_richLabel.GetContentWidth(), _richLabel.GetContentHeight()).Clamp(Vector2I.Zero, new(16384, 16384));
 			_subViewport.Size = size;
-			switch (_horizontalAlignment)
+			switch (HorizontalAlignment)
 			{
 				case TextHorizontalAlignmentEnum.Left:
 					offset.X = size.X / 2;
@@ -342,9 +334,8 @@ public sealed partial class Text3D : Dynamic
 					offset.X = -(size.X / 2);
 					break;
 			}
-			;
 
-			switch (_verticalAlignment)
+			switch (VerticalAlignment)
 			{
 				case TextVerticalAlignmentEnum.Top:
 					offset.Y = size.Y / 2;
@@ -356,7 +347,6 @@ public sealed partial class Text3D : Dynamic
 					offset.Y = -(size.Y / 2);
 					break;
 			}
-			;
 
 			_sprite3D.Offset = offset;
 		});
