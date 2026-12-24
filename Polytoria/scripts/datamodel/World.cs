@@ -36,7 +36,7 @@ public sealed partial class World : Instance
 	private const double ClockSnapThreshold = 0.25;
 	private const double VitalInterval = 3.0;
 
-	private double _vitalTimer = 0;
+	private double _vitalTimer;
 
 	private static ulong _clockFrame = ulong.MaxValue;
 	private static double _previousClock;
@@ -46,7 +46,7 @@ public sealed partial class World : Instance
 	private double _clockOffsetTarget;
 	private bool _clockSynced;
 	private int _clockSyncCount;
-	private double _lastSyncRequest = 0;
+	private double _lastSyncRequest;
 	private readonly List<(double Delay, double Offset)> _clockSamples = [];
 	private readonly HashSet<Dynamic> _interpolating = [];
 	internal IReadOnlySet<Dynamic> Interpolating => _interpolating;
@@ -54,10 +54,9 @@ public sealed partial class World : Instance
 	private int _interpolateStart;
 	private readonly Dictionary<int, NetTimeline> _netTimelines = [];
 	private readonly HashSet<int> _removedTimelinePeers = [];
-	private uint _nextId = 0;
+	private uint _nextId;
 
 	private const int ServerHighLoadThreshold = 10;
-	private int _worldID = 0;
 	private readonly ConcurrentDictionary<string, List<TaskCompletionSource<NetworkedObject?>>> _pendingRequests = [];
 	private readonly ConcurrentDictionary<string, List<TaskCompletionSource<NetworkedObject?>>> _pendingReadyRequests = [];
 
@@ -70,7 +69,7 @@ public sealed partial class World : Instance
 	public PTSignal<double> Rendered { get; } = new();
 
 	[ScriptProperty]
-	public bool IsLocalTest => _worldID == 0;
+	public bool IsLocalTest => WorldID == 0;
 
 	public SessionTypeEnum SessionType { get; set; } = SessionTypeEnum.Client;
 
@@ -165,7 +164,7 @@ public sealed partial class World : Instance
 			FileBrowser.Singleton?.SwitchTo(value?.LinkedSession);
 
 			// Set window title
-			if (value != null && value.LinkedSession != null)
+			if (value is { LinkedSession: not null })
 			{
 				DisplayServer.WindowSetTitle(
 					$"{value.LinkedSession.Metadata.ProjectName} - Polytoria Creator v{Globals.AppVersion}");
@@ -181,11 +180,11 @@ public sealed partial class World : Instance
 	[ScriptProperty, ScriptLegacyProperty("GameID")]
 	public int WorldID
 	{
-		get => _worldID;
+		get;
 		internal set
 		{
-			_worldID = value;
-			if (_worldID != 0)
+			field = value;
+			if (field != 0)
 			{
 				FetchWorldInfo();
 			}
@@ -196,7 +195,7 @@ public sealed partial class World : Instance
 	public int ServerID { get; internal set; }
 
 	[ScriptProperty]
-	public decimal UpTime { get; private set; } = 0;
+	public decimal UpTime { get; private set; }
 
 	[ScriptProperty]
 	public decimal ServerTime => (decimal)NetTime;
@@ -275,7 +274,7 @@ public sealed partial class World : Instance
 	public int PlayersConnected => Players.PlayersCount;
 
 	[ScriptProperty]
-	public int InstanceCount { get; private set; } = 0;
+	public int InstanceCount { get; private set; }
 
 	[ScriptProperty, Attributes.Obsolete("Use InstanceCount instead")]
 	public int LocalInstanceCount => InstanceCount;
@@ -308,7 +307,7 @@ public sealed partial class World : Instance
 
 	internal APIPlaceInfo? WorldInfo { get; private set; }
 	internal APIPlaceMedia[]? WorldMedia { get; private set; }
-	internal int FirstWorldMedia = 0;
+	internal int FirstWorldMedia;
 
 	public override void Init()
 	{
@@ -482,15 +481,9 @@ public sealed partial class World : Instance
 		}
 	}
 
-	public NetworkedObject? GetNetObjectFromID(string networkID)
-	{
-		return NetworkObjects.TryGetValue(networkID, out NetworkedObject? netObj) ? netObj : null;
-	}
+	public NetworkedObject? GetNetObjectFromID(string networkID) => NetworkObjects.GetValueOrDefault(networkID);
 
-	public NetworkedObject? GetObjectFromID(string objID)
-	{
-		return Objects.TryGetValue(objID, out NetworkedObject? netObj) ? netObj : null;
-	}
+	public NetworkedObject? GetObjectFromID(string objID) => Objects.GetValueOrDefault(objID);
 
 	/// <summary>
 	/// Wait for net object, this will also ensure that it's ready
@@ -889,7 +882,7 @@ public sealed partial class World : Instance
 			socialService.NetworkParent = this;
 		}
 
-		// Sub childrens
+		// Sub children
 		Camera? camera = Environment.FindChild<Camera>("Camera");
 
 		if (camera == null)
@@ -914,7 +907,7 @@ public sealed partial class World : Instance
 			inventory.NetworkParent = playerDefaults;
 		}
 
-		// Sort childrens
+		// Sort children
 		List<Instance> orderedChildren =
 		[
 			environment,
