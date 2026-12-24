@@ -31,15 +31,15 @@ public partial class Instance : NetworkedObject
 {
 	private const float WaitChildWarningSec = 10.0f;
 
-	private string? _legacyName = null;
+	private string? _legacyName;
 	internal readonly Dictionary<string, Instance> legacyChild = [];
-	private bool _isHidden = false;
+	private bool _isHidden;
 
 	internal Dictionary<string, Instance> NameToChild = [];
 	internal HashSet<string>? DuplicateNames;
 	internal HashSet<string>? DuplicateLegacyNames;
 	internal List<Instance> Children = [];
-	internal int Index = 0;
+	internal int Index;
 
 	[ScriptProperty, IgnoreCleanup]
 	public Instance? Parent
@@ -71,7 +71,7 @@ public partial class Instance : NetworkedObject
 			}
 			if (value != null && (value == this || value.IsDescendantOf(this)))
 			{
-				PT.PrintWarn($"Cannot parent {Name} to itself or one of its descedants");
+				PT.PrintWarn($"Cannot parent {Name} to itself or one of its descendants");
 				return;
 			}
 			if (ModelRoot != null && value != null)
@@ -106,21 +106,17 @@ public partial class Instance : NetworkedObject
 
 			bool isTemp = false;
 			bool chunkOverride = false;
-			bool oldParentIsTemp = false;
-			NetworkedObject[]? descendants = GetReplicateDescendants();
+			NetworkedObject[] descendants = GetReplicateDescendants();
 
 			if (Root != null && value != null)
 			{
-				oldParentIsTemp = oldParent == Root.TemporaryContainer;
+				bool oldParentIsTemp = oldParent == Root.TemporaryContainer;
 				chunkOverride = Root.Network != null && Root.Network.IsServer && oldParentIsTemp && !AutoReplicate;
 				isTemp = value == Root.TemporaryContainer || value.IsDescendantOf(Root.TemporaryContainer);
 
-				if (IsInTemporary && !isTemp)
+				if (IsInTemporary && !isTemp && chunkOverride)
 				{
-					if (chunkOverride)
-					{
-						NetworkReplicateSync.MarkChunkOverride([this, .. descendants]);
-					}
+					NetworkReplicateSync.MarkChunkOverride([this, .. descendants]);
 				}
 			}
 
@@ -686,7 +682,7 @@ public partial class Instance : NetworkedObject
 		InternalMoveChild(child.Name, index);
 
 		// Root may not be available
-		if (Root != null && Root.Network != null && Root.Network.IsServer)
+		if (Root?.Network != null && Root.Network.IsServer)
 		{
 			Rpc(nameof(NetMoveChild), child.Name, index);
 		}
@@ -921,32 +917,26 @@ public partial class Instance : NetworkedObject
 	public static Instance? NewStatic(string className, Instance? parent = null, World? root = null)
 	{
 		NetworkedObject obj = NewInternal(className, parent, root);
-		if (obj is not Instance)
-		{
-			obj.Destroy();
-			return null;
-		}
-		return (Instance)obj;
+		if (obj is Instance i) return i;
+		obj.Destroy();
+		return null;
 	}
 
 	[ScriptLegacyMethod("New")]
 	public static Instance? LegacyNew([ScriptingCaller] Script caller, string className, Instance? parent = null)
 	{
 		Instance? i = NewStatic(XmlFormat.ConvertClassName(className), parent, caller.Root);
-		if (i != null)
+		if (i == null) return null;
+		if (parent == null)
 		{
-			if (parent == null)
-			{
-				i.Parent = caller.Root.Environment;
-			}
-			return i;
+			i.Parent = caller.Root.Environment;
 		}
-		return null;
+		return i;
 	}
 
 	public Instance? GetModelChildFromID(string objID)
 	{
-		return ModelChildren.TryGetValue(objID, out Instance? instance) ? instance : null;
+		return ModelChildren.GetValueOrDefault(objID);
 	}
 
 #if CREATOR
