@@ -648,15 +648,12 @@ public partial class Dynamic : Instance
 		QueueTransformUpdate(AutoUpdateNetTransform, true);
 	}
 
-	[ScriptMethod]
-	public void RotateAround(Vector3 point, Vector3 axis, float angle)
+	private void RotateAroundBasis(Vector3 point, Basis rotation)
 	{
 		SyncPhysicsTransform();
 		Transform3D transform = GetGlobalTransform();
 
 		transform.Origin -= point;
-
-		Basis rotation = new(axis.Normalized(), Mathf.DegToRad(angle));
 
 		transform.Basis = rotation * transform.Basis;
 		transform.Origin = rotation.Xform(transform.Origin);
@@ -668,6 +665,18 @@ public partial class Dynamic : Instance
 	}
 
 	[ScriptMethod]
+	public void RotateAround(Vector3 point, Vector3 axis, float angle)
+	{
+		RotateAroundBasis(point, new(axis.Normalized(), Mathf.DegToRad(angle)));
+	}
+
+	[ScriptMethod]
+	public void RotateAround(Vector3 point, Quaternion q)
+	{
+		RotateAroundBasis(point, new(q));
+	}
+
+	[ScriptMethod]
 	public void Rotate(Vector3 eulerAngles)
 	{
 		Vector3 radians = eulerAngles * Mathf.DegToRad(1.0f);
@@ -676,6 +685,16 @@ public partial class Dynamic : Instance
 		GDNode3D.RotateObjectLocal(Vector3.Right, radians.X);
 		GDNode3D.RotateObjectLocal(Vector3.Up, radians.Y);
 		GDNode3D.RotateObjectLocal(Vector3.Back, radians.Z);
+
+		QueueTransformUpdate(AutoUpdateNetTransform, true);
+	}
+
+	[ScriptMethod]
+	public void Rotate(Quaternion q)
+	{
+		SyncPhysicsTransform();
+
+		GDNode3D.Basis = new Basis(q) * GDNode3D.Basis;
 
 		QueueTransformUpdate(AutoUpdateNetTransform, true);
 	}
@@ -1219,11 +1238,9 @@ public partial class Dynamic : Instance
 		SetLocalTransformRaw(new Transform3D(t.Basis, to * GetParentScale()));
 	}
 
-	internal Transform3D GetGlobalTransform()
-	{
-		var t = GDNode3D.GlobalTransform;
-		return t * Transform3D.Identity.Scaled(NodeSize);
-	}
+	internal Transform3D GetUnscaledGlobalTransform() => GDNode3D.GlobalTransform;
+
+	internal Transform3D GetGlobalTransform() => GetUnscaledGlobalTransform() * Transform3D.Identity.Scaled(NodeSize);
 
 	internal Transform3D GetLocalTransform()
 	{

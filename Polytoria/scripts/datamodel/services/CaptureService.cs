@@ -158,12 +158,17 @@ public sealed partial class CaptureService : Instance
 
 	[ScriptMethod]
 	public Task TakePhotoAtDynamic(Dynamic dyn, Vector2? photoSize = null, UIField? overlay = null)
-	{
-		return TakePhotoAt(dyn.Position, dyn.Rotation, photoSize, overlay);
-	}
+		=> TakePhotoAt(dyn.GetUnscaledGlobalTransform(), photoSize, overlay);
 
 	[ScriptMethod]
-	public async Task TakePhotoAt(Vector3 pos, Vector3 rot, Vector2? photoSize = null, UIField? overlay = null)
+	public Task TakePhotoAt(Vector3 pos, Vector3 rot, Vector2? photoSize = null, UIField? overlay = null)
+		=> TakePhotoAt(pos, Quaternion.FromEuler(rot), photoSize, overlay);
+
+	[ScriptMethod]
+	public Task TakePhotoAt(Vector3 pos, Quaternion rot, Vector2? photoSize = null, UIField? overlay = null)
+		=> TakePhotoAt(new(new(rot), pos), photoSize, overlay);
+
+	public async Task TakePhotoAt(Transform3D trns, Vector2? photoSize = null, UIField? overlay = null)
 	{
 		if (_debounce) throw new Exception("TakePhoto is on cooldown");
 		if (!CanCapture)
@@ -216,8 +221,7 @@ public sealed partial class CaptureService : Instance
 			guiOverlay.GDNode.Reparent(subview);
 		}
 
-		pivot.GlobalPosition = pos;
-		pivot.GlobalRotationDegrees = rot;
+		pivot.GlobalTransform = trns;
 		cam.RotationDegrees = new Vector3(0, 0, 0);
 		if (photoSize != null && photoSize != Vector2.Zero)
 		{

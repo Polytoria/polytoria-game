@@ -11,19 +11,26 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class BodyRotation : Instance
 {
-	private Quaternion _targetQuaternion = Quaternion.Identity;
 	private float _force = 0;
 	private float _acceptanceAngle = 5;
+
+	[ScriptProperty, CloneIgnore, SaveIgnore]
+	public Quaternion TargetQuaternion
+	{
+		get;
+		set
+		{
+			field = value;
+			OnPropertyChanged();
+			OnPropertyChanged(nameof(TargetRotation));
+		}
+	} = Quaternion.Identity;
 
 	[Editable, ScriptProperty]
 	public Vector3 TargetRotation
 	{
-		get => _targetQuaternion.GetEuler().RadToDeg();
-		set
-		{
-			_targetQuaternion = Quaternion.FromEuler(value.DegToRad());
-			OnPropertyChanged();
-		}
+		get => TargetQuaternion.GetEuler().RadToDeg();
+		set => TargetQuaternion = Quaternion.FromEuler(value.DegToRad());
 	}
 
 	[Editable, ScriptProperty, DefaultValue(0)]
@@ -58,7 +65,7 @@ public partial class BodyRotation : Instance
 	{
 		if (Parent != null && Parent.GDNode is RigidBody3D rigid3D)
 		{
-			Quaternion error = _targetQuaternion * rigid3D.GlobalBasis.GetRotationQuaternion().Inverse();
+			Quaternion error = TargetQuaternion * rigid3D.GlobalBasis.GetRotationQuaternion().Inverse();
 
 			if (error.W < 0)
 			{
@@ -82,6 +89,6 @@ public partial class BodyRotation : Instance
 	[ScriptMethod]
 	public void SetQuaternion(Quaternion quaternion)
 	{
-		_targetQuaternion = quaternion;
+		TargetQuaternion = quaternion;
 	}
 }
