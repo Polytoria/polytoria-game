@@ -20,6 +20,8 @@ public partial class CreatorEntry : Node
 {
 	public const int CreatorPort = 24220;
 
+	private CreatorSettingsService? _settings;
+
 	public async override void _EnterTree()
 	{
 		Dictionary<string, string> cmdargs = Globals.ReadCmdArgs();
@@ -28,16 +30,12 @@ public partial class CreatorEntry : Node
 		CreatorService creatorService = new();
 		AddChild(creatorService);
 
-		CreatorSettingsService creatorSettingsService = new()
-		{
-			Name = "CreatorSettingsService"
-		};
-		AddChild(creatorSettingsService, true, InternalMode.Front);
-		creatorSettingsService.Init();
+		_settings = new();
+		_settings.Load();
 
-		AssetLoader.Singleton.MaxConcurrentRequests = creatorSettingsService.Get<int>(SharedSettingKeys.Advanced.AssetQueue);
+		AssetLoader.Singleton.MaxConcurrentRequests = _settings.Get<int>(SharedSettingKeys.Advanced.AssetQueue);
 
-		creatorSettingsService.AddChild(new GraphicsSettingsApplier { Name = GraphicsSettingsApplier.NodeName, Settings = creatorSettingsService }, true, InternalMode.Front);
+		AddChild(new GraphicsSettingsApplier { Name = "GraphicsSettingsApplier", Settings = _settings }, true, InternalMode.Front);
 
 		GetViewport().GuiEmbedSubwindows = true;
 
@@ -62,5 +60,11 @@ public partial class CreatorEntry : Node
 		{
 			await PolyCreatorAPI.LoginWithToken(launchToken);
 		}
+	}
+
+	public override void _ExitTree()
+	{
+		_settings?.Dispose();
+		base._ExitTree();
 	}
 }

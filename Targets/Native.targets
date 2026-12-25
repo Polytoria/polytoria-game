@@ -1,0 +1,45 @@
+<Project>
+  <Target Name="ResolveCMake" Condition="'$(CMakeExe)'==''">
+    <PropertyGroup>
+      <_VsWhere>$(MSBuildProgramFiles32)\Microsoft Visual Studio\Installer\vswhere.exe</_VsWhere>
+    </PropertyGroup>
+
+    <Exec Command="&quot;$(_VsWhere)&quot; -latest -products * -find Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+          Condition="$([MSBuild]::IsOSPlatform('Windows')) and Exists('$(_VsWhere)')"
+          ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_VsCMake" />
+    </Exec>
+
+    <PropertyGroup>
+      <CMakeExe Condition="'$(_VsCMake)'!='' and Exists('$(_VsCMake)')">$(_VsCMake)</CMakeExe>
+      <CMakeExe Condition="'$(CMakeExe)'==''">cmake</CMakeExe>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="ResolveNinja" DependsOnTargets="ResolveCMake" Condition="'$(NinjaExe)'==''">
+    <PropertyGroup>
+      <_VsNinja Condition="'$(_VsCMake)'!=''">$([MSBuild]::NormalizePath($([System.IO.Path]::GetDirectoryName($(_VsCMake))), '..', '..', 'Ninja', 'ninja.exe'))</_VsNinja>
+      <NinjaExe Condition="'$(_VsNinja)'!='' and Exists('$(_VsNinja)')">$(_VsNinja)</NinjaExe>
+      <NinjaExe Condition="'$(NinjaExe)'==''">ninja</NinjaExe>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="ResolveAndroidNdk" Condition="'$(AndroidNdkDirectory)'==''">
+    <PropertyGroup>
+      <AndroidNdkDirectory Condition="'$(ANDROID_NDK_ROOT)'!=''">$(ANDROID_NDK_ROOT)</AndroidNdkDirectory>
+      <AndroidNdkDirectory Condition="'$(AndroidNdkDirectory)'=='' and '$(ANDROID_NDK_HOME)'!=''">$(ANDROID_NDK_HOME)</AndroidNdkDirectory>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(AndroidNdkDirectory)'==''">
+      <_NdkCandidate Include="$(AndroidSdkDirectory)/ndk/*/source.properties" Condition="'$(AndroidSdkDirectory)'!=''" />
+      <_NdkCandidate Include="$(ANDROID_HOME)/ndk/*/source.properties" Condition="'$(ANDROID_HOME)'!=''" />
+      <_NdkCandidate Include="$(LOCALAPPDATA)/Android/Sdk/ndk/*/source.properties" Condition="'$(LOCALAPPDATA)'!=''" />
+      <_NdkCandidate Include="$(HOME)/Android/Sdk/ndk/*/source.properties" Condition="'$(HOME)'!=''" />
+      <_NdkCandidate Include="$(HOME)/Library/Android/sdk/ndk/*/source.properties" Condition="'$(HOME)'!=''" />
+    </ItemGroup>
+
+    <PropertyGroup Condition="'@(_NdkCandidate)'!=''">
+      <AndroidNdkDirectory>%(_NdkCandidate.RootDir)%(_NdkCandidate.Directory)</AndroidNdkDirectory>
+    </PropertyGroup>
+  </Target>
+</Project>
