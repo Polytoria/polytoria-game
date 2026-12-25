@@ -6,4 +6,7 @@
   </Configurations>
   <Project Path="Polytoria.Desktop/Polytoria.Desktop.csproj" />
   <Project Path="Polytoria.csproj" />
+  <Project Path="Polytoria.Tests/Polytoria.Tests.csproj">
+    <BuildType Solution="Editor|*" Project="Debug" />
+  </Project>
 </Solution>

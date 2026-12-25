@@ -3,8 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Polytoria.Datamodel.Services;
-using System;
-using System.Threading.Tasks;
 
 namespace Polytoria.Tests;
 

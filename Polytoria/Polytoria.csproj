@@ -154,7 +154,10 @@
     <ItemGroup>
         <PackageReference Include="2dog.godotsharp.editor" Version="$(TwoDogVersion)" Condition="'$(Configuration)' == 'Debug' Or '$(Configuration)' == 'Editor'" />
     </ItemGroup>
+
+	<!-- 2dog ignores -->
     <PropertyGroup>
 		<DefaultItemExcludes>$(DefaultItemExcludes);Polytoria.Desktop/**</DefaultItemExcludes>
-    </PropertyGroup>
+		<DefaultItemExcludes>$(DefaultItemExcludes);Polytoria.Tests/**</DefaultItemExcludes>
+	</PropertyGroup>
 </Project>
