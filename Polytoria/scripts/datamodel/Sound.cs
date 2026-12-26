@@ -602,8 +602,11 @@ public sealed partial class Sound : Dynamic
 			case AudioStreamOggVorbis aStream:
 				aStream.Loop = val;
 				break;
-				// unused in Polytoria
-				//case AudioStreamWav aStream:
+			case AudioStreamWav aStream:
+				// WAV loop points are in sample frames
+				aStream.LoopEnd = GetWavFrame(aStream, aStream.GetLength());
+				aStream.LoopMode = val ? AudioStreamWav.LoopModeEnum.Forward : AudioStreamWav.LoopModeEnum.Disabled;
+				break;
 		}
 	}
 
@@ -617,8 +620,14 @@ public sealed partial class Sound : Dynamic
 			case AudioStreamOggVorbis aStream:
 				aStream.LoopOffset = val;
 				break;
-				// unused in Polytoria
-				//case AudioStreamWav aStream:
+			case AudioStreamWav aStream:
+				aStream.LoopBegin = GetWavFrame(aStream, val);
+				break;
 		}
+	}
+
+	private static int GetWavFrame(AudioStreamWav stream, double seconds)
+	{
+		return (int)Math.Round(seconds * stream.MixRate);
 	}
 }
