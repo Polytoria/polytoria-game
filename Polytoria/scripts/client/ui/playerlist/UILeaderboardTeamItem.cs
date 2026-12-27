@@ -28,14 +28,22 @@ public partial class UILeaderboardTeamItem : Control
 	{
 		_isNeutral = true;
 		_neutralColor = color;
-		_teamNameLabel.Text = FilterService.Filter(name);
+#if GODOT_IOS
+			_teamNameLabel.Text = FilterService.Filter(name);
+#else
+		_teamNameLabel.Text = name;
+#endif
 	}
 
 	public override void _Ready()
 	{
 		if (!_isNeutral)
 		{
-			_teamNameLabel.Text = FilterService.Filter(TargetTeam.GetDisplayName());
+#if GODOT_IOS
+				_teamNameLabel.Text = FilterService.Filter(TargetTeam.GetDisplayName());
+#else
+			_teamNameLabel.Text = TargetTeam.GetDisplayName();
+#endif
 			ApplyColor();
 			TargetTeam.PropertyChanged.Connect(OnPropertyChanged);
 		}
