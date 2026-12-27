@@ -275,7 +275,7 @@ public partial class Dynamic : Instance
 	[ScriptProperty] public Vector3 Forward => GetGlobalTransform().Basis.Z.Normalized();
 	[ScriptProperty] public Vector3 Back => -Forward;
 	// TODO: fix flipped basis, keep it as-is for Camera though
-	// flipping forward without the rest means Right is what Left is
+	// flipping forward without the rest means Right is what Left is supposed to be
 	[ScriptProperty] public Vector3 Right => GetGlobalTransform().Basis.X.Normalized();
 	[ScriptProperty] public Vector3 Left => -Right;
 	[ScriptProperty] public Vector3 Up => GetGlobalTransform().Basis.Y.Normalized();
