@@ -273,8 +273,13 @@ public partial class Dynamic : Instance
 
 	// correct for godot would be -Z, but due to issues described in issue #369, we are using +Z except for the camera
 	[ScriptProperty] public Vector3 Forward => GetGlobalTransform().Basis.Z.Normalized();
+	[ScriptProperty] public Vector3 Back => -Forward;
+	// TODO: fix flipped basis, keep it as-is for Camera though
+	// flipping forward without the rest means Right is what Left is
 	[ScriptProperty] public Vector3 Right => GetGlobalTransform().Basis.X.Normalized();
+	[ScriptProperty] public Vector3 Left => -Right;
 	[ScriptProperty] public Vector3 Up => GetGlobalTransform().Basis.Y.Normalized();
+	[ScriptProperty] public Vector3 Down => -Up;
 
 	public override Node CreateGDNode()
 	{
