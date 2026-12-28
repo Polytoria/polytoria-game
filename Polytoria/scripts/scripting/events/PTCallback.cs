@@ -18,6 +18,7 @@ public class PTCallback(Action<object?[]> target) : IDisposable, IScriptObject
 	public Action<object?[]> TargetAction = target;
 	public IScriptLanguageProvider LangProvider = null!;
 	public Script? FromScript;
+	internal int SignalConnections;
 	private bool _disposed = false;
 	public bool Disposed => _disposed;
 

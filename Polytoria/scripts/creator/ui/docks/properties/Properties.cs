@@ -316,6 +316,7 @@ public sealed partial class Properties : TabContainer
 			Dictionary<NetworkedObject, object?> previewOldValues = [];
 
 			NetworkedObject first = networkedObjects[0];
+			if (first.IsDeleted) return;
 			input.SetValue(property.GetValue(first));
 			World root = first.Root;
 
@@ -377,26 +378,24 @@ public sealed partial class Properties : TabContainer
 						oldValues[item] = property.GetValue(item);
 				}
 
-				history.NewAction($"Change property {property.Name}");
-				history.AddDoCallback(new((_) =>
+				history.ChangeValue(
+					$"Change property {property.Name}",
+					networkedObjects.ToArray(),
+					networkedObjects.ConvertAll(item => oldValues[item]).ToArray(),
+					val,
+					(item, value) => property.SetValue(item, value),
+					value =>
+					{
+						if (IsInstanceValid((Node)input)) input.SetValue(value);
+					});
+
+				if (input is ColorProperty)
 				{
 					foreach (NetworkedObject item in networkedObjects)
 					{
-						property.SetValue(item, val);
+						previewOldValues[item] = property.GetValue(item);
 					}
-					input.SetValue(val);
-				}));
-
-				history.AddUndoCallback(new((_) =>
-				{
-					foreach (NetworkedObject item in networkedObjects)
-					{
-						property.SetValue(item, oldValues[item]);
-					}
-					input.SetValue(oldValues[networkedObjects[0]]);
-				}));
-
-				history.CommitAction();
+				}
 			}
 
 			input.ValueChanged += valueChanged;

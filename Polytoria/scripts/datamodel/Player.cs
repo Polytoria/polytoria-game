@@ -17,6 +17,7 @@ using Polytoria.Utils.DTOs;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Polytoria.Providers.PlayerMovement;
 
 namespace Polytoria.Datamodel;
@@ -53,13 +54,11 @@ public sealed partial class Player : NPC
 	private bool _useBubbleChat = true;
 	private bool _autoLoadAppearance = true;
 	private bool _allowAnimationWhileMoving = false;
-	private PlayerMovementModeEnum _movementMode = PlayerMovementModeEnum.Default;
 	private PlayerRotationModeEnum _rotationMode = PlayerRotationModeEnum.Automatic;
 	private Team? _team;
 	private Color _chatColorBeforeTeam;
 
 	internal bool SprintOverride = false;
-	private float _pingStartTime = 0;
 	internal bool SprintHoldAgain = false;
 
 	private double _afkTimer;
@@ -77,6 +76,7 @@ public sealed partial class Player : NPC
 
 #if CREATOR
 	private bool _spawnedAtCreatorPos = false;
+	private bool _spawnedAtCreatorRot = false;
 #endif
 
 	// internal peer ID
@@ -291,24 +291,6 @@ public sealed partial class Player : NPC
 	}
 
 	[Editable, ScriptProperty]
-	public PlayerMovementModeEnum MovementMode
-	{
-		get => _movementMode;
-		set
-		{
-			_movementMode = value;
-
-			PlayerMovement = _movementMode switch
-			{
-				PlayerMovementModeEnum.Default => new DefaultMovement() { Root = Root, Target = this },
-				_ => null,
-			};
-
-			OnPropertyChanged();
-		}
-	}
-
-	[Editable, ScriptProperty]
 	public PlayerRotationModeEnum RotationMode
 	{
 		get => _rotationMode;
@@ -317,6 +299,23 @@ public sealed partial class Player : NPC
 			_rotationMode = value;
 			OnPropertyChanged();
 		}
+	}
+
+	[Editable, ScriptProperty]
+	public bool ChatBubbleVisible
+	{
+		get;
+		set
+		{
+			field = value;
+			UpdateChatBubbleVisibility();
+			OnPropertyChanged();
+		}
+	}
+
+	private void UpdateChatBubbleVisibility()
+	{
+		_bubbleChat.GDNode3D.Visible = ChatBubbleVisible;
 	}
 
 	[ScriptProperty]
@@ -421,7 +420,6 @@ public sealed partial class Player : NPC
 		{
 			bool oldVal = _isReady;
 			_isReady = value;
-			GD.PushWarning($"{Name} update is ready {oldVal} -> {_isReady}");
 			UpdatePlrReady();
 			if (value != oldVal && value)
 			{
@@ -506,6 +504,7 @@ public sealed partial class Player : NPC
 	{
 		Root.Input.GodotInputEvent -= OnInput;
 		Died.Disconnect(OnPlayerDied);
+		Root.Players.PropertyChanged.Disconnect<string>(OnPlayersPropertyChanged);
 		Chatted.Disconnect(OnPlayerChatted);
 		PlayerMovement = null!;
 		base.PreDelete();
@@ -523,6 +522,8 @@ public sealed partial class Player : NPC
 
 	private void OnPlayerChatted(string msg)
 	{
+		if (IsMuted) return;
+		if (!ClientSettingsService.Instance.Get<bool>(ClientSettingKeys.Chat.ChatEnabled)) return;
 		if (UseBubbleChat)
 		{
 			_bubbleChat?.Speak(msg);
@@ -583,13 +584,17 @@ public sealed partial class Player : NPC
 	public override void Process(double delta)
 	{
 		base.Process(delta);
-		if (!Root.Network.IsServer)
+		NetworkInstance? net = Root.Network.NetInstance;
+		if ((Root.Network.IsServer || IsLocal) && net != null && net.PeerPings.TryGetValue(Root.Network.IsServer ? PeerID : 1, out int ping))
+		{
+			NetworkPing = ping;
+		}
+		if (IsLocal && !Root.Network.IsServer)
 		{
 			UpdateCamera(delta);
 		}
 		if (!IsLocal)
 		{
-			UpdateTransformTick(delta);
 			if (Root.Network.IsServer && !IsSitting)
 			{
 				CharBody3D.Velocity = LastVelocity;
@@ -658,7 +663,7 @@ public sealed partial class Player : NPC
 		{
 			KinematicCollision3D collision = CharBody3D.GetSlideCollision(i);
 
-			if (GetNetObjFromProxy((Node)collision.GetCollider()) is Physical body)
+			if (collision.GetCollider() is Node collider && GetNetObjFromProxy(collider) is Physical body)
 			{
 				// Push the rigidbody
 				body.ApplyForceFromPlayer(-collision.GetNormal());
@@ -778,30 +783,11 @@ public sealed partial class Player : NPC
 		Character?.SetAnimSpeed(1);
 	}
 
-	private void SendPing()
-	{
-		_pingStartTime = Time.GetTicksMsec();
-		RpcId(1, nameof(NetPingRecv));
-	}
-
-	[NetRpc(AuthorityMode.Authority, TransferMode = TransferMode.Reliable)]
-	private void NetPingRecv()
-	{
-		RpcId(PeerID, nameof(NetPong));
-	}
-
-	[NetRpc(AuthorityMode.Server, TransferMode = TransferMode.Reliable)]
-	private async void NetPong()
-	{
-		NetworkPing = (int)Math.Round(Time.GetTicksMsec() - _pingStartTime);
-		await Globals.Singleton.WaitAsync(1);
-		SendPing();
-	}
-
 	public void OnInput(InputEvent @event)
 	{
 		if (Root.SessionType != World.SessionTypeEnum.Client) { return; }
 		if (!IsLocal || !Root.Input.IsGameFocused) { return; }
+		if (Root.Input.IsPromptKey(@event)) { return; }
 
 		if (@event.IsActionPressed("activate"))
 		{
@@ -848,15 +834,13 @@ public sealed partial class Player : NPC
 
 	private async void OnPlayerDied()
 	{
-		if (IsLocal)
-		{
-			UnequipTool();
-		}
+		UnequipTool();
 		Velocity = Vector3.Zero;
 		if (!Root.Network.IsServer) return; // Respawn on server only
 
 		// Respawn on client
-		await Globals.Singleton.WaitAsync(RespawnTime);
+		await Globals.Singleton.WaitAsync(Mathf.Max(RespawnTime, 0.001f));
+		if (IsDeleted) return;
 		Respawn();
 	}
 
@@ -864,7 +848,7 @@ public sealed partial class Player : NPC
 	internal void OnNetReady()
 	{
 		IsLocal = true;
-		SendPing();
+		Nametag?.UpdateNameTag();
 
 		CamAttach = Globals.LoadInstance<Dynamic>(Root);
 		CamAttach.Name = "CameraAttachment";
@@ -952,6 +936,21 @@ public sealed partial class Player : NPC
 		}
 	}
 
+	internal event Action? MutedChanged;
+
+	internal bool IsMuted
+	{
+		get => _isMuted;
+		set
+		{
+			if (_isMuted == value) return;
+			_isMuted = value;
+			MutedChanged?.Invoke();
+		}
+	}
+
+	private bool _isMuted;
+
 	internal void InvokeChatted(string msg)
 	{
 		Chatted.Invoke(msg);
@@ -972,19 +971,17 @@ public sealed partial class Player : NPC
 
 	private void OnFirstPersonEntered()
 	{
-		if (Character == null) return;
-		Character.GDNode3D.Visible = false;
-		_bubbleChat.GDNode3D.Visible = false;
+		Character?.Visible = false;
+		ChatBubbleVisible = false;
 	}
 
 	private void OnFirstPersonExited()
 	{
-		if (Character == null) return;
-		Character.GDNode3D.Visible = true;
-		_bubbleChat.GDNode3D.Visible = true;
+		Character?.Visible = true;
+		ChatBubbleVisible = true;
 	}
 
-	public void WarpToSpawnPoint()
+	public async Task WarpToSpawnPoint()
 	{
 		if (Root.Environment.SpawnPoints.Count > 0)
 		{
@@ -998,15 +995,25 @@ public sealed partial class Player : NPC
 			Quaternion = new Quaternion(Vector3.Up, Vertical);
 		}
 
-		// Spawn at custom position
+		// Spawn at custom position and rotation
 #if CREATOR
-		if (Root.Entry != null && Root.Entry.DebugSpawnPos != null)
+		if (Root.Entry != null && Root.Entry.DebugSpawnPos != null && Root.Entry.DebugSpawnRot != null)
 		{
 			if (!_spawnedAtCreatorPos)
 			{
 				_spawnedAtCreatorPos = true;
 				Position = Root.Entry.DebugSpawnPos.Value;
-				Rotation = Vector3.Zero;
+			}
+			if (!_spawnedAtCreatorRot)
+			{
+				_spawnedAtCreatorRot = true;
+				Rotation = new(
+					0,
+					Root.Entry.DebugSpawnRot.Value,
+					0
+				);
+				while (Root.Environment.CurrentCamera == null) await Task.Delay(100);
+				Root.Environment.CurrentCamera.Rotation = Root.Environment.CurrentCamera.Rotation with { Y = 180 + Root.Entry.DebugSpawnRot.Value };
 			}
 		}
 #endif
@@ -1016,6 +1023,7 @@ public sealed partial class Player : NPC
 	[ScriptMethod]
 	public void Kick(string reason)
 	{
+		reason = FilterService.Filter(reason);
 		if (Root.Network.IsServer)
 		{
 			// Kick by server
@@ -1062,7 +1070,7 @@ public sealed partial class Player : NPC
 		Tool tool = (Tool)netObj;
 
 		Character?.SetBlendValue(CharacterModel.CharacterModelBlendEnum.ToolHoldRight, 0);
-		tool.Parent = Inventory;
+		if (!tool.IsDeleted) tool.Parent = Inventory;
 		HoldingTool = null;
 		tool.InvokeUnequipped();
 		InternalDetachTool();
@@ -1089,6 +1097,7 @@ public sealed partial class Player : NPC
 		StaminaRegen = Root.PlayerDefaults.StaminaRegen;
 		StaminaBurn = Root.PlayerDefaults.StaminaBurn;
 		JumpPower = Root.PlayerDefaults.JumpPower;
+		MaxSlopeAngle = Root.PlayerDefaults.MaxSlopeAngle;
 		RespawnTime = Root.PlayerDefaults.RespawnTime;
 		KeepInventory = Root.PlayerDefaults.KeepInventory;
 		UseHeadTurning = Root.PlayerDefaults.UseHeadTurning;
@@ -1108,6 +1117,7 @@ public sealed partial class Player : NPC
 		Health = MaxHealth;
 		Anchored = false;
 
+		if (Root.Network.IsServer) Root.Network.PropSync.BroadcastBatchedProps();
 		Rpc(nameof(NetRespawned));
 	}
 
@@ -1128,6 +1138,8 @@ public sealed partial class Player : NPC
 		{
 			foreach (Instance item in Root.PlayerDefaults.Inventory.GetChildren())
 			{
+				if (Inventory.FindChild(item.Name) != null || HoldingTool?.Name == item.Name) continue;
+
 				NetworkedObject a = item.Clone();
 				if (a is Instance i)
 				{
@@ -1164,12 +1176,6 @@ public sealed partial class Player : NPC
 		}
 	}
 
-	internal override bool TransformNetworkCheck(TransformPayloadDto newTransform)
-	{
-		// TODO: Make sanity checks here
-		return true;
-	}
-
 	internal void AdminKick()
 	{
 		RpcId(1, nameof(NetAdminKick));
@@ -1187,13 +1193,6 @@ public sealed partial class Player : NPC
 		{
 			Kick("You have been kicked by game administrator.");
 		}
-	}
-
-	[ScriptEnum]
-	public enum PlayerMovementModeEnum
-	{
-		Default,
-		Scripted
 	}
 
 	[ScriptEnum]

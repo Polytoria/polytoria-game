@@ -3,30 +3,28 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Godot;
+using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading.Tasks;
-#if !USE_NATIVE_HTTP
-using System;
-using System.Net;
-#endif
+using HttpClient = System.Net.Http.HttpClient;
 
 namespace Polytoria.Shared;
 
 public partial class PTHttpClient
 {
 	private const int DefaultDownloadChunkSize = 65536;
-#if USE_NATIVE_HTTP
 	private static readonly HttpClient _httpClient = new(
 		new HttpClientHandler
 		{
 			AllowAutoRedirect = false
 		}
 	);
-#endif
+
 	public Dictionary<string, string> DefaultRequestHeaders { get; set; } = [];
 
 	public PTHttpClient()
@@ -34,11 +32,19 @@ public partial class PTHttpClient
 		DefaultRequestHeaders["User-Agent"] = $"Polytoria Client {Globals.AppVersion}";
 	}
 
-#if !USE_NATIVE_HTTP
 	public Task<HttpResponseMessage> SendAsync(HttpRequestMessage msg)
 	{
 		// Check nohttp feature flag
 		if (Globals.UseNoHttp) throw new HttpRequestException("Http is disabled via feature flag");
+
+		if (Globals.IsServerBuild || Globals.IsHeadless)
+		{
+			foreach ((string key, string val) in DefaultRequestHeaders)
+			{
+				msg.Headers.TryAddWithoutValidation(key, val);
+			}
+			return _httpClient.SendAsync(msg);
+		}
 
 		List<string> headers = [];
 
@@ -74,13 +80,21 @@ public partial class PTHttpClient
 				HttpRequest req = new()
 				{
 					DownloadChunkSize = DefaultDownloadChunkSize,
-					MaxRedirects = 0
+					MaxRedirects = 0,
+					Timeout = 30
 				};
 
 				Globals.Singleton.AddChild(req);
 
 				req.RequestCompleted += (result, responseCode, responseHeaders, responseBody) =>
 				{
+					if (responseCode == 0)
+					{
+						req.QueueFree();
+						tcs.TrySetException(new HttpRequestException($"HttpRequest failed with result: {(HttpRequest.Result)result}"));
+						return;
+					}
+
 					HttpResponseMessage response = new((HttpStatusCode)responseCode)
 					{
 						Content = new ByteArrayContent(responseBody)
@@ -96,7 +110,7 @@ public partial class PTHttpClient
 					}
 
 					req.QueueFree();
-					tcs.SetResult(response);
+					tcs.TrySetResult(response);
 				};
 
 				Error error = req.RequestRaw(
@@ -108,7 +122,8 @@ public partial class PTHttpClient
 
 				if (error != Error.Ok)
 				{
-					throw new HttpRequestException($"HttpRequest failed with error: {error}");
+					req.QueueFree();
+					tcs.TrySetException(new HttpRequestException($"HttpRequest failed with error: {error}"));
 				}
 			}
 
@@ -117,21 +132,11 @@ public partial class PTHttpClient
 
 		return tcs.Task;
 	}
-#else
-	public Task<HttpResponseMessage> SendAsync(HttpRequestMessage msg)
-	{
-		foreach ((string key, string val) in DefaultRequestHeaders)
-		{
-			msg.Headers.TryAddWithoutValidation(key, val);
-		}
-		return _httpClient.SendAsync(msg);
-	}
-#endif
 
 	public async Task<HttpResponseMessage> GetAsync(string url)
 	{
 		using HttpRequestMessage msg = new(HttpMethod.Get, url);
-		return await SendAsync(msg);
+		return await SendAsync(msg).ConfigureAwait(false);
 	}
 
 	public async Task<T?> GetFromJsonAsync<T>(string url, JsonTypeInfo<T> jsonTypeInfo)
@@ -178,9 +183,9 @@ public partial class PTHttpClient
 
 	public async Task<string> GetStringAsync(string url)
 	{
-		using HttpResponseMessage response = await GetAsync(url);
+		using HttpResponseMessage response = await GetAsync(url).ConfigureAwait(false);
 		response.EnsureSuccessStatusCode();
 
-		return await response.Content.ReadAsStringAsync();
+		return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
 	}
 }

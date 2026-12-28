@@ -19,6 +19,7 @@ public partial class UILabel : UIView
 	private string _text = "";
 	private Color _textColor;
 	private float _fontSize;
+	private int _appliedTextSize = -1;
 	private bool _autoSize;
 	private float _maxAutoSize;
 	private bool _useRichText;
@@ -39,9 +40,9 @@ public partial class UILabel : UIView
 		get => _text;
 		set
 		{
+			if (_text == value) return;
 			_text = value;
-			_richLabel.Text = _text;
-			_label.Text = _text;
+			RefreshDisplayText();
 			UpdateText();
 			OnPropertyChanged();
 		}
@@ -286,6 +287,8 @@ public partial class UILabel : UIView
 	private void SetTextSize(float size)
 	{
 		int setto = (int)(size * FontScaleConversion);
+		if (setto == _appliedTextSize) return;
+		_appliedTextSize = setto;
 		_label.AddThemeFontSizeOverride("font_size", setto);
 		_richLabel.AddThemeFontSizeOverride("normal_font_size", setto);
 		_richLabel.AddThemeFontSizeOverride("bold_font_size", setto);
@@ -305,8 +308,16 @@ public partial class UILabel : UIView
 		UpdateText();
 	}
 
+	private void RefreshDisplayText()
+	{
+		string displayText = Services.FilterService.Filter(_text);
+		_richLabel.Text = displayText;
+		_label.Text = displayText;
+	}
+
 	public override void Init()
 	{
+		Services.FilterService.Loaded += RefreshDisplayText;
 		GDNode.AddChild(_label, false, @internal: Node.InternalMode.Front);
 		GDNode.AddChild(_richLabel, false, @internal: Node.InternalMode.Front);
 		_richLabel.Text = "";
@@ -338,6 +349,7 @@ public partial class UILabel : UIView
 
 	public override void PreDelete()
 	{
+		Services.FilterService.Loaded -= RefreshDisplayText;
 		if (_autoSize)
 		{
 			NodeControl.Resized -= UpdateText;

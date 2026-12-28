@@ -219,9 +219,9 @@ public sealed partial class CaptureService : Instance
 		pivot.GlobalPosition = pos;
 		pivot.GlobalRotationDegrees = rot;
 		cam.RotationDegrees = new Vector3(0, 0, 0);
-		if (photoSize != null && photoSize != Vector2.Zero && !(photoSize > _photoSizeLimit))
+		if (photoSize != null && photoSize != Vector2.Zero)
 		{
-			subview.Size = (Vector2I)photoSize;
+			subview.Size = (Vector2I)photoSize.Value.Clamp(new Vector2(32, 32), _photoSizeLimit);
 		}
 		else
 		{

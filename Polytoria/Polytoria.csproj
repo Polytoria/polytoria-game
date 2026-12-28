@@ -1,4 +1,4 @@
-<Project Sdk="Godot.NET.Sdk/4.7.0">
+<Project Sdk="Godot.NET.Sdk/4.8.0">
 	<PropertyGroup>
 		<TargetFramework>net10.0</TargetFramework>
 		<Nullable>enable</Nullable>
@@ -161,4 +161,12 @@
 		</Delete>
 		<Message Text="Deleted PDB files: @(FilesDeleted)" Importance="high" />
 	</Target>
+
+	<!-- Disable DynamicallyAccessedMembers Analyzers in debug for improved build times -->
+	<PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+		<UseSharedCompilation>true</UseSharedCompilation>
+		<EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+		<EnableAotAnalyzer>false</EnableAotAnalyzer>
+		<EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
+	</PropertyGroup>
 </Project>

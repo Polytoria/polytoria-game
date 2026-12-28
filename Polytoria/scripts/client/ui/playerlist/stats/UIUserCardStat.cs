@@ -4,6 +4,7 @@
 
 using Godot;
 using Polytoria.Datamodel;
+using Polytoria.Datamodel.Services;
 
 namespace Polytoria.Client.UI.Playerlist.Stats;
 
@@ -17,20 +18,27 @@ public partial class UIUserCardStat : Node
 
 	public override void _Ready()
 	{
-		_nameLabel.Text = TargetStat.GetDisplayName();
+		_nameLabel.Text = FilterService.Filter(TargetStat.GetDisplayName());
 		_valueLabel.Text = TargetStat.GetDisplayValue(UIUserCard.TargetPlayer);
 		UIUserCard.TargetPlayer.StatChanged.Connect(OnPlayerStatChanged);
+		TargetStat.PropertyChanged.Connect(OnStatPropertyChanged);
+	}
 
-		TargetStat.PropertyChanged.Connect(() =>
-		{
-			_nameLabel.Text = TargetStat.GetDisplayName();
-		});
+	public override void _ExitTree()
+	{
+		UIUserCard.TargetPlayer.StatChanged.Disconnect(OnPlayerStatChanged);
+		TargetStat.PropertyChanged.Disconnect(OnStatPropertyChanged);
+	}
+
+	private void OnStatPropertyChanged()
+	{
+		_nameLabel.Text = FilterService.Filter(TargetStat.GetDisplayName());
 	}
 
 	private void OnPlayerStatChanged(Stat k, object? _)
 	{
 		if (k != TargetStat) return;
-		_nameLabel.Text = TargetStat.GetDisplayName();
+		_nameLabel.Text = FilterService.Filter(TargetStat.GetDisplayName());
 		_valueLabel.Text = TargetStat.GetDisplayValue(UIUserCard.TargetPlayer);
 	}
 }

@@ -9,6 +9,7 @@ using Polytoria.Creator.Utils;
 using Polytoria.Shared;
 using Polytoria.Shared.AssetLoaders;
 using System;
+using System.IO;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
@@ -35,6 +36,8 @@ public class PTAssetProvider : IAssetProvider
 		item.SizeBytes = buffer.LongLength;
 		item.DirectURL = response.Url;
 
+		string extension = GetUrlExtension(response.Url);
+
 		CacheItem result;
 		switch (item.Type)
 		{
@@ -43,7 +46,7 @@ public class PTAssetProvider : IAssetProvider
 				break;
 			case ResourceType.Audio:
 				{
-					item.Resource = new AudioStreamMP3() { Data = buffer };
+					item.Resource = await Globals.RunInBackground(() => DecodeAudio(buffer, extension));
 					result = item;
 					break;
 				}
@@ -57,7 +60,7 @@ public class PTAssetProvider : IAssetProvider
 			case ResourceType.GuildThumbnail:
 			case ResourceType.GuildBanner:
 				{
-					Image image = await Task.Run(() => DecodeImage(buffer, item.Resize));
+					Image image = await Globals.RunInBackground(() => DecodeImage(buffer, extension, item.Resize));
 					item.Resource = ImageTexture.CreateFromImage(image);
 					result = item;
 					break;
@@ -93,10 +96,10 @@ public class PTAssetProvider : IAssetProvider
 
 	private static async Task<CacheItem> LoadMesh(CacheItem item, byte[] buffer)
 	{
-		Node3D scene = await Task.Run(() =>
+		Node3D scene = await Globals.RunInBackground(() =>
 		{
-			GltfDocument document = new();
-			GltfState state = new() { CreateAnimations = true };
+			using GltfDocument document = new();
+			using GltfState state = new() { CreateAnimations = true };
 
 			document.AppendFromBuffer(buffer, null, state);
 
@@ -108,6 +111,7 @@ public class PTAssetProvider : IAssetProvider
 
 		// Set mipmap texture filter for meshes
 		SetMipmapTextureFilter(scene);
+		FixNegScaleMeshes(scene);
 
 		TaskCompletionSource<PackedScene> callback = new();
 
@@ -134,10 +138,39 @@ public class PTAssetProvider : IAssetProvider
 		return item;
 	}
 
-	private static Image DecodeImage(byte[] buffer, Vector2I? resize)
+	private static string GetUrlExtension(string url)
+	{
+		return Path.GetExtension(new Uri(url).AbsolutePath).ToLowerInvariant();
+	}
+
+	private static AudioStream DecodeAudio(byte[] buffer, string extension)
+	{
+		AudioStream? stream = extension switch
+		{
+			".wav" => AudioStreamWav.LoadFromBuffer(buffer),
+			".ogg" => AudioStreamOggVorbis.LoadFromBuffer(buffer),
+			// Fall back to MP3 for URLs without a known extension
+			_ => new AudioStreamMP3() { Data = buffer }
+		};
+
+		return stream ?? throw new InvalidOperationException($"Couldn't decode audio ({extension})");
+	}
+
+	private static Image DecodeImage(byte[] buffer, string extension, Vector2I? resize)
 	{
 		Image image = new();
-		image.LoadPngFromBuffer(buffer);
+		Error error = extension switch
+		{
+			".jpg" or ".jpeg" => image.LoadJpgFromBuffer(buffer),
+			".webp" => image.LoadWebpFromBuffer(buffer),
+			// Fall back to PNG for URLs without a known extension
+			_ => image.LoadPngFromBuffer(buffer)
+		};
+
+		if (error != Error.Ok)
+		{
+			throw new InvalidOperationException($"Couldn't decode image ({error})");
+		}
 
 		if (resize != null)
 		{
@@ -193,6 +226,40 @@ public class PTAssetProvider : IAssetProvider
 						material.TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps;
 					}
 				}
+			}
+		}
+	}
+
+	private static void FixNegScaleMeshes(Node node)
+	{
+		foreach (Node child in node.GetChildren())
+		{
+			FixNegScaleMeshes(child);
+
+			if (child is MeshInstance3D meshInstance && meshInstance.Mesh is ArrayMesh original && meshInstance.Basis.Determinant() < 0 && original.GetBlendShapeCount() == 0)
+			{
+				ArrayMesh mesh = new();
+
+				for (int s = 0; s < original.GetSurfaceCount(); s++)
+				{
+					Godot.Collections.Array arrays = original.SurfaceGetArrays(s);
+					Material material = original.SurfaceGetMaterial(s);
+
+					if (material is BaseMaterial3D baseMaterial && baseMaterial.CullMode == BaseMaterial3D.CullModeEnum.Disabled)
+					{
+						Vector3[] normals = arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
+						for (int i = 0; i < normals.Length; i++)
+						{
+							normals[i] = -normals[i];
+						}
+						arrays[(int)Mesh.ArrayType.Normal] = normals;
+					}
+
+					mesh.AddSurfaceFromArrays(original.SurfaceGetPrimitiveType(s), arrays);
+					mesh.SurfaceSetMaterial(s, material);
+				}
+
+				meshInstance.Mesh = mesh;
 			}
 		}
 	}

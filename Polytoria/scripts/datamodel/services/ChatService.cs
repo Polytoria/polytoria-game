@@ -139,6 +139,9 @@ public sealed partial class ChatService : Instance
 				return;
 			}
 
+			// Log chat message
+			_ = LogChatMessageAsync(player.UserID, filteredContent);
+
 			if (ChatPredicate != null)
 			{
 				// Handle ChatPredicate
@@ -149,9 +152,6 @@ public sealed partial class ChatService : Instance
 					return;
 				}
 			}
-
-			// Log chat message
-			_ = LogChatMessageAsync(player.UserID, filteredContent);
 
 			PT.Print(player.Name, ": ", filteredContent);
 			Rpc(nameof(NetRecvChatMessage), player.UserID, filteredContent);
@@ -190,7 +190,7 @@ public sealed partial class ChatService : Instance
 	[ScriptMethod]
 	public void BroadcastMessage(string msg)
 	{
-		string formatted = FormatEmojis(msg);
+		string formatted = FormatEmojis(FilterService.Filter(msg));
 		MessageReceived.Invoke(formatted);
 		if (HasAuthority)
 			Rpc(nameof(NetRecvBroadcastMessage), formatted);
@@ -199,7 +199,7 @@ public sealed partial class ChatService : Instance
 	[ScriptMethod]
 	public void UnicastMessage(string msg, Player plr)
 	{
-		string formatted = FormatEmojis(msg);
+		string formatted = FormatEmojis(FilterService.Filter(msg));
 		if (plr == Root.Players.LocalPlayer)
 		{
 			MessageReceived.Invoke(formatted);

@@ -5,8 +5,8 @@
 using Godot;
 using Polytoria.Attributes;
 using Polytoria.Scripting;
+using Polytoria.Shared;
 using System;
-using System.Collections.Generic;
 
 namespace Polytoria.Datamodel.Creator;
 
@@ -15,56 +15,87 @@ namespace Polytoria.Datamodel.Creator;
 [SaveIgnore]
 public sealed partial class CreatorHistory : Instance
 {
-	private const float DeleteTimeoutSec = 60;
-	private HistoryAction? _currentAction = null;
-	private readonly Stack<HistoryAction> _undoStack = new();
-	private readonly Stack<HistoryAction> _redoStack = new();
+	private const int MaxCommands = 200;
+	private readonly CommandBuffer _commands = new(MaxCommands, ex => PT.PrintErr(ex));
+	private CallbackCommand? _currentAction;
+	private bool _isReplaying;
 
 	public void Undo()
 	{
-		if (_undoStack.Count == 0)
+		CommandBase? command = _commands.StepBack();
+		if (command == null) return;
+
+		if (Replay(command, apply: false))
 		{
+			CreatorService.Interface.StatusBar?.SetStatus("Undo " + command.Title);
 			return;
 		}
 
-		HistoryAction action = _undoStack.Pop();
-
-		foreach (PTCallback callback in action.UndoCallbacks)
-		{
-			callback?.Invoke();
-		}
-
-		_redoStack.Push(action);
-		CreatorService.Interface.StatusBar?.SetStatus("Undo " + action.Title);
+		_commands.Discard(command);
+		CreatorService.Interface.StatusBar?.SetStatus("Couldn't undo " + command.Title);
 	}
 
 	public void Redo()
 	{
-		if (_redoStack.Count == 0)
+		CommandBase? command = _commands.StepForward();
+		if (command == null) return;
+
+		if (Replay(command, apply: true))
 		{
+			CreatorService.Interface.StatusBar?.SetStatus("Redo " + command.Title);
 			return;
 		}
 
-		HistoryAction action = _redoStack.Pop();
+		_commands.Discard(command);
+		_commands.DropRedo();
+		CreatorService.Interface.StatusBar?.SetStatus("Couldn't redo " + command.Title);
+	}
 
-		foreach (PTCallback callback in action.DoCallbacks)
+	public override void PreDelete()
+	{
+		_commands.Clear();
+		base.PreDelete();
+	}
+
+	private void PushCommand(CommandBase command)
+	{
+		if (_isReplaying) return;
+
+		_commands.Push(command);
+		if (!Replay(command, apply: true)) _commands.Discard(command);
+	}
+
+	private bool Replay(CommandBase command, bool apply)
+	{
+		_isReplaying = true;
+		try
 		{
-			callback?.Invoke();
+			if (apply) command.Apply();
+			else command.Revert();
+			return true;
 		}
-
-		_undoStack.Push(action);
-		CreatorService.Interface.StatusBar?.SetStatus("Redo " + action.Title);
+		catch (Exception ex)
+		{
+			PT.PrintErr(ex);
+			return false;
+		}
+		finally
+		{
+			_isReplaying = false;
+		}
 	}
 
 	[ScriptMethod]
 	public void NewAction(string title)
 	{
-		_currentAction = new HistoryAction { Title = title };
+		if (_isReplaying) return;
+		_currentAction = new CallbackCommand(title);
 	}
 
 	[ScriptMethod]
 	public void AddDoCallback(PTCallback callback)
 	{
+		if (_isReplaying) return;
 		if (_currentAction == null)
 		{
 			throw new InvalidOperationException(
@@ -79,6 +110,7 @@ public sealed partial class CreatorHistory : Instance
 	[ScriptMethod]
 	public void AddUndoCallback(PTCallback callback)
 	{
+		if (_isReplaying) return;
 		if (_currentAction == null)
 		{
 			throw new InvalidOperationException(
@@ -93,6 +125,7 @@ public sealed partial class CreatorHistory : Instance
 	[ScriptMethod]
 	public void CommitAction()
 	{
+		if (_isReplaying) return;
 		if (_currentAction == null)
 		{
 			throw new InvalidOperationException(
@@ -111,16 +144,9 @@ public sealed partial class CreatorHistory : Instance
 				"Action must have at least one 'undo' callback.");
 		}
 
-		foreach (PTCallback callback in _currentAction.DoCallbacks)
-		{
-			callback?.Invoke();
-		}
-
-		_undoStack.Push(_currentAction);
-
-		// invalidates redo history
-		_redoStack.Clear();
+		CallbackCommand action = _currentAction;
 		_currentAction = null;
+		PushCommand(action);
 	}
 
 	public void CancelAction()
@@ -132,28 +158,8 @@ public sealed partial class CreatorHistory : Instance
 	/// Group the instances and add to history
 	/// </summary>
 	/// <param name="instances"></param>
-	public void GroupInstances(Instance[] instances, GroupAsEnum asWhat = GroupAsEnum.Model)
-	{
-		Instance[] originalInstances = instances;
-		Instance? groupedModel = null;
-
-		NewAction("Group instances");
-
-		AddDoCallback(new((_) =>
-		{
-			groupedModel = Root.CreatorContext.Selections.GroupInstances(originalInstances, asWhat);
-		}));
-
-		AddUndoCallback(new((_) =>
-		{
-			if (groupedModel != null)
-			{
-				originalInstances = Root.CreatorContext.Selections.UngroupModel(groupedModel);
-			}
-		}));
-
-		CommitAction();
-	}
+	public void GroupInstances(Instance[] instances, GroupAsEnum asWhat = GroupAsEnum.Model) =>
+		PushCommand(new GroupInstancesCommand(Root.CreatorContext.Selections, instances, asWhat));
 
 	/// <summary>
 	/// Ungroup the instances and add to history
@@ -161,35 +167,9 @@ public sealed partial class CreatorHistory : Instance
 	/// <param name="instances"></param>
 	public void UngroupInstances(Instance[] instances)
 	{
-		Instance[] originalModels = instances;
-		Instance[]? ungroupedChildren = null;
-
-		GroupAsEnum ungroupType = instances.Length > 0 ? GetGroupAsEnum(instances[0]) : GroupAsEnum.Model;
-
-		NewAction("Ungroup instances");
-
-		AddDoCallback(new((_) =>
-		{
-			ungroupedChildren = Root.CreatorContext.Selections.UngroupModels(originalModels);
-		}));
-
-		AddUndoCallback(new((_) =>
-		{
-			if (ungroupedChildren != null)
-			{
-				originalModels = [Root.CreatorContext.Selections.GroupInstances(ungroupedChildren, ungroupType)];
-			}
-		}));
-
-		CommitAction();
+		UngroupInstancesCommand command = new(Root.CreatorContext.Selections, instances);
+		if (!command.IsEmpty) PushCommand(command);
 	}
-
-	private static GroupAsEnum GetGroupAsEnum(Instance instance) => instance switch
-	{
-		RigidBody => GroupAsEnum.RigidBody,
-		Folder => GroupAsEnum.Folder,
-		_ => GroupAsEnum.Model,
-	};
 
 	public void ToggleLockedDynamics(Dynamic[] dyns)
 	{
@@ -212,183 +192,37 @@ public sealed partial class CreatorHistory : Instance
 	{
 		Root.CreatorContext.Gizmos.PauseDrag();
 
-		Instance[]? child = null;
-
-		NewAction("Duplicate instances");
-		AddDoCallback(new((_) =>
-		{
-			child = Root.CreatorContext.Selections.DuplicateInstances(instances);
-		}));
-
-		AddUndoCallback(new((_) =>
-		{
-			if (child != null)
-			{
-				foreach (Instance instance in child)
-				{
-					instance.Delete();
-				}
-			}
-		}));
-		CommitAction();
+		Instance[] duplicates = Root.CreatorContext.Selections.DuplicateInstances(instances);
+		CreateInstances(duplicates, Array.ConvertAll(duplicates, duplicate => duplicate.Parent!), "Duplicate instances");
 
 		Root.CreatorContext.Gizmos.ResumeDrag();
 	}
 
-	public void DeleteInstances(Instance[] instances)
+	public void DeleteInstances(Instance[] instances) =>
+		PushCommand(new DeleteInstancesCommand(Root.CreatorContext.Selections, instances));
+
+	public void CreateInstances(Instance[] instances, Instance parent) =>
+		CreateInstances(instances, Array.ConvertAll(instances, _ => parent));
+
+	public void CreateInstances(Instance[] instances, Instance[] parents, string title = "Create instances") =>
+		PushCommand(new CreateInstancesCommand(Root.CreatorContext.Selections, instances, parents, title));
+
+	public void ChangeTransforms(string title, (Dynamic Item, Transform3D Before, Transform3D After)[] changes) =>
+		PushCommand(new TransformCommand(title, changes));
+
+	public void ChangeValue<TTarget, TValue>(string title, TTarget[] targets, TValue[] oldValues, TValue newValue, Action<TTarget, TValue> set, Action<TValue>? onChanged = null) where TTarget : NetworkedObject =>
+		PushCommand(new ChangeValueCommand<TTarget, TValue>(title, targets, oldValues, newValue, set, onChanged));
+
+	public void RenameInstance(Instance instance, string newName) =>
+		ChangeValue("Rename instance", new[] { instance }, new[] { instance.Name }, newName, (target, name) => target.Name = name);
+
+	internal void ChangeUIField(string title, UIField target, UIFieldState before, UIFieldState after)
 	{
-		CreatorSelections selections = Root.CreatorContext.Selections;
-		List<DeleteData> deletes = [];
-		Instance[]? child = instances;
-		bool undoAble = true;
-		bool recovered = false;
-
-		foreach (Instance instance in child)
-		{
-			deletes.Add(new()
-			{
-				OriginName = instance.Name,
-				Object = instance,
-				Parent = instance.Parent!,
-				Index = instance.Index
-			});
-		}
-
-		NewAction("Delete instances");
-		AddDoCallback(new((_) =>
-		{
-			recovered = false;
-			if (child != null)
-			{
-				foreach (DeleteData d in deletes)
-				{
-					d.Object.Parent = d.Object.Root.TemporaryContainer;
-					d.Object.Name = d.OriginName + "_DELETED";
-					selections.Deselect(d.Object);
-				}
-			}
-		}));
-
-		AddUndoCallback(new((_) =>
-		{
-			if (!undoAble) return;
-			recovered = true;
-			selections.DeselectAll();
-			foreach (DeleteData d in deletes)
-			{
-				d.Object.Parent = d.Parent;
-				d.Object.Name = d.OriginName;
-				d.Parent.MoveChild(d.Object, d.Index);
-				selections.Select(d.Object);
-			}
-		}));
-
-		CommitAction();
-		Timer t = new();
-		GDNode.AddChild(t, @internal: Node.InternalMode.Back);
-
-		t.Timeout += () =>
-		{
-			if (recovered) return;
-			undoAble = false;
-			foreach (DeleteData d in deletes)
-			{
-				d.Object.Delete();
-			}
-			t.QueueFree();
-		};
-		t.Start(DeleteTimeoutSec);
+		if (before != after) PushCommand(new UIFieldStateCommand(title, target, before, after));
 	}
 
-	public void CreateInstances(Instance[] instances, Instance parent)
-	{
-		foreach (Instance instance in instances)
-		{
-			instance.Parent = parent;
-		}
-		CreatorSelections selections = Root.CreatorContext.Selections;
-		bool undoAble = true;
-		bool recovered = true;
-
-		NewAction("Create instances");
-
-		AddDoCallback(new((_) =>
-		{
-			recovered = true;
-			foreach (Instance instance in instances)
-			{
-				instance.Parent = parent;
-				instance.Name = instance.Name.TrimSuffix("_DELETED");
-				selections.Select(instance);
-			}
-		}));
-
-		AddUndoCallback(new((_) =>
-		{
-			if (!undoAble) return;
-			recovered = false;
-			selections.DeselectAll();
-
-			foreach (Instance instance in instances)
-			{
-				instance.Parent = instance.Root.TemporaryContainer;
-				instance.Name += "_DELETED";
-				selections.Deselect(instance);
-			}
-		}));
-
-		CommitAction();
-
-		Timer t = new();
-		GDNode.AddChild(t, @internal: Node.InternalMode.Back);
-
-		t.Timeout += () =>
-		{
-			if (recovered) return;
-
-			undoAble = false;
-			foreach (Instance instance in instances)
-			{
-				instance.Delete();
-			}
-			t.QueueFree();
-		};
-		t.Start(DeleteTimeoutSec);
-	}
-
-	public void RenameInstance(Instance instance, string newName)
-	{
-		string oldName = instance.Name;
-
-		NewAction("Rename instance");
-
-		AddDoCallback(new((_) =>
-		{
-			instance.Name = newName;
-		}));
-
-		AddUndoCallback(new((_) =>
-		{
-			instance.Name = oldName;
-		}));
-
-		CommitAction();
-	}
-
-	private struct DeleteData
-	{
-		public string OriginName;
-		public Instance Object;
-		public Instance Parent;
-		public int Index;
-	}
-
-	private class HistoryAction
-	{
-		public string Title { get; set; } = "";
-		public List<PTCallback> DoCallbacks { get; set; } = [];
-		public List<PTCallback> UndoCallbacks { get; set; } = [];
-	}
+	public void MoveInstances((Instance Item, Instance? OldParent, int OldIndex, Instance NewParent, int NewIndex)[] moves) =>
+		PushCommand(new ReparentInstancesCommand(Root.CreatorContext.Selections, moves));
 
 	public enum GroupAsEnum
 	{

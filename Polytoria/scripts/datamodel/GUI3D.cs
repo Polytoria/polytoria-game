@@ -111,7 +111,7 @@ public partial class GUI3D : Dynamic
 
 	private void UpdateCanvasSize()
 	{
-		_subViewport.Size = new((int)(Size.X * 512), (int)(Size.Y * 512));
+		_subViewport.Size = new Vector2I((int)(Size.X * 512), (int)(Size.Y * 512)).Clamp(Vector2I.Zero, new(16384, 16384));
 		RecomputeChildTransforms();
 	}
 
@@ -271,7 +271,11 @@ public partial class GUI3D : Dynamic
 
 		if (FaceCamera)
 		{
-			Camera3D cam = Globals.Singleton.GetViewport().GetCamera3D();
+			Camera3D? cam = Globals.Singleton.GetViewport().GetCamera3D();
+
+			if (cam == null)
+				return;
+
 			Vector3 look = cam.ToGlobal(new(0, 0, -100)) - cam.GlobalTransform.Origin;
 
 			_area.LookAt(look);

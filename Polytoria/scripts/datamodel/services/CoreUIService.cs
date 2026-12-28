@@ -3,9 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Polytoria.Attributes;
+using Polytoria.Client.Settings;
 using Polytoria.Client.UI;
 using Polytoria.Scripting;
-using Polytoria.Shared;
 using System.Threading.Tasks;
 
 namespace Polytoria.Datamodel.Services;
@@ -64,7 +64,7 @@ public sealed partial class CoreUIService : Instance
 	[Editable, ScriptProperty, ScriptLegacyProperty("ChatEnabled")]
 	public bool UseChat
 	{
-		get => _useChat;
+		get => _useChat && ClientSettingsService.Instance?.Get<bool>(ClientSettingKeys.Chat.ChatEnabled) != false;
 		set { _useChat = value; RefreshCoreUIsVisibility(); OnPropertyChanged(); }
 	}
 
@@ -119,7 +119,14 @@ public sealed partial class CoreUIService : Instance
 
 	public override void Init()
 	{
-		Root.Loaded.Once(OnGameLoaded);
+		if (Root != null && Root.IsLoaded)
+		{
+			OnGameLoaded();
+		}
+		else if (Root != null)
+		{
+			Root.Loaded.Once(OnGameLoaded);
+		}
 
 		base.Init();
 	}
@@ -155,7 +162,7 @@ public sealed partial class CoreUIService : Instance
 	{
 		if (Root.Network.IsServer || Root.SessionType != World.SessionTypeEnum.Client) { return; }
 
-		CoreUIRoot coreUI = Globals.CreateInstanceFromScene<CoreUIRoot>(CoreUIPath);
+		CoreUIRoot coreUI = Godot.ResourceLoader.Load<Godot.PackedScene>(CoreUIPath).Instantiate<CoreUIRoot>();
 		coreUI.Root = Root;
 		coreUI.Service = this;
 		CoreUI = coreUI;

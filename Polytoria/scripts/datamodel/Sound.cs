@@ -21,7 +21,7 @@ namespace Polytoria.Datamodel;
 public sealed partial class Sound : Dynamic
 {
 	public const float SoundDistanceMultipler = 1.25f;
-	private const float MinPitch = 0.001f;
+	private const float MinPitch = 1.17549435E-38f; // smallest float above denormals
 	private const float MaxVolume = 2f;
 	private AudioStreamPlayer? _audioPlayer;
 	private AudioStreamPlayer3D? _audioPlayer3D;
@@ -179,6 +179,7 @@ public sealed partial class Sound : Dynamic
 		get => _playInWorld;
 		set
 		{
+			if (_playInWorld == value) return;
 			_playInWorld = value;
 			CreateAudioPlayer();
 			OnPropertyChanged();
@@ -511,7 +512,7 @@ public sealed partial class Sound : Dynamic
 		// can safely mute on the server since this method doesn't change any properties
 		if (Root.Network.IsServer) return;
 
-		if (_audioPlayer != null)
+		if (_audioPlayer?.Stream != null)
 		{
 			AudioStreamPlayer clone = (AudioStreamPlayer)_audioPlayer.Duplicate();
 			GDNode.AddChild(clone, @internal: Node.InternalMode.Back);
@@ -531,7 +532,7 @@ public sealed partial class Sound : Dynamic
 			clone.Play();
 		}
 
-		if (_audioPlayer3D != null)
+		if (_audioPlayer3D?.Stream != null)
 		{
 			AudioStreamPlayer3D clone3D = (AudioStreamPlayer3D)_audioPlayer3D.Duplicate();
 			GDNode.AddChild(clone3D, @internal: Node.InternalMode.Back);
@@ -601,8 +602,11 @@ public sealed partial class Sound : Dynamic
 			case AudioStreamOggVorbis aStream:
 				aStream.Loop = val;
 				break;
-				// unused in Polytoria
-				//case AudioStreamWav aStream:
+			case AudioStreamWav aStream:
+				// WAV loop points are in sample frames
+				aStream.LoopEnd = GetWavFrame(aStream, aStream.GetLength());
+				aStream.LoopMode = val ? AudioStreamWav.LoopModeEnum.Forward : AudioStreamWav.LoopModeEnum.Disabled;
+				break;
 		}
 	}
 
@@ -616,8 +620,14 @@ public sealed partial class Sound : Dynamic
 			case AudioStreamOggVorbis aStream:
 				aStream.LoopOffset = val;
 				break;
-				// unused in Polytoria
-				//case AudioStreamWav aStream:
+			case AudioStreamWav aStream:
+				aStream.LoopBegin = GetWavFrame(aStream, val);
+				break;
 		}
+	}
+
+	private static int GetWavFrame(AudioStreamWav stream, double seconds)
+	{
+		return (int)Math.Round(seconds * stream.MixRate);
 	}
 }
