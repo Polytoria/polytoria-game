@@ -38,7 +38,7 @@ public class PTBasis : IScriptGDObject
 	public static PTBasis New() => Identity;
 
 	[ScriptMethod]
-	public static PTBasis New(Vector3 x, Vector3 y, Vector3 z) => new() { basis = new(x,y,z) };
+	public static PTBasis New(Vector3 x, Vector3 y, Vector3 z) => new() { basis = new(x, y, z) };
 
 	[ScriptMethod]
 	public static PTBasis New(Quaternion q) => FromGDClass(new(q));
