@@ -54,18 +54,18 @@ public class PTBasis : IScriptGDObject
 	public static PTBasis Add(PTBasis a, PTBasis b)
 		=> new()
 		{
-			X = PTVector3.FromGDClass(a.basis.X + b.basis.X),
-			Y = PTVector3.FromGDClass(a.basis.Y + b.basis.Y),
-			Z = PTVector3.FromGDClass(a.basis.Z + b.basis.Z),
+			X = a.basis.X + b.basis.X,
+			Y = a.basis.Y + b.basis.Y,
+			Z = a.basis.Z + b.basis.Z,
 		};
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Sub)]
 	public static PTBasis Sub(PTBasis a, PTBasis b)
 		=> new()
 		{
-			X = PTVector3.FromGDClass(a.basis.X - b.basis.X),
-			Y = PTVector3.FromGDClass(a.basis.Y - b.basis.Y),
-			Z = PTVector3.FromGDClass(a.basis.Z - b.basis.Z),
+			X = a.basis.X - b.basis.X,
+			Y = a.basis.Y - b.basis.Y,
+			Z = a.basis.Z - b.basis.Z,
 		};
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
@@ -84,45 +84,45 @@ public class PTBasis : IScriptGDObject
 	public static PTBasis MulBasisScalar(PTBasis b, double s)
 		=> new()
 		{
-			X = PTVector3.FromGDClass(b.basis.X * (float)s),
-			Y = PTVector3.FromGDClass(b.basis.Y * (float)s),
-			Z = PTVector3.FromGDClass(b.basis.Z * (float)s),
+			X = b.basis.X * (float)s,
+			Y = b.basis.Y * (float)s,
+			Z = b.basis.Z * (float)s,
 		};
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
 	public static PTBasis MulScalarBasis(double s, PTBasis b)
 		=> new()
 		{
-			X = PTVector3.FromGDClass(b.basis.X * (float)s),
-			Y = PTVector3.FromGDClass(b.basis.Y * (float)s),
-			Z = PTVector3.FromGDClass(b.basis.Z * (float)s),
+			X = b.basis.X * (float)s,
+			Y = b.basis.Y * (float)s,
+			Z = b.basis.Z * (float)s,
 		};
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Div)]
 	public static PTBasis DivBasisScalar(PTBasis b, double s)
 		=> new()
 		{
-			X = PTVector3.FromGDClass(b.basis.X / (float)s),
-			Y = PTVector3.FromGDClass(b.basis.Y / (float)s),
-			Z = PTVector3.FromGDClass(b.basis.Z / (float)s),
+			X = b.basis.X / (float)s,
+			Y = b.basis.Y / (float)s,
+			Z = b.basis.Z / (float)s,
 		};
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Div)]
 	public static PTBasis DivScalarBasis(double s, PTBasis b)
 		=> new()
 		{
-			X = PTVector3.FromGDClass(b.basis.X / (float)s),
-			Y = PTVector3.FromGDClass(b.basis.Y / (float)s),
-			Z = PTVector3.FromGDClass(b.basis.Z / (float)s),
+			X = b.basis.X / (float)s,
+			Y = b.basis.Y / (float)s,
+			Z = b.basis.Z / (float)s,
 		};
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Unm)]
 	public static PTBasis Unm(PTBasis b)
 		=> new()
 		{
-			X = PTVector3.FromGDClass(-b.basis.X),
-			Y = PTVector3.FromGDClass(-b.basis.Y),
-			Z = PTVector3.FromGDClass(-b.basis.Z),
+			X = -b.basis.X,
+			Y = -b.basis.Y,
+			Z = -b.basis.Z,
 		};
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Eq)]
