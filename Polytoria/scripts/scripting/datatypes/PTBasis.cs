@@ -12,9 +12,9 @@ public class PTBasis : IScriptGDObject
 {
 	internal Basis basis;
 
-	[ScriptProperty] public PTVector3 X { get => PTVector3.FromGDClass(basis.X); set => basis.X = value.vector; }
-	[ScriptProperty] public PTVector3 Y { get => PTVector3.FromGDClass(basis.Y); set => basis.Y = value.vector; }
-	[ScriptProperty] public PTVector3 Z { get => PTVector3.FromGDClass(basis.Z); set => basis.Z = value.vector; }
+	[ScriptProperty] public Vector3 X { get => basis.X; set => basis.X = value; }
+	[ScriptProperty] public Vector3 Y { get => basis.Y; set => basis.Y = value; }
+	[ScriptProperty] public Vector3 Z { get => basis.Z; set => basis.Z = value; }
 	[ScriptProperty] public PTBasis Orthonormalized => FromGDClass(basis.Orthonormalized());
 	[ScriptProperty] public PTVector3 Scale => PTVector3.FromGDClass(basis.Scale);
 
@@ -28,7 +28,7 @@ public class PTBasis : IScriptGDObject
 	[ScriptProperty] public PTVector3 Up => Y;
 	[ScriptProperty] public PTVector3 Down => PTVector3.FromGDClass(-basis.Y);
 
-	[ScriptProperty] public static PTBasis Identity => new() { X = PTVector3.Right, Y = PTVector3.Up, Z = PTVector3.Back };
+	[ScriptProperty] public static PTBasis Identity => new() { basis = Basis.Identity };
 
 	public static PTBasis FromGDClass(Basis b) => new() { basis = b };
 
@@ -37,17 +37,11 @@ public class PTBasis : IScriptGDObject
 	[ScriptMethod]
 	public static PTBasis New() => Identity;
 
-	[ScriptMethod(ConvertParamsToGD = false)]
-	public static PTBasis New(PTVector3 x, PTVector3 y, PTVector3 z)
-		=> new()
-		{
-			X = x,
-			Y = y,
-			Z = z,
-		};
+	[ScriptMethod]
+	public static PTBasis New(Vector3 x, Vector3 y, Vector3 z) => new() { basis = new(x,y,z) };
 
-	[ScriptMethod(ConvertParamsToGD = false)]
-	public static PTBasis New(PTQuaternion q) => FromGDClass(new(q.quat));
+	[ScriptMethod]
+	public static PTBasis New(Quaternion q) => FromGDClass(new(q));
 
 	[ScriptMethod]
 	public static PTBasis New(
