@@ -69,7 +69,7 @@ public partial class InsertMenuPopup : PopupPanel
 			"Vector2Value",
 			"Vector3Value",
 			"QuaternionValue",
-			"Basis3Value",
+			"BasisValue",
 			"ColorValue",
 			"InstanceValue"
 		},

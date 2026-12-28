@@ -40,7 +40,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 	private const int ColorTag = 3;
 	private const int QuaternionTag = 4;
 	private const int BoundsTag = 5;
-	private const int Basis3Tag = 6;
+	private const int BasisTag = 6;
 
 	private static readonly Dictionary<IntPtr, PTCallbackData> _ptrToCallback = [];
 	private static readonly Dictionary<PTCallback, IntPtr> _callbackToPtr = [];
@@ -53,7 +53,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 	private static Script? _lastScript;
 
 	private readonly Dictionary<Type, int> _metatableRefs = [];
-	private readonly int[] _inlineMetatableRefs = new int[Basis3Tag + 1];
+	private readonly int[] _inlineMetatableRefs = new int[BasisTag + 1];
 	private readonly Dictionary<Type, int> _enumMetatableRefs = [];
 	private int _weakCacheRef;
 
@@ -1553,9 +1553,9 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 				case BoundsTag:
 					Aabb aabb = ReadInline<Aabb>(ptr);
 					return convertToGD ? aabb : PTBounds.FromGDClass(aabb);
-				case Basis3Tag:
+				case BasisTag:
 					Basis basis = ReadInline<Basis>(ptr);
-					return convertToGD ? basis : PTBasis3.FromGDClass(basis);
+					return convertToGD ? basis : PTBasis.FromGDClass(basis);
 			}
 
 			IntPtr handlePtr = Marshal.ReadIntPtr(ptr);
@@ -2023,10 +2023,10 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 				PushInline(lua, BoundsTag, bounds.aabb, typeof(PTBounds));
 				return true;
 			case Basis basis:
-				PushInline(lua, Basis3Tag, basis, typeof(PTBasis3));
+				PushInline(lua, BasisTag, basis, typeof(PTBasis));
 				return true;
-			case PTBasis3 basis3:
-				PushInline(lua, Basis3Tag, basis3.basis, typeof(PTBasis3));
+			case PTBasis basis:
+				PushInline(lua, BasisTag, basis.basis, typeof(PTBasis));
 				return true;
 		}
 
@@ -2070,8 +2070,8 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			case PTBounds bounds:
 				WriteInline(lua, index, BoundsTag, bounds.aabb);
 				break;
-			case PTBasis3 basis:
-				WriteInline(lua, index, Basis3Tag, basis.basis);
+			case PTBasis basis:
+				WriteInline(lua, index, BasisTag, basis.basis);
 				break;
 		}
 	}

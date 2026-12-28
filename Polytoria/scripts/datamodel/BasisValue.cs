@@ -8,7 +8,7 @@ using Polytoria.Attributes;
 namespace Polytoria.Datamodel;
 
 [Instantiable]
-public partial class Basis3Value : ValueBase
+public partial class BasisValue : ValueBase
 {
 	[Editable, ScriptProperty]
 	public Basis Value
