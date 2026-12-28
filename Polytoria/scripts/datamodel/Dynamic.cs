@@ -199,6 +199,32 @@ public partial class Dynamic : Instance
 		}
 	}
 
+	[ScriptProperty, CloneIgnore, NoSync]
+	public Basis Basis
+	{
+		get => GetSimulatedTransform().Basis;
+		set
+		{
+			if (!value.IsFinite()) return;
+			SyncPhysicsTransform();
+			GDNode3D.GlobalBasis = value;
+			QueueTransformUpdate(AutoUpdateNetTransform, true);
+		}
+	}
+
+	[ScriptProperty, CloneIgnore, NoSync]
+	public Basis LocalBasis
+	{
+		get => GetLocalTransform().Basis;
+		set
+		{
+			if (!value.IsFinite()) return;
+			SyncPhysicsTransform();
+			GDNode3D.Basis = value;
+			QueueTransformUpdate(AutoUpdateNetTransform, true);
+		}
+	}
+
 	[Editable(IsHidden = true), ScriptProperty, DefaultValue(false)]
 	public bool Locked
 	{
