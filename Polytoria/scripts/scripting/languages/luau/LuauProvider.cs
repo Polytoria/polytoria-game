@@ -1555,7 +1555,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 					return convertToGD ? aabb : PTBounds.FromGDClass(aabb);
 				case BasisTag:
 					Basis basis = ReadInline<Basis>(ptr);
-					return convertToGD ? basis : PTBasis.FromGDClass(basis);
+					return convertToGD ? basis : PTBasis3.FromGDClass(basis);
 			}
 
 			IntPtr handlePtr = Marshal.ReadIntPtr(ptr);
@@ -2023,10 +2023,10 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 				PushInline(lua, BoundsTag, bounds.aabb, typeof(PTBounds));
 				return true;
 			case Basis basis:
-				PushInline(lua, BasisTag, basis, typeof(PTBasis));
+				PushInline(lua, BasisTag, basis, typeof(PTBasis3));
 				return true;
-			case PTBasis ptbasis:
-				PushInline(lua, BasisTag, ptbasis.basis, typeof(PTBasis));
+			case PTBasis3 PTBasis3:
+				PushInline(lua, BasisTag, PTBasis3.basis, typeof(PTBasis3));
 				return true;
 		}
 
@@ -2070,7 +2070,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			case PTBounds bounds:
 				WriteInline(lua, index, BoundsTag, bounds.aabb);
 				break;
-			case PTBasis basis:
+			case PTBasis3 basis:
 				WriteInline(lua, index, BasisTag, basis.basis);
 				break;
 		}
