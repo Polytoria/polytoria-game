@@ -139,7 +139,7 @@ public class PTBasis : IScriptGDObject
 	public static string ToString(PTBasis? v)
 	{
 		if (v == null) return "<Basis>";
-		return $"<Basis:({v.basis.X}, {v.basis.Y}, {v.basis.Z})>";
+		return $"<Basis:(({v.basis.X.X}, {v.basis.X.Y}, {v.basis.X.Z}), ({v.basis.Y.X}, {v.basis.Y.Y}, {v.basis.Y.Z}), ({v.basis.Z.X}, {v.basis.Z.Y}, {v.basis.Z.Z}))>";
 	}
 
 	[ScriptMethod]
