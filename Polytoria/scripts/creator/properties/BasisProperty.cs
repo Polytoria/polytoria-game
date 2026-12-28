@@ -14,14 +14,12 @@ public sealed partial class BasisProperty : VBoxContainer, IProperty<Basis>
 	private Vector3Property _y = null!;
 	private Vector3Property _z = null!;
 
-	private Basis _value;
-
 	public Basis Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
 	}
@@ -44,9 +42,9 @@ public sealed partial class BasisProperty : VBoxContainer, IProperty<Basis>
 	public void Refresh()
 	{
 		Basis value = Value;
-		_x.SetValue(value.X);
-		_y.SetValue(value.Y);
-		_z.SetValue(value.Z);
+		_x.Value = value.X;
+		_y.Value = value.Y;
+		_z.Value = value.Z;
 	}
 
 	public override void _Ready()

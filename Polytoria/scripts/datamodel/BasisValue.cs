@@ -24,5 +24,5 @@ public partial class BasisValue : ValueBase
 			}
 			OnPropertyChanged();
 		}
-	} = new();
+	} = Basis.Identity;
 }
