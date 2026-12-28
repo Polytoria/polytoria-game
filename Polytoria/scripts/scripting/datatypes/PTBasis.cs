@@ -21,6 +21,13 @@ public class PTBasis : IScriptGDObject
 	[ScriptProperty] public float Determinant => basis.Determinant();
 	[ScriptProperty] public PTBasis Transposed => FromGDClass(basis.Transposed());
 
+	[ScriptProperty] public PTVector3 Forward => PTVector3.FromGDClass(-basis.Z);
+	[ScriptProperty] public PTVector3 Back => Z;
+	[ScriptProperty] public PTVector3 Left => PTVector3.FromGDClass(-basis.X);
+	[ScriptProperty] public PTVector3 Right => X;
+	[ScriptProperty] public PTVector3 Up => Y;
+	[ScriptProperty] public PTVector3 Down => PTVector3.FromGDClass(-basis.Y);
+
 	[ScriptProperty] public static PTBasis Identity => new() { X = PTVector3.Right, Y = PTVector3.Up, Z = PTVector3.Back };
 
 	public static PTBasis FromGDClass(Basis b) => new() { basis = b };
