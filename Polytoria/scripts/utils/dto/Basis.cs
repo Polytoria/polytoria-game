@@ -39,7 +39,7 @@ public partial class BasisDto
 		ZY = v.Z.Y;
 		ZZ = v.Z.Z;
 	}
-	public Basis ToBasis() => new(XX,YX,ZX,XY,YY,ZY,XZ,YZ,ZZ);
+	public Basis ToBasis() => new(XX, YX, ZX, XY, YY, ZY, XZ, YZ, ZZ);
 
 	public static string ToString(Basis src)
 	{
@@ -116,7 +116,7 @@ public class BasisJsonConverter : JsonConverter<Basis>
 			throw new JsonException("Expected end of array");
 		}
 
-		return new Basis(xx,yx,zx,xy,yy,zy,xz,yz,zz);
+		return new Basis(xx, yx, zx, xy, yy, zy, xz, yz, zz);
 	}
 
 	public override void Write(Utf8JsonWriter writer, Basis value, JsonSerializerOptions options)

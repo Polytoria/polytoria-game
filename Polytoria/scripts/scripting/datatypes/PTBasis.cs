@@ -54,7 +54,7 @@ public class PTBasis : IScriptGDObject
 		float xx, float yx, float zx,
 		float xy, float yy, float zy,
 		float xz, float yz, float zz
-	) => new() { basis = new(xx,yx,zx,xy,yy,zy,xz,yz,zz) };
+	) => new() { basis = new(xx, yx, zx, xy, yy, zy, xz, yz, zz) };
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Add)]
 	public static PTBasis Add(PTBasis a, PTBasis b)
@@ -152,7 +152,8 @@ public class PTBasis : IScriptGDObject
 
 	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
 	public static PTBasis Lerp(PTBasis a, PTBasis b, float t)
-		=> FromGDClass(new(){
+		=> FromGDClass(new()
+		{
 			X = a.basis.X + t * (b.basis.X - a.basis.X),
 			Y = a.basis.Y + t * (b.basis.Y - a.basis.Y),
 			Z = a.basis.Z + t * (b.basis.Z - a.basis.Z),
