@@ -40,6 +40,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 	private const int ColorTag = 3;
 	private const int QuaternionTag = 4;
 	private const int BoundsTag = 5;
+	private const int BasisTag = 6;
 
 	private static readonly Dictionary<IntPtr, PTCallbackData> _ptrToCallback = [];
 	private static readonly Dictionary<PTCallback, IntPtr> _callbackToPtr = [];
@@ -52,7 +53,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 	private static Script? _lastScript;
 
 	private readonly Dictionary<Type, int> _metatableRefs = [];
-	private readonly int[] _inlineMetatableRefs = new int[BoundsTag + 1];
+	private readonly int[] _inlineMetatableRefs = new int[BasisTag + 1];
 	private readonly Dictionary<Type, int> _enumMetatableRefs = [];
 	private int _weakCacheRef;
 
@@ -1552,6 +1553,9 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 				case BoundsTag:
 					Aabb aabb = ReadInline<Aabb>(ptr);
 					return convertToGD ? aabb : PTBounds.FromGDClass(aabb);
+				case BasisTag:
+					Basis basis = ReadInline<Basis>(ptr);
+					return convertToGD ? basis : PTBasis.FromGDClass(basis);
 			}
 
 			IntPtr handlePtr = Marshal.ReadIntPtr(ptr);
@@ -2018,6 +2022,12 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 			case PTBounds bounds:
 				PushInline(lua, BoundsTag, bounds.aabb, typeof(PTBounds));
 				return true;
+			case Basis basis:
+				PushInline(lua, BasisTag, basis, typeof(PTBasis));
+				return true;
+			case PTBasis ptbasis:
+				PushInline(lua, BasisTag, ptbasis.basis, typeof(PTBasis));
+				return true;
 		}
 
 		return false;
@@ -2059,6 +2069,9 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 				break;
 			case PTBounds bounds:
 				WriteInline(lua, index, BoundsTag, bounds.aabb);
+				break;
+			case PTBasis basis:
+				WriteInline(lua, index, BasisTag, basis.basis);
 				break;
 		}
 	}
