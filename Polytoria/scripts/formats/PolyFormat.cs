@@ -106,6 +106,8 @@ public static partial class PolyFormat
 					return JsonSerializer.Deserialize(element.GetRawText(), PolyJSONGenerationContext.Default.Vector3);
 				if (targetType == typeof(Quaternion))
 					return JsonSerializer.Deserialize(element.GetRawText(), PolyJSONGenerationContext.Default.Quaternion);
+				if (targetType == typeof(Basis))
+					return JsonSerializer.Deserialize(element.GetRawText(), PolyJSONGenerationContext.Default.Basis);
 				if (targetType == typeof(Variant))
 					return JsonSerializer.Deserialize(element.GetRawText(), PolyJSONGenerationContext.Default.Variant);
 				break;
@@ -983,6 +985,7 @@ public static partial class PolyFormat
 	[JsonSerializable(typeof(Vector2))]
 	[JsonSerializable(typeof(Vector3))]
 	[JsonSerializable(typeof(Quaternion))]
+	[JsonSerializable(typeof(Basis))]
 	[JsonSerializable(typeof(Color))]
 	[JsonSerializable(typeof(Variant))]
 

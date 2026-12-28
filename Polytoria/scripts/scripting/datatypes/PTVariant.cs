@@ -115,6 +115,11 @@ public class PTVariant : IScriptGDObject
 		Quaternion = 15,
 
 		/// <summary>
+		/// The <c>Variant</c> contains a <c>Basis</c>.
+		/// </summary>
+		Basis = 17,
+
+		/// <summary>
 		/// The <c>Variant</c> contains a <c>Color</c>.
 		/// </summary>
 		Color = 20
@@ -158,6 +163,7 @@ public class PTVariant : IScriptGDObject
 			or Variant.Type.Vector2
 			or Variant.Type.Vector3
 			or Variant.Type.Quaternion
+			or Variant.Type.Basis
 			or Variant.Type.Color => variant.Obj,
 		_ => throw new ArgumentException(
 			$"Unsupported conversion of Godot Variant to scripting value: {variant.VariantType}")
@@ -177,6 +183,7 @@ public class PTVariant : IScriptGDObject
 			Vector2 v => v,
 			Vector3 v => v,
 			Quaternion v => v,
+			Basis v => v,
 			Color v => v,
 			_ => throw new ArgumentException(
 				$"Unsupported conversion of scripting value to Godot Variant: {value.GetType().Name}")
@@ -192,6 +199,7 @@ public class PTVariant : IScriptGDObject
 		Variant.Type.Vector2 => VariantEnum.Vector2,
 		Variant.Type.Vector3 => VariantEnum.Vector3,
 		Variant.Type.Quaternion => VariantEnum.Quaternion,
+		Variant.Type.Basis => VariantEnum.Basis,
 		Variant.Type.Color => VariantEnum.Color,
 		_ => VariantEnum.Nil
 	};
@@ -205,6 +213,7 @@ public class PTVariant : IScriptGDObject
 		VariantEnum.Vector2 => Variant.Type.Vector2,
 		VariantEnum.Vector3 => Variant.Type.Vector3,
 		VariantEnum.Quaternion => Variant.Type.Quaternion,
+		VariantEnum.Basis => Variant.Type.Basis,
 		VariantEnum.Color => Variant.Type.Color,
 		_ => Variant.Type.Nil
 	};
