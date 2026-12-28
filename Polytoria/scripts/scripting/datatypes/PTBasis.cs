@@ -159,10 +159,6 @@ public class PTBasis : IScriptGDObject
 		});
 
 	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
-	public static PTQuaternion ToQuaternion(PTBasis b)
-		=> PTQuaternion.FromGDClass(b.basis.GetRotationQuaternion());
-
-	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
 	public static Vector3 ToEuler(PTBasis euler)
 		=> MathUtils.Vector3RadToDeg(euler.basis.GetEuler());
 

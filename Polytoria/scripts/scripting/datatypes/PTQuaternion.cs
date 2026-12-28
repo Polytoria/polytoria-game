@@ -50,6 +50,10 @@ public class PTQuaternion : IScriptGDObject
 		};
 	}
 
+	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
+	public static PTQuaternion New(PTBasis b)
+		=> FromGDClass(b.basis.GetRotationQuaternion());
+
 	[ScriptMetamethod(ScriptObjectMetamethod.Add)]
 	public static PTQuaternion Add(PTQuaternion a, PTQuaternion b)
 	{
