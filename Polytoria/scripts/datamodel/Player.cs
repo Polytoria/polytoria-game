@@ -4,7 +4,6 @@
 
 using Godot;
 using Polytoria.Attributes;
-using Polytoria.Client.UI.Chat;
 using Polytoria.Client.Settings;
 #if CREATOR
 #endif
