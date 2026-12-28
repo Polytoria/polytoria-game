@@ -16,17 +16,17 @@ public class PTBasis : IScriptGDObject
 	[ScriptProperty] public Vector3 Y { get => basis.Y; set => basis.Y = value; }
 	[ScriptProperty] public Vector3 Z { get => basis.Z; set => basis.Z = value; }
 	[ScriptProperty] public PTBasis Orthonormalized => FromGDClass(basis.Orthonormalized());
-	[ScriptProperty] public PTVector3 Scale => PTVector3.FromGDClass(basis.Scale);
+	[ScriptProperty] public Vector3 Scale => basis.Scale;
 
 	[ScriptProperty] public float Determinant => basis.Determinant();
-	[ScriptProperty] public PTBasis Transposed => FromGDClass(basis.Transposed());
+	[ScriptProperty] public Basis Transposed => basis.Transposed();
 
-	[ScriptProperty] public PTVector3 Forward => PTVector3.FromGDClass(-basis.Z);
-	[ScriptProperty] public PTVector3 Back => Z;
-	[ScriptProperty] public PTVector3 Left => PTVector3.FromGDClass(-basis.X);
-	[ScriptProperty] public PTVector3 Right => X;
-	[ScriptProperty] public PTVector3 Up => Y;
-	[ScriptProperty] public PTVector3 Down => PTVector3.FromGDClass(-basis.Y);
+	[ScriptProperty] public Vector3 Forward => -Z;
+	[ScriptProperty] public Vector3 Back => Z;
+	[ScriptProperty] public Vector3 Left => -X;
+	[ScriptProperty] public Vector3 Right => X;
+	[ScriptProperty] public Vector3 Up => Y;
+	[ScriptProperty] public Vector3 Down => -Y;
 
 	[ScriptProperty] public static PTBasis Identity => new() { basis = Basis.Identity };
 
