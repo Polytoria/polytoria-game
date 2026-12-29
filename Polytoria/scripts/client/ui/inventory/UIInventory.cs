@@ -10,7 +10,7 @@ namespace Polytoria.Client.UI;
 
 public partial class UIInventory : Control
 {
-	public const int MaximumToolSlot = 6;
+	public int MaximumToolSlot = 6;
 	private Inventory _inventory = null!;
 	private Player _localplr = null!;
 	private Control _layout = null!;
