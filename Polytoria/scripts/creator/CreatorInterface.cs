@@ -161,7 +161,7 @@ public partial class CreatorInterface : Control, IScriptObject
 
 		// Get the OS display scale factor
 		int screenId = DisplayServer.WindowGetCurrentScreen();
-		float osScale = DisplayServer.ScreenGetScale(screenId);
+		float osScale = DisplayUtils.GetUIScreenScale(screenId);
 
 		float finalScale = baseUIScale * osScale;
 		PT.Print($"Final UI Scale: {finalScale}");

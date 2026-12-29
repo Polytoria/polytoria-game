@@ -5,6 +5,7 @@
 using Godot;
 using Polytoria.Shared;
 using Polytoria.Shared.Settings;
+using Polytoria.Utils;
 
 namespace Polytoria.Client.Settings.Appliers;
 
@@ -79,7 +80,7 @@ public sealed partial class DisplaySettingsApplier : Node
 		float scale = ClientSettingsService.Instance.Get<float>(ClientSettingKeys.Display.UiScale);
 		float finalScale;
 		int screenId = DisplayServer.WindowGetCurrentScreen();
-		float osScale = DisplayServer.ScreenGetScale(screenId);
+		float osScale = DisplayUtils.GetUIScreenScale(screenId);
 		finalScale = scale * osScale;
 		GetTree().Root.ContentScaleFactor = finalScale;
 	}
