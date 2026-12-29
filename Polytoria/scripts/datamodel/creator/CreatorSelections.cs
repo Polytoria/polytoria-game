@@ -13,6 +13,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using static Polytoria.Datamodel.Creator.CreatorHistory;
+using System.Linq;
 
 namespace Polytoria.Datamodel.Creator;
 
@@ -21,7 +22,7 @@ namespace Polytoria.Datamodel.Creator;
 [SaveIgnore]
 public sealed partial class CreatorSelections : Instance
 {
-	public readonly List<Instance> SelectedInstances = [];
+	public readonly HashSet<Instance> SelectedInstances = new(ReferenceEqualityComparer.Instance);
 	private bool _propertiesDirty = false;
 	private TaskCompletionSource<Instance>? _pickTcs;
 
@@ -58,7 +59,7 @@ public sealed partial class CreatorSelections : Instance
 	[ScriptMethod]
 	public void Select(Instance instance)
 	{
-		if (SelectedInstances.Contains(instance))
+		if (SelectedInstances.Any(item => ReferenceEquals(item, instance)))
 		{
 			return;
 		}
@@ -121,11 +122,11 @@ public sealed partial class CreatorSelections : Instance
 	{
 		if (SelectedInstances.Count == 1)
 		{
-			Properties.Show(SelectedInstances[0]);
+			Properties.Show(SelectedInstances.First());
 		}
 		else if (SelectedInstances.Count > 1)
 		{
-			Properties.ShowMultiple(SelectedInstances);
+			Properties.ShowMultiple([.. SelectedInstances]);
 		}
 		else if (SelectedInstances.Count == 0)
 		{
@@ -136,7 +137,7 @@ public sealed partial class CreatorSelections : Instance
 	[ScriptMethod]
 	public void Deselect(Instance instance)
 	{
-		if (!SelectedInstances.Contains(instance))
+		if (!SelectedInstances.Any(item => ReferenceEquals(item, instance)))
 		{
 			return;
 		}
@@ -349,7 +350,7 @@ public sealed partial class CreatorSelections : Instance
 	}
 
 	[ScriptMethod]
-	public bool HasSelected(Instance instance) => SelectedInstances.Contains(instance);
+	public bool HasSelected(Instance instance) => SelectedInstances.Any(item => ReferenceEquals(item, instance));
 
 	public Task<Instance> RequestPickInstance()
 	{

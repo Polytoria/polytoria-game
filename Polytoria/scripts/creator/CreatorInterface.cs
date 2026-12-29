@@ -23,6 +23,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using static Polytoria.Datamodel.Creator.CreatorAddons;
+using System.Linq;
 
 namespace Polytoria.Creator;
 
@@ -314,14 +315,14 @@ public partial class CreatorInterface : Control, IScriptObject
 	{
 		if (World.Current == null) return;
 
-		List<Instance> instances = World.Current.CreatorContext.Selections.SelectedInstances;
+		HashSet<Instance> instances = World.Current.CreatorContext.Selections.SelectedInstances;
 		if (instances.Count == 0)
 		{
 			PopupAlert("Please select any instance before exporting");
 			return;
 		}
 
-		Instance target = instances[0];
+		Instance target = instances.First();
 
 		if (target.GetType().IsDefined(typeof(StaticAttribute), true))
 		{
