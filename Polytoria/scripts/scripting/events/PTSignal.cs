@@ -22,15 +22,13 @@ public class PTSignal : IScriptObject
 	public event Action? Subscribed;
 	public event Action? Unsubscribed;
 
-	private List<PTCallback>? _ptCallbacks;
+	private List<PTSignalConnection>? _connections;
 
-	private HashSet<PTCallback>? _ptSet;
-
-	private readonly Dictionary<PTCallback, object?[]> _appendedArgs = [];
+	private HashSet<PTSignalConnection>? _ptSet;
 
 	private static readonly Dictionary<Script, List<PTSignal>> _subscribedScripts = [];
 
-	internal bool HasConnections => _ptCallbacks is { Count: > 0 };
+	internal bool HasConnections => _connections is { Count: > 0 };
 
 	public void Invoke(params object?[]? args)
 	{
@@ -39,55 +37,52 @@ public class PTSignal : IScriptObject
 
 	public void InvokeDirect(object?[] args)
 	{
-		if (_ptCallbacks == null) return;
+		if (_connections == null) return;
 
-		for (int i = _ptCallbacks.Count - 1; i >= 0; i--)
+		for (int i = _connections.Count - 1; i >= 0; i--)
 		{
-			PTCallback? cb = _ptCallbacks[i];
-			if (cb is null || cb.Disposed)
+			PTSignalConnection con = _connections[i];
+			if (con.IsInvalid)
 			{
-				_ptCallbacks.RemoveAt(i);
-				if (cb is not null) _ptSet?.Remove(cb);
+				_connections.RemoveAt(i);
+				_ptSet?.Remove(con);
 				continue;
 			}
 
-			object?[] cbargs = args;
-			if (_appendedArgs.TryGetValue(cb, out object?[] extraArgs))
-			{
-				if (extraArgs is { Length: > 0 }) cbargs = [.. extraArgs, .. cbargs];
-			}
+			object?[] conArgs = args;
+			if (con.Args is { Length: > 0 } extraArgs) conArgs = [.. extraArgs, .. conArgs];
 
-			try { cb.InvokeDirect(cbargs); }
-			catch (Exception ex) { GD.PushError($"PTCallback Length: {args.Length} : " + ex.ToString()); }
+			try { con.Callback.InvokeDirect(conArgs); }
+			catch (Exception ex) { GD.PushError($"PTCallback Length: {args.Length} : " + ex); }
 		}
 	}
 
 	public void InvokeOne(object? arg)
 	{
-		if (_ptCallbacks == null) return;
+		if (_connections == null) return;
 
-		for (int i = _ptCallbacks.Count - 1; i >= 0; i--)
+		for (int i = _connections.Count - 1; i >= 0; i--)
 		{
-			PTCallback? cb = _ptCallbacks[i];
-			if (cb is null || cb.Disposed)
+			PTSignalConnection con = _connections[i];
+			if (con.IsInvalid)
 			{
-				_ptCallbacks.RemoveAt(i);
-				if (cb is not null) _ptSet?.Remove(cb);
+				_connections.RemoveAt(i);
+				_ptSet?.Remove(con);
 				continue;
 			}
 
 			try
 			{
-				if (_appendedArgs.TryGetValue(cb, out object?[] extraArgs) && extraArgs is { Length: > 0 })
+				if (con.Args is { Length: > 0 } extraArgs)
 				{
-					cb.InvokeDirect([.. extraArgs, arg]);
+					con.Callback.InvokeDirect([.. extraArgs, arg]);
 				}
 				else
 				{
-					cb.InvokeOne(arg);
+					con.Callback.InvokeOne(arg);
 				}
 			}
-			catch (Exception ex) { GD.PushError("PTCallback Length: 1 : " + ex.ToString()); }
+			catch (Exception ex) { GD.PushError("PTCallback Length: 1 : " + ex); }
 		}
 	}
 
@@ -110,10 +105,10 @@ public class PTSignal : IScriptObject
 		}
 	}
 
-	private void RemoveThisSignalFromScript(Script s)
+	private void TryRemoveThisSignalFromScript(Script s)
 	{
 		if (!_subscribedScripts.TryGetValue(s, out List<PTSignal>? signals)) return;
-		if (_ptCallbacks?.Any(callback => callback.FromScript == s) == true) return;
+		if (_connections?.Any(connection => connection.Callback.FromScript == s) == true) return;
 
 		signals.Remove(this);
 		if (signals.Count == 0)
@@ -125,13 +120,12 @@ public class PTSignal : IScriptObject
 	[ScriptMethod]
 	public PTSignalConnection Connect(PTCallback action, params object?[] extra)
 	{
-		PTSignalConnection sc = new() { Callback = action, Signal = this };
+		PTSignalConnection sc = new(this, action, extra);
 
 		_ptSet ??= [];
-		if (!_ptSet.Add(action)) return sc;
-		(_ptCallbacks ??= []).Add(action);
+		if (!_ptSet.Add(sc)) return sc;
+		(_connections ??= []).Add(sc);
 		action.SignalConnections++;
-		_appendedArgs.Add(action, extra);
 		if (action.FromScript != null)
 		{
 			AddThisSignalToScript(action.FromScript);
@@ -158,12 +152,6 @@ public class PTSignal : IScriptObject
 		if (del is Action a) { Connect(a); return; }
 		if (del is Action<object?[]> aArgs) { Connect(aArgs); return; }
 
-		if (_ptCallbacks?.Any(c => c.OriginalDelegate == del) == true)
-		{
-			GD.PushWarning("This delegate already exists");
-			return;
-		}
-
 		int paramCount = del.Method.GetParameters().Length;
 		bool takesArray = paramCount == 1 && del.Method.GetParameters()[0].ParameterType == typeof(object[]);
 
@@ -173,12 +161,6 @@ public class PTSignal : IScriptObject
 
 	public void Connect<T>(Action<T> action)
 	{
-		if (_ptCallbacks?.Any(c => c.OriginalDelegate?.Equals(action) == true) == true)
-		{
-			GD.PushWarning("This delegate already exists");
-			return;
-		}
-
 		PTCallback cb = new(args =>
 		{
 			action((T)args[0]!);
@@ -191,12 +173,6 @@ public class PTSignal : IScriptObject
 
 	public void Connect<T1, T2>(Action<T1, T2> action)
 	{
-		if (_ptCallbacks?.Any(c => c.OriginalDelegate?.Equals(action) == true) == true)
-		{
-			GD.PushWarning("This delegate already exists");
-			return;
-		}
-
 		PTCallback cb = new(args =>
 		{
 			action((T1)args[0]!, (T2)args[1]!);
@@ -209,12 +185,6 @@ public class PTSignal : IScriptObject
 
 	public void Connect<T1, T2, T3>(Action<T1, T2, T3> action)
 	{
-		if (_ptCallbacks?.Any(c => c.OriginalDelegate?.Equals(action) == true) == true)
-		{
-			GD.PushWarning("This delegate already exists");
-			return;
-		}
-
 		PTCallback cb = new(args =>
 		{
 			action((T1)args[0]!, (T2)args[1]!, (T3)args[2]!);
@@ -227,12 +197,6 @@ public class PTSignal : IScriptObject
 
 	public void Connect<T1, T2, T3, T4>(Action<T1, T2, T3, T4> action)
 	{
-		if (_ptCallbacks?.Any(c => c.OriginalDelegate?.Equals(action) == true) == true)
-		{
-			GD.PushWarning("This delegate already exists");
-			return;
-		}
-
 		PTCallback cb = new(args =>
 		{
 			action((T1)args[0]!, (T2)args[1]!, (T3)args[2]!, (T4)args[3]!);
@@ -246,14 +210,29 @@ public class PTSignal : IScriptObject
 	[ScriptMethod]
 	public void Disconnect(PTCallback action)
 	{
-		if (_ptSet?.Remove(action) != true) return;
-		_ptCallbacks?.Remove(action);
-		if (--action.SignalConnections <= 0)
+		if (_ptSet?.RemoveWhere(con => con.Callback == action) == 0) return;
+		if ((action.SignalConnections -= _connections?.RemoveAll(con => con.Callback == action) ?? 0) <= 0)
 			ScriptService.FreePTCallback(action);
 
 		if (action.FromScript != null)
 		{
-			RemoveThisSignalFromScript(action.FromScript);
+			TryRemoveThisSignalFromScript(action.FromScript);
+		}
+
+		Unsubscribed?.Invoke();
+	}
+
+	[ScriptMethod]
+	public void Disconnect(PTSignalConnection action)
+	{
+		if (_ptSet?.Remove(action) != true) return;
+		_connections?.Remove(action);
+		if (--action.Callback.SignalConnections <= 0)
+			ScriptService.FreePTCallback(action.Callback);
+
+		if (action.Callback.FromScript != null)
+		{
+			TryRemoveThisSignalFromScript(action.Callback.FromScript);
 		}
 
 		Unsubscribed?.Invoke();
@@ -261,16 +240,16 @@ public class PTSignal : IScriptObject
 
 	public void Disconnect(Action action)
 	{
-		var cb = _ptCallbacks?.FirstOrDefault(c => c.OriginalDelegate?.Equals(action) == true);
-		if (cb == null) return;
-		Disconnect(cb);
+		var con = _connections?.FirstOrDefault(c => action.Equals(c.Callback.OriginalDelegate));
+		if (con == null) return;
+		Disconnect(con.Value);
 	}
 
 	public void Disconnect(Action<object?[]> action)
 	{
-		var cb = _ptCallbacks?.FirstOrDefault(c => c.OriginalDelegate?.Equals(action) == true);
-		if (cb == null) return;
-		Disconnect(cb);
+		var con = _connections?.FirstOrDefault(c => action.Equals(c.Callback.OriginalDelegate));
+		if (con == null) return;
+		Disconnect(con.Value);
 	}
 
 	public void Disconnect(Delegate del)
@@ -278,37 +257,37 @@ public class PTSignal : IScriptObject
 		if (del is Action a) { Disconnect(a); return; }
 		if (del is Action<object?[]> aArgs) { Disconnect(aArgs); return; }
 
-		var cb = _ptCallbacks?.FirstOrDefault(c => c.OriginalDelegate == del);
-		if (cb == null) return;
-		Disconnect(cb);
+		var con = _connections?.FirstOrDefault(c => c.Callback.OriginalDelegate == del);
+		if (con == null) return;
+		Disconnect(con.Value);
 	}
 
 	public void Disconnect<T>(Action<T> action)
 	{
-		var cb = _ptCallbacks?.FirstOrDefault(c => c.OriginalDelegate?.Equals(action) == true);
-		if (cb == null) return;
-		Disconnect(cb);
+		var con = _connections?.FirstOrDefault(c => action.Equals(c.Callback.OriginalDelegate));
+		if (con == null) return;
+		Disconnect(con.Value);
 	}
 
 	public void Disconnect<T1, T2>(Action<T1, T2> action)
 	{
-		var cb = _ptCallbacks?.FirstOrDefault(c => c.OriginalDelegate?.Equals(action) == true);
-		if (cb == null) return;
-		Disconnect(cb);
+		var con = _connections?.FirstOrDefault(c => action.Equals(c.Callback.OriginalDelegate));
+		if (con == null) return;
+		Disconnect(con.Value);
 	}
 
 	public void Disconnect<T1, T2, T3>(Action<T1, T2, T3> action)
 	{
-		var cb = _ptCallbacks?.FirstOrDefault(c => c.OriginalDelegate?.Equals(action) == true);
-		if (cb == null) return;
-		Disconnect(cb);
+		var con = _connections?.FirstOrDefault(c => action.Equals(c.Callback.OriginalDelegate));
+		if (con == null) return;
+		Disconnect(con.Value);
 	}
 
 	public void Disconnect<T1, T2, T3, T4>(Action<T1, T2, T3, T4> action)
 	{
-		var cb = _ptCallbacks?.FirstOrDefault(c => c.OriginalDelegate?.Equals(action) == true);
-		if (cb == null) return;
-		Disconnect(cb);
+		var con = _connections?.FirstOrDefault(c => action.Equals(c.Callback.OriginalDelegate));
+		if (con == null) return;
+		Disconnect(con.Value);
 	}
 
 	[ScriptMetamethod(ScriptObjectMetamethod.ToString)]
@@ -342,59 +321,57 @@ public class PTSignal : IScriptObject
 	[ScriptMethod]
 	public void Once(PTCallback action)
 	{
-		PTCallback? handler = null;
-		handler = new(args =>
+		PTSignalConnection? con = null;
+		PTCallback handler = new(args =>
 		{
-			if (handler != null)
+			if (con.HasValue)
 			{
-				Disconnect(handler);
+				Disconnect(con.Value);
 			}
 			action.InvokeDirect(args);
-			handler = null;
+			con = null;
 		})
 		{ FromScript = action.FromScript };
 
-		Connect(handler);
+		con = Connect(handler);
 	}
 
 	public void Once(Action<object> action)
 	{
-		PTCallback? cb = null;
-		cb = new PTCallback(args =>
+		PTSignalConnection? con = null!;
+		PTCallback cb = new PTCallback(args =>
 		{
-			Disconnect(cb!);
+			Disconnect(con.Value);
 			action.Invoke(args?.Length > 0 ? args[0]! : null!);
 		})
 		{ OriginalDelegate = action };
-		Connect(cb);
+		con = Connect(cb);
 	}
 
 	public void Once(Action action)
 	{
-		PTCallback? cb = null;
-
-		cb = new PTCallback(_ =>
+		PTSignalConnection? con = null!;
+		PTCallback cb = new PTCallback(_ =>
 		{
-			Disconnect(cb!);
+			Disconnect(con.Value);
 			action();
 		})
 		{
 			OriginalDelegate = action
 		};
-
-		Connect(cb);
+		con = Connect(cb);
 	}
 
 	public void Once(Action<object?[]> action)
 	{
-		PTCallback? cb = null;
-		cb = new PTCallback(args =>
+		PTSignalConnection? con = null!;
+		PTCallback cb = new PTCallback(args =>
 		{
-			Disconnect(cb!);
+			Disconnect(con.Value);
 			action.Invoke(args ?? []);
 		})
 		{ OriginalDelegate = action };
-		Connect(cb);
+		con = Connect(cb);
 	}
 
 	public void Once(Delegate del)
@@ -402,74 +379,70 @@ public class PTSignal : IScriptObject
 		if (del is Action<object> a) { Once(a); return; }
 		if (del is Action<object?[]> a2) { Once(a2); return; }
 
-		PTCallback? cb = null;
-		cb = new PTCallback(args =>
+		PTSignalConnection? con = null!;
+		PTCallback cb = new PTCallback(args =>
 		{
-			Disconnect(cb!);
+			Disconnect(con.Value);
 			del.DynamicInvoke(args ?? []);
 		})
 		{ OriginalDelegate = del };
-		Connect(cb);
+		con = Connect(cb);
 	}
 
 	public void Once<T>(Action<T> action)
 	{
-		PTCallback? cb = null;
-		cb = new PTCallback(args =>
+		PTSignalConnection? con = null!;
+		PTCallback cb = new PTCallback(args =>
 		{
-			Disconnect(cb!);
+			Disconnect(con.Value);
 			action((T)args[0]!);
 		})
 		{
 			OriginalDelegate = action
 		};
-
-		Connect(cb);
+		con = Connect(cb);
 	}
 
 	public void Once<T1, T2>(Action<T1, T2> action)
 	{
-		PTCallback? cb = null;
-		cb = new PTCallback(args =>
+		PTSignalConnection? con = null!;
+		PTCallback cb = new PTCallback(args =>
 		{
-			Disconnect(cb!);
+			Disconnect(con.Value);
 			action((T1)args[0]!, (T2)args[1]!);
 		})
 		{
 			OriginalDelegate = action
 		};
-
-		Connect(cb);
+		con = Connect(cb);
 	}
 
 	public void Once<T1, T2, T3>(Action<T1, T2, T3> action)
 	{
-		PTCallback? cb = null;
-		cb = new PTCallback(args =>
+		PTSignalConnection? con = null!;
+		PTCallback cb = new PTCallback(args =>
 		{
-			Disconnect(cb!);
+			Disconnect(con.Value);
 			action((T1)args[0]!, (T2)args[1]!, (T3)args[2]!);
 		})
 		{
 			OriginalDelegate = action
 		};
-
-		Connect(cb);
+		con = Connect(cb);
 	}
 
 	public void Once<T1, T2, T3, T4>(Action<T1, T2, T3, T4> action)
 	{
-		PTCallback? cb = null;
-		cb = new PTCallback(args =>
+		PTSignalConnection? con = null!;
+		PTCallback cb = new PTCallback(args =>
 		{
-			Disconnect(cb!);
+			Disconnect(con.Value);
 			action((T1)args[0]!, (T2)args[1]!, (T3)args[2]!, (T4)args[3]!);
 		})
 		{
 			OriginalDelegate = action
 		};
-
-		Connect(cb);
+		con = Connect(cb);
 	}
 
 	public void DisconnectAll(bool freeCallbacks = true)
@@ -488,18 +461,18 @@ public class PTSignal : IScriptObject
 		}
 
 		// Free all Lua callbacks
-		if (freeCallbacks && _ptCallbacks != null)
+		if (freeCallbacks && _connections != null)
 		{
-			foreach (var cb in _ptCallbacks)
+			foreach (var con in _connections)
 			{
-				if (cb != null && !cb.Disposed && --cb.SignalConnections <= 0)
+				if (!con.IsInvalid && --con.Callback.SignalConnections <= 0)
 				{
-					ScriptService.FreePTCallback(cb);
+					ScriptService.FreePTCallback(con.Callback);
 				}
 			}
 		}
 
-		_ptCallbacks = null;
+		_connections = null;
 		_ptSet = null;
 	}
 
@@ -509,17 +482,16 @@ public class PTSignal : IScriptObject
 	/// <param name="s"></param>
 	public void DisconnectFromScript(Script s)
 	{
-		if (_ptCallbacks == null) return;
+		if (_connections == null) return;
 
-		for (int i = _ptCallbacks.Count - 1; i >= 0; i--)
+		for (int i = _connections.Count - 1; i >= 0; i--)
 		{
-			PTCallback? cb = _ptCallbacks[i];
-			if (cb is null || cb.Disposed || cb.FromScript == s)
+			PTSignalConnection con = _connections[i];
+			if (con.IsInvalid || con.Callback.FromScript == s)
 			{
-				_ptCallbacks.RemoveAt(i);
-				if (cb is not null) _ptSet?.Remove(cb);
+				_connections.RemoveAt(i);
+				_ptSet?.Remove(con);
 				Unsubscribed?.Invoke();
-				continue;
 			}
 		}
 	}
@@ -541,16 +513,15 @@ public class PTSignal : IScriptObject
 	}
 }
 
-public struct PTSignalConnection() : IScriptObject
+public readonly record struct PTSignalConnection(PTSignal Signal, PTCallback Callback, object?[]? Args = null) : IScriptObject
 {
-	internal PTSignal Signal = null!;
-	internal PTCallback Callback = null!;
-
 	[ScriptMethod]
 	public readonly void Disconnect()
 	{
-		Signal.Disconnect(Callback);
+		Signal.Disconnect(this);
 	}
+
+	public bool IsInvalid => Callback.Disposed;
 }
 
 public class PTSignal<T1> : PTSignal { }
