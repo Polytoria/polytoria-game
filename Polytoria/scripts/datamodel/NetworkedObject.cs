@@ -1175,11 +1175,7 @@ public partial class NetworkedObject : IScriptObject
 
 	private void BroadcastReplicate()
 	{
-		// wait one frame so it's ready
-		Callable.From(() =>
-		{
-			SendNetReplicate(true);
-		}).CallDeferred();
+		SendNetReplicate(true);
 	}
 
 	private void SendNetReplicate(bool isSyncOnce = false)
@@ -1191,6 +1187,11 @@ public partial class NetworkedObject : IScriptObject
 
 	public NetReplicateData GetNetReplicateData()
 	{
+		return GetNetReplicateData(NetworkParent?.NetworkPath ?? "");
+	}
+
+	internal NetReplicateData GetNetReplicateData(string parentPath)
+	{
 		_sequence++;
 		return new NetReplicateData
 		{
@@ -1198,7 +1199,7 @@ public partial class NetworkedObject : IScriptObject
 			ClassName = ClassName,
 			Authority = NetworkAuthority,
 			Props = GetNetPropReplicateData(),
-			ParentNodePath = NetworkParent?.NetworkPath ?? "",
+			ParentNodePath = parentPath,
 			ParentNodeID = NetworkParent?.NetworkedObjectID ?? "",
 			NetworkID = NetworkedObjectID,
 			Index = this is Instance i ? i.Index : 0,
@@ -1224,12 +1225,25 @@ public partial class NetworkedObject : IScriptObject
 			existingObj = FindNonInstanceChild(objName);
 		}
 
+		if (existingObj == null || (existingObj.ExistInNetwork && existingObj.NetworkedObjectID != data.NetworkID))
+		{
+			NetworkedObject? sameID = Root.GetNetObjectFromID(data.NetworkID);
+			existingObj = sameID != null && sameID.ExistInNetwork ? sameID : null;
+		}
+
+		if (existingObj == this) return;
+
 		if (existingObj != null)
 		{
 			NetworkedObject netObj = existingObj;
 
 			// Decline any packet with a sequence number older or equal to the latest applied.
 			if (data.Sequence <= netObj.AppliedSequence) return;
+
+			if (netObj.NetworkParent != this)
+			{
+				netObj.NetworkParent = this;
+			}
 
 			netObj.Root = Root;
 			netObj.ExistInNetwork = true;
@@ -1241,6 +1255,10 @@ public partial class NetworkedObject : IScriptObject
 				i.Index = data.Index;
 			}
 			netObj.SetNetworkAuthority(authority, false);
+			if (data.Transform != null && data.IsSyncOnce && netObj is Dynamic)
+			{
+				Root.Network.TransformSync.QueueReplicateTransform(data.NetworkID, data.Transform);
+			}
 
 			netObj.ApplyNetProps(props, data.IsSyncOnce);
 			return;
@@ -1266,6 +1284,10 @@ public partial class NetworkedObject : IScriptObject
 		}
 		netobj.SetNetworkAuthority(authority, false);
 		netobj.NetworkParent = this;
+		if (data.Transform != null && data.IsSyncOnce && netobj is Dynamic)
+		{
+			Root.Network.TransformSync.QueueReplicateTransform(data.NetworkID, data.Transform);
+		}
 
 		netobj.ApplyNetProps(props, data.IsSyncOnce);
 	}
@@ -1317,8 +1339,13 @@ public partial class NetworkedObject : IScriptObject
 	internal NetworkedObject[] GetReplicateDescendants()
 	{
 		List<NetworkedObject> instances = [];
+		AddReplicateDescendants(instances);
+		return [.. instances];
+	}
 
-		if (!ShouldReplicateChild) return [];
+	private void AddReplicateDescendants(List<NetworkedObject> instances)
+	{
+		if (!ShouldReplicateChild) return;
 
 		if (_nonInstanceChildren != null) instances.AddRange(_nonInstanceChildren);
 
@@ -1327,12 +1354,9 @@ public partial class NetworkedObject : IScriptObject
 			foreach (Instance child in i.Children)
 			{
 				instances.Add(child);
-				// Recursively add descendants
-				instances.AddRange(child.GetReplicateDescendants());
+				child.AddReplicateDescendants(instances);
 			}
 		}
-
-		return [.. instances];
 	}
 
 	internal NetworkedObject[] GetNetworkedChildren()

@@ -33,13 +33,13 @@ anchors_preset = 0
 mouse_filter = 2
 theme = ExtResource("9_hud")
 script = ExtResource("1_prompt")
+_keyboardIcons = false
 _body = NodePath("Body")
 _title = NodePath("Body/Layout/Title")
 _subtitle = NodePath("Body/Layout/Subtitle")
 _progressBar = NodePath("Body/Layout/Key/Progress")
 _keyLabel = NodePath("Body/Layout/Key/LabelMargin/KeyLabel")
 _keyIcon = NodePath("Body/Layout/Key/IconMargin/KeyIcon")
-_keyboardIcons = false
 
 [node name="Body" type="PanelContainer" parent="." unique_id=459187225]
 layout_mode = 0

@@ -43,26 +43,10 @@ public class LuaDefinitionGenerator
 
 		File.WriteAllText(atFolder.PathJoin("def.json"), JsonSerializer.Serialize(refer, APIRefGenerationContext.Default.APIReferenceRoot));
 
-		// Add PTSignal type definitions
-		builder.AppendLine("declare class PTSignalConnection");
-		builder.AppendLine("\tfunction Disconnect(self): ()");
-		builder.AppendLine("end");
-		builder.AppendLine();
-
-		builder.AppendLine("export type PTSignal<T... = ...any> = {");
-		builder.AppendLine("\tConnect: (self: PTSignal<T...>, callback: (T...) -> ()) -> PTSignalConnection,");
-		builder.AppendLine("\tDisconnect: (self: PTSignal<T...>, callback: (T...) -> ()) -> nil,");
-		builder.AppendLine("\tOnce: (self: PTSignal<T...>, callback: (T...) -> ()) -> PTSignalConnection,");
-		builder.AppendLine("\tWait: (self: PTSignal<T...>) -> T...,");
-		builder.AppendLine("}");
-		builder.AppendLine();
-
-		builder.AppendLine($"declare class Enum end");
-
 		foreach (ScriptEnum e in refer.Enums)
 		{
-			builder.AppendLine($"declare class {e.Name} end");
-			builder.AppendLine($"declare class {e.InternalName} extends Enum");
+			builder.AppendLine($"declare extern type {e.Name} with end");
+			builder.AppendLine($"declare extern type {e.InternalName} extends Enum with");
 			foreach (string item in e.Options)
 			{
 				builder.AppendLine($"\t{item}:{e.Name}");
@@ -115,7 +99,7 @@ public class LuaDefinitionGenerator
 		bool hasStatic = false;
 
 		string baseType = c.BaseType != null ? $" extends {c.BaseType}" : "";
-		builder.AppendLine($"declare class {c.Name}{baseType}");
+		builder.AppendLine($"declare extern type {c.Name}{baseType} with");
 
 		foreach (ScriptProperty p in c.Properties)
 		{

@@ -44,8 +44,7 @@ public sealed partial class Text3D : Dynamic
 		set
 		{
 			_text = value;
-			_label3D.Text = _text;
-			_richLabel.Text = _text;
+			RefreshDisplayText();
 			RecomputeSize();
 			OnPropertyChanged();
 		}
@@ -374,8 +373,21 @@ public sealed partial class Text3D : Dynamic
 		return Globals.LoadNetworkedObjectScene(ClassName)!;
 	}
 
+	private void RefreshDisplayText()
+	{
+#if GODOT_IOS
+			string displayText = Services.FilterService.Filter(_text);
+			_label3D.Text = displayText;
+			_richLabel.Text = displayText;
+#else
+		_label3D.Text = _text;
+		_richLabel.Text = _text;
+#endif
+	}
+
 	public override void Init()
 	{
+		Services.FilterService.Loaded += RefreshDisplayText;
 		_label3D = GDNode.GetNode<Label3D>("Label3D");
 		_sprite3D = GDNode.GetNode<Sprite3D>("Sprite3D");
 		_richLabel = GDNode.GetNode<RichTextLabel>("RichTextLabel");
@@ -425,5 +437,11 @@ public sealed partial class Text3D : Dynamic
 		_label3D.Scale = newSize;
 		_sprite3D.Scale = newSize;
 		base.OnNodeSizeChanged(newSize);
+	}
+
+	public override void PreDelete()
+	{
+		Services.FilterService.Loaded -= RefreshDisplayText;
+		base.PreDelete();
 	}
 }
