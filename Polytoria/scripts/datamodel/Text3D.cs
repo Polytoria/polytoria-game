@@ -358,9 +358,14 @@ public sealed partial class Text3D : Dynamic
 
 	private void RefreshDisplayText()
 	{
-		string displayText = Services.FilterService.Filter(Text);
-		_label3D.Text = displayText;
-		_richLabel.Text = displayText;
+#if GODOT_IOS
+			string displayText = Services.FilterService.Filter(Text);
+			_label3D.Text = displayText;
+			_richLabel.Text = displayText;
+#else
+		_label3D.Text = Text;
+		_richLabel.Text = Text;
+#endif
 	}
 
 	public override void Init()

@@ -25,7 +25,8 @@ public sealed partial class Camera : Dynamic
 	private static readonly float PitchMax = Mathf.DegToRad(89f);
 
 	// override default +Z forward orientation as that would be incorrect for the camera
-	[ScriptProperty] new public Vector3 Forward => -base.Forward;
+	[ScriptProperty] public new Vector3 Forward => -Back;
+	[ScriptProperty] public new Vector3 Back => GetGlobalTransform().Basis.Z.Normalized();
 
 	private PhysicsRayQueryParameters3D? _clipQuery;
 	private bool _dragPanning;

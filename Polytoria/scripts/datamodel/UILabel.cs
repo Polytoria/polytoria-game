@@ -298,9 +298,14 @@ public partial class UILabel : UIView
 
 	private void RefreshDisplayText()
 	{
-		string displayText = Services.FilterService.Filter(Text);
-		_richLabel.Text = displayText;
-		_label.Text = displayText;
+#if GODOT_IOS
+			string displayText = Services.FilterService.Filter(Text);
+			_richLabel.Text = displayText;
+			_label.Text = displayText;
+#else
+		_richLabel.Text = Text;
+		_label.Text = Text;
+#endif
 	}
 
 	public override void Init()
