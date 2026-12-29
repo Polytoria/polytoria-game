@@ -63,6 +63,7 @@ public sealed partial class CoreUIService : Instance
 		{
 			CoreUI?.Inventory?.MaximumToolSlot = value;
 			field = value;
+			OnPropertyChanged();
 		}
 	} = 6;
 
@@ -172,6 +173,7 @@ public sealed partial class CoreUIService : Instance
 		coreUI.Root = Root;
 		coreUI.Service = this;
 		CoreUI = coreUI;
+		coreUI.Inventory.MaximumToolSlot = HotbarSize;
 		GDNode.AddChild(coreUI, true, Godot.Node.InternalMode.Front);
 		RefreshCoreUIsVisibility();
 	}
