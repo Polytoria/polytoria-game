@@ -18,7 +18,11 @@ public partial class UIUserCardStat : Node
 
 	public override void _Ready()
 	{
-		_nameLabel.Text = FilterService.Filter(TargetStat.GetDisplayName());
+#if GODOT_IOS
+			_nameLabel.Text = FilterService.Filter(TargetStat.GetDisplayName());
+#else
+		_nameLabel.Text = TargetStat.GetDisplayName();
+#endif
 		_valueLabel.Text = TargetStat.GetDisplayValue(UIUserCard.TargetPlayer);
 		UIUserCard.TargetPlayer.StatChanged.Connect(OnPlayerStatChanged);
 		TargetStat.PropertyChanged.Connect(OnStatPropertyChanged);
@@ -32,13 +36,21 @@ public partial class UIUserCardStat : Node
 
 	private void OnStatPropertyChanged()
 	{
-		_nameLabel.Text = FilterService.Filter(TargetStat.GetDisplayName());
+#if GODOT_IOS
+			_nameLabel.Text = FilterService.Filter(TargetStat.GetDisplayName());
+#else
+		_nameLabel.Text = TargetStat.GetDisplayName();
+#endif
 	}
 
 	private void OnPlayerStatChanged(Stat k, object? _)
 	{
 		if (k != TargetStat) return;
-		_nameLabel.Text = FilterService.Filter(TargetStat.GetDisplayName());
+#if GODOT_IOS
+			_nameLabel.Text = FilterService.Filter(TargetStat.GetDisplayName());
+#else
+		_nameLabel.Text = TargetStat.GetDisplayName();
+#endif
 		_valueLabel.Text = TargetStat.GetDisplayValue(UIUserCard.TargetPlayer);
 	}
 }

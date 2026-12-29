@@ -392,7 +392,11 @@ public partial class UILeaderboard : TouchScrollContainer
 			if (stat.IsDeleted) continue;
 			Label headerLabel = new()
 			{
-				Text = FilterService.Filter(stat.GetDisplayName()),
+#if GODOT_IOS
+					Text = FilterService.Filter(stat.GetDisplayName()),
+#else
+				Text = stat.GetDisplayName(),
+#endif
 				CustomMinimumSize = new(70, 0),
 				HorizontalAlignment = HorizontalAlignment.Center,
 				TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
