@@ -164,7 +164,7 @@ public static class CreatorSettingsRegistry
 				Description = "Joins multiple letters together like /=, ==, ~=",
 				ValueKind = SettingValueKind.Bool,
 				ControlKind = SettingControlKind.Toggle,
-				DefaultValue = true,
+				DefaultValue = false,
 				Conditions = [
 					new SettingCondition<PreferredEditorEnum>() {
 						Target = CreatorSettingKeys.CodeEditor.PreferredEditor,
