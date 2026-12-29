@@ -376,6 +376,8 @@ public partial class Physical : Dynamic
 	}
 
 	[ScriptProperty]
+	public Physical AssemblyRoot => PhysicalRoot ?? this;
+
 	public Physical? PhysicalRoot { get; private set; }
 
 	internal bool OverrideCanCollide = false;

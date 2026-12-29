@@ -708,8 +708,8 @@ public sealed partial class Environment : Instance
 		[ScriptProperty] public float Distance { get; set; }
 		[ScriptProperty] public Physical? Hit { get; set; }
 
-		[ScriptProperty, Attributes.Obsolete("Use Hit or Hit.PhysicalRoot instead")]
-		public Physical? Instance => Hit?.PhysicalRoot;
+		[ScriptProperty, Attributes.Obsolete("Use Hit or Hit.AssemblyRoot instead")]
+		public Physical? Instance => Hit?.AssemblyRoot;
 
 		public override readonly int GetHashCode()
 		{
