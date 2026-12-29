@@ -618,7 +618,7 @@ public sealed partial class PolytorianModel : CharacterModel
 	private async void NetStartRagdoll(Vector3 force)
 	{
 		if (_lastPhysicalBoneSim != null) return;
-		_oldPhyParent?.RemoveCollisionShape(CollisionShape!);
+		_oldPhyParent?.RemoveCollisionShape(CollisionShape!, false);
 
 		// need duplicates cuz godot won't adapt dynamically to bones
 		PhysicalBoneSimulator3D s = (PhysicalBoneSimulator3D)_ragdollBoneSim.Duplicate();
