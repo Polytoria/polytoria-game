@@ -67,6 +67,7 @@ public class VariantJsonConverter : JsonConverter<Variant>
 	private static readonly Vector2JsonConverter Vector2Converter = new();
 	private static readonly Vector3JsonConverter Vector3Converter = new();
 	private static readonly UnitQuaternionJsonConverter QuaternionConverter = new();
+	private static readonly BasisJsonConverter BasisConverter = new();
 	private static readonly ColorJsonConverter ColorConverter = new();
 
 	public override Variant Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -96,6 +97,7 @@ public class VariantJsonConverter : JsonConverter<Variant>
 				Variant.Type.Vector2 => Vector2Converter.Read(ref reader, typeof(Vector2), options),
 				Variant.Type.Vector3 => Vector3Converter.Read(ref reader, typeof(Vector3), options),
 				Variant.Type.Quaternion => QuaternionConverter.Read(ref reader, typeof(Quaternion), options),
+				Variant.Type.Basis => BasisConverter.Read(ref reader, typeof(Basis), options),
 				Variant.Type.Color => ColorConverter.Read(ref reader, typeof(Color), options),
 				_ => throw new JsonException($"Unsupported Variant type: {type}"),
 			};

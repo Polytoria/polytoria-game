@@ -1,0 +1,218 @@
+[gd_scene format=3 uid="uid://cndysf6wh53b5"]
+
+[ext_resource type="Script" uid="uid://deg0ht5fobrth" path="res://scripts/creator/properties/Vector3Property.cs" id="1_j3wts"]
+[ext_resource type="Script" uid="uid://da1n8smw51giu" path="res://scripts/creator/properties/BasisProperty.cs" id="1_lmsjp"]
+
+[sub_resource type="Theme" id="Theme_tpni3"]
+HBoxContainer/constants/separation = 0
+LineEdit/constants/minimum_character_width = 0
+SpinBox/constants/field_and_buttons_separation = 0
+
+[sub_resource type="Theme" id="Theme_ipp3m"]
+LineEdit/colors/font_color = Color(0.862745, 0.0784314, 0.235294, 1)
+
+[sub_resource type="LabelSettings" id="LabelSettings_nfgd4"]
+font_color = Color(0.8627451, 0.078431375, 0.23529412, 1)
+
+[sub_resource type="Theme" id="Theme_awot5"]
+LineEdit/colors/font_color = Color(0.862745, 0.0784314, 0.235294, 1)
+
+[sub_resource type="Theme" id="Theme_l07jw"]
+LineEdit/colors/font_color = Color(0.196078, 0.803922, 0.196078, 1)
+
+[sub_resource type="Theme" id="Theme_emhcw"]
+LineEdit/colors/font_color = Color(0.117647, 0.564706, 1, 1)
+
+[sub_resource type="Theme" id="Theme_sn1o5"]
+LineEdit/colors/font_color = Color(0.196078, 0.803922, 0.196078, 1)
+
+[sub_resource type="LabelSettings" id="LabelSettings_dgxsq"]
+font_color = Color(0.19607843, 0.8039216, 0.19607843, 1)
+
+[sub_resource type="Theme" id="Theme_kyium"]
+LineEdit/colors/font_color = Color(0.117647, 0.564706, 1, 1)
+
+[sub_resource type="LabelSettings" id="LabelSettings_lmgqb"]
+font_color = Color(0.11764706, 0.5647059, 1, 1)
+
+[node name="BasisProperty" type="VBoxContainer" unique_id=676788850]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_lmsjp")
+
+[node name="X" type="HBoxContainer" parent="." unique_id=1103767608]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_horizontal = 3
+theme = SubResource("Theme_tpni3")
+theme_override_constants/separation = 4
+script = ExtResource("1_j3wts")
+
+[node name="complabel" type="Label" parent="X" unique_id=1727175537]
+layout_mode = 2
+theme = SubResource("Theme_ipp3m")
+text = "X"
+label_settings = SubResource("LabelSettings_nfgd4")
+
+[node name="X" type="SpinBox" parent="X" unique_id=1180398221]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_neighbor_right = NodePath("../Y")
+focus_next = NodePath("../Y")
+theme = SubResource("Theme_awot5")
+step = 0.001
+allow_greater = true
+allow_lesser = true
+alignment = 1
+custom_arrow_step = 1.0
+select_all_on_focus = true
+
+[node name="Y" type="SpinBox" parent="X" unique_id=1943671816]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_neighbor_left = NodePath("../X")
+focus_neighbor_right = NodePath("../Z")
+focus_next = NodePath("../Z")
+focus_previous = NodePath("../X")
+theme = SubResource("Theme_l07jw")
+step = 0.001
+allow_greater = true
+allow_lesser = true
+alignment = 1
+custom_arrow_step = 1.0
+select_all_on_focus = true
+
+[node name="Z" type="SpinBox" parent="X" unique_id=532580102]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_neighbor_left = NodePath("../Y")
+focus_previous = NodePath("../Y")
+theme = SubResource("Theme_emhcw")
+step = 0.001
+allow_greater = true
+allow_lesser = true
+alignment = 1
+custom_arrow_step = 1.0
+select_all_on_focus = true
+
+[node name="Y" type="HBoxContainer" parent="." unique_id=1619048461]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_horizontal = 3
+theme = SubResource("Theme_tpni3")
+theme_override_constants/separation = 4
+script = ExtResource("1_j3wts")
+
+[node name="complabel" type="Label" parent="Y" unique_id=2126020353]
+layout_mode = 2
+theme = SubResource("Theme_sn1o5")
+text = "Y"
+label_settings = SubResource("LabelSettings_dgxsq")
+
+[node name="X" type="SpinBox" parent="Y" unique_id=1952220550]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_neighbor_right = NodePath("../Y")
+focus_next = NodePath("../Y")
+theme = SubResource("Theme_awot5")
+step = 0.001
+allow_greater = true
+allow_lesser = true
+alignment = 1
+custom_arrow_step = 1.0
+select_all_on_focus = true
+
+[node name="Y" type="SpinBox" parent="Y" unique_id=1469988524]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_neighbor_left = NodePath("../X")
+focus_neighbor_right = NodePath("../Z")
+focus_next = NodePath("../Z")
+focus_previous = NodePath("../X")
+theme = SubResource("Theme_l07jw")
+step = 0.001
+allow_greater = true
+allow_lesser = true
+alignment = 1
+custom_arrow_step = 1.0
+select_all_on_focus = true
+
+[node name="Z" type="SpinBox" parent="Y" unique_id=755035285]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_neighbor_left = NodePath("../Y")
+focus_previous = NodePath("../Y")
+theme = SubResource("Theme_emhcw")
+step = 0.001
+allow_greater = true
+allow_lesser = true
+alignment = 1
+custom_arrow_step = 1.0
+select_all_on_focus = true
+
+[node name="Z" type="HBoxContainer" parent="." unique_id=711891799]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_horizontal = 3
+theme = SubResource("Theme_tpni3")
+theme_override_constants/separation = 4
+script = ExtResource("1_j3wts")
+
+[node name="complabel" type="Label" parent="Z" unique_id=386191803]
+layout_mode = 2
+theme = SubResource("Theme_kyium")
+text = "Z"
+label_settings = SubResource("LabelSettings_lmgqb")
+
+[node name="X" type="SpinBox" parent="Z" unique_id=2044720600]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_neighbor_right = NodePath("../Y")
+focus_next = NodePath("../Y")
+theme = SubResource("Theme_awot5")
+step = 0.001
+allow_greater = true
+allow_lesser = true
+alignment = 1
+custom_arrow_step = 1.0
+select_all_on_focus = true
+
+[node name="Y" type="SpinBox" parent="Z" unique_id=1192437908]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_neighbor_left = NodePath("../X")
+focus_neighbor_right = NodePath("../Z")
+focus_next = NodePath("../Z")
+focus_previous = NodePath("../X")
+theme = SubResource("Theme_l07jw")
+step = 0.001
+allow_greater = true
+allow_lesser = true
+alignment = 1
+custom_arrow_step = 1.0
+select_all_on_focus = true
+
+[node name="Z" type="SpinBox" parent="Z" unique_id=2099217054]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_neighbor_left = NodePath("../Y")
+focus_previous = NodePath("../Y")
+theme = SubResource("Theme_emhcw")
+step = 0.001
+allow_greater = true
+allow_lesser = true
+alignment = 1
+custom_arrow_step = 1.0
+select_all_on_focus = true

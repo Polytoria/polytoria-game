@@ -199,6 +199,54 @@ public partial class Dynamic : Instance
 		}
 	}
 
+	private bool IsBasisInvalid(Basis b)
+	{
+		if (!b.IsFinite()) return true;
+		if (b.X.Cross(b.Y).Dot(b.Z) <= 0) return true;
+		return false;
+	}
+
+	[ScriptProperty, CloneIgnore, NoSync]
+	public Basis Basis
+	{
+		get => GetSimulatedTransform().Basis;
+		set
+		{
+			if (IsBasisInvalid(value)) return;
+			SyncPhysicsTransform();
+			Vector3 scale = new Vector3(
+				Mathf.Max(value.X.Length(), MinScale),
+				Mathf.Max(value.Y.Length(), MinScale),
+				Mathf.Max(value.Z.Length(), MinScale)
+			).SanitizeNaN(MinScale);
+			GDNode3D.GlobalBasis = value.Orthonormalized();
+			var oldN = NodeSize;
+			NodeSize = scale;
+			PropagateParentSizeChanged(oldN);
+			QueueTransformUpdate(AutoUpdateNetTransform, true);
+		}
+	}
+
+	[ScriptProperty, CloneIgnore, NoSync]
+	public Basis LocalBasis
+	{
+		get => GetLocalTransform().Basis;
+		set
+		{
+			if (IsBasisInvalid(value)) return;
+			SyncPhysicsTransform();
+			GDNode3D.Basis = value.Orthonormalized();
+			var oldN = NodeSize;
+			ApplyLocalSize(new(
+				value.X.Length(),
+				value.Y.Length(),
+				value.Z.Length()
+			));
+			PropagateParentSizeChanged(oldN);
+			QueueTransformUpdate(AutoUpdateNetTransform, true);
+		}
+	}
+
 	[Editable(IsHidden = true), ScriptProperty, DefaultValue(false)]
 	public bool Locked
 	{

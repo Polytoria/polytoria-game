@@ -41,6 +41,7 @@ public sealed partial class ScriptService : Instance
 		{ "Color", typeof(PTColor) },
 		{ "Variant", typeof(PTVariant) },
 		{ "Bounds", typeof(PTBounds) },
+		{ "Basis", typeof(PTBasis) },
 		{ "NetMessage", typeof(NetMessage) },
 		{ "HttpRequestData", typeof(HttpRequestData) },
 		{ "HttpResponseData", typeof(HttpResponseData) },

@@ -1,0 +1,184 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+using Godot;
+using Polytoria.Attributes;
+using Polytoria.Utils;
+
+namespace Polytoria.Scripting.Datatypes;
+
+public class PTBasis : IScriptGDObject
+{
+	internal Basis basis;
+
+	[ScriptProperty] public Vector3 X { get => basis.X; set => basis.X = value; }
+	[ScriptProperty] public Vector3 Y { get => basis.Y; set => basis.Y = value; }
+	[ScriptProperty] public Vector3 Z { get => basis.Z; set => basis.Z = value; }
+	[ScriptProperty] public PTBasis Orthonormalized => FromGDClass(basis.Orthonormalized());
+	[ScriptProperty] public Vector3 Scale => basis.Scale;
+
+	[ScriptProperty] public float Determinant => basis.Determinant();
+	[ScriptProperty] public Basis Transposed => basis.Transposed();
+
+	[ScriptProperty] public Vector3 Forward => -Z;
+	[ScriptProperty] public Vector3 Back => Z;
+	[ScriptProperty] public Vector3 Left => -X;
+	[ScriptProperty] public Vector3 Right => X;
+	[ScriptProperty] public Vector3 Up => Y;
+	[ScriptProperty] public Vector3 Down => -Y;
+
+	[ScriptProperty] public static PTBasis Identity => new() { basis = Basis.Identity };
+
+	public static PTBasis FromGDClass(Basis b) => new() { basis = b };
+
+	public object ToGDClass() => basis;
+
+	[ScriptMethod]
+	public static PTBasis New() => Identity;
+
+	[ScriptMethod]
+	public static PTBasis New(Vector3 x, Vector3 y, Vector3 z) => new() { basis = new(x, y, z) };
+
+	[ScriptMethod]
+	public static PTBasis New(Quaternion q) => FromGDClass(new(q));
+
+	[ScriptMethod]
+	public static PTBasis New(
+		float xx, float yx, float zx,
+		float xy, float yy, float zy,
+		float xz, float yz, float zz
+	) => new() { basis = new(xx, yx, zx, xy, yy, zy, xz, yz, zz) };
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Add)]
+	public static PTBasis Add(PTBasis a, PTBasis b)
+		=> new()
+		{
+			X = a.basis.X + b.basis.X,
+			Y = a.basis.Y + b.basis.Y,
+			Z = a.basis.Z + b.basis.Z,
+		};
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Sub)]
+	public static PTBasis Sub(PTBasis a, PTBasis b)
+		=> new()
+		{
+			X = a.basis.X - b.basis.X,
+			Y = a.basis.Y - b.basis.Y,
+			Z = a.basis.Z - b.basis.Z,
+		};
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
+	public static PTBasis MulBasisBasis(PTBasis a, PTBasis b)
+		=> FromGDClass(a.basis * b.basis);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
+	public static PTVector3 MulBasisVector(PTBasis a, PTVector3 v)
+		=> PTVector3.FromGDClass(a.basis * v.vector);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
+	public static PTVector3 MulVectorBasis(PTVector3 v, PTBasis q)
+		=> PTVector3.FromGDClass(q.basis * v.vector);
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
+	public static PTBasis MulBasisScalar(PTBasis b, double s)
+		=> new()
+		{
+			X = b.basis.X * (float)s,
+			Y = b.basis.Y * (float)s,
+			Z = b.basis.Z * (float)s,
+		};
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Mul)]
+	public static PTBasis MulScalarBasis(double s, PTBasis b)
+		=> new()
+		{
+			X = b.basis.X * (float)s,
+			Y = b.basis.Y * (float)s,
+			Z = b.basis.Z * (float)s,
+		};
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Div)]
+	public static PTBasis DivBasisScalar(PTBasis b, double s)
+		=> new()
+		{
+			X = b.basis.X / (float)s,
+			Y = b.basis.Y / (float)s,
+			Z = b.basis.Z / (float)s,
+		};
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Div)]
+	public static PTBasis DivScalarBasis(double s, PTBasis b)
+		=> new()
+		{
+			X = b.basis.X / (float)s,
+			Y = b.basis.Y / (float)s,
+			Z = b.basis.Z / (float)s,
+		};
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Unm)]
+	public static PTBasis Unm(PTBasis b)
+		=> new()
+		{
+			X = -b.basis.X,
+			Y = -b.basis.Y,
+			Z = -b.basis.Z,
+		};
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Eq)]
+	public static bool Eq(PTBasis a, PTBasis b)
+		=> a.basis == b.basis;
+
+	[ScriptMetamethod(ScriptObjectMetamethod.ToString)]
+	public static string ToString(PTBasis? v)
+	{
+		if (v == null) return "<Basis>";
+		return $"<Basis:(({v.basis.X.X}, {v.basis.X.Y}, {v.basis.X.Z}), ({v.basis.Y.X}, {v.basis.Y.Y}, {v.basis.Y.Z}), ({v.basis.Z.X}, {v.basis.Z.Y}, {v.basis.Z.Z}))>";
+	}
+
+	[ScriptMethod]
+	public static PTBasis AngleAxis(float angle, Vector3 axis)
+		=> FromGDClass(new Basis(axis, angle));
+
+	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
+	public static PTBasis Inverse(PTBasis rotation)
+		=> FromGDClass(rotation.basis.Inverse());
+
+	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
+	public static PTBasis Lerp(PTBasis a, PTBasis b, float t)
+		=> FromGDClass(new()
+		{
+			X = a.basis.X + t * (b.basis.X - a.basis.X),
+			Y = a.basis.Y + t * (b.basis.Y - a.basis.Y),
+			Z = a.basis.Z + t * (b.basis.Z - a.basis.Z),
+		});
+
+	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
+	public static Vector3 ToEuler(PTBasis euler)
+		=> MathUtils.Vector3RadToDeg(euler.basis.GetEuler());
+
+	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
+	public static PTBasis Orthonormalize(PTBasis b)
+		=> FromGDClass(b.basis.Orthonormalized());
+
+	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
+	public static PTBasis Transpose(PTBasis b)
+		=> FromGDClass(b.basis.Transposed());
+
+	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
+	public static PTBasis Slerp(PTBasis a, PTBasis b, float t)
+		=> FromGDClass(a.basis.Slerp(b.basis, t));
+
+	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
+	public static PTBasis Rotated(PTBasis val, PTVector3 axis, float angle)
+		=> FromGDClass(val.basis.Rotated(axis.vector, angle));
+
+	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
+	public static PTBasis Scaled(PTBasis val, PTVector3 scale)
+		=> FromGDClass(val.basis.Scaled(scale.vector));
+
+	[ScriptMethod(ConvertParamsToGD = false, SemiStatic = true)]
+	public static PTBasis ScaledLocal(PTBasis val, PTVector3 scale)
+		=> FromGDClass(val.basis.ScaledLocal(scale.vector));
+
+}

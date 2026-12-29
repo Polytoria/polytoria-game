@@ -162,6 +162,11 @@ public sealed partial class NetworkPropSync : Instance
 			ColorDto? dto = SerializeUtils.Deserialize<ColorDto?>(data);
 			if (dto != null) intermediateValue = dto.ToColor();
 		}
+		else if (targetType == typeof(Basis))
+		{
+			BasisDto? dto = SerializeUtils.Deserialize<BasisDto?>(data);
+			if (dto != null) intermediateValue = dto.ToBasis();
+		}
 		else if (targetType == typeof(Transform3D))
 		{
 			Transform3DDto? dto = SerializeUtils.Deserialize<Transform3DDto?>(data);
@@ -290,6 +295,11 @@ public sealed partial class NetworkPropSync : Instance
 		{
 			UnitQuaternionDto? dto = await SerializeUtils.DeserializeAsync<UnitQuaternionDto?>(mem);
 			if (dto != null) intermediateValue = dto.ToQuaternion();
+		}
+		else if (targetType == typeof(Basis))
+		{
+			BasisDto? dto = await SerializeUtils.DeserializeAsync<BasisDto?>(mem);
+			if (dto != null) intermediateValue = dto.ToBasis();
 		}
 		else if (targetType == typeof(Color))
 		{
