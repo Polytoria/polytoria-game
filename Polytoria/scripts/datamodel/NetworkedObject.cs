@@ -1626,17 +1626,7 @@ public partial class NetworkedObject : IScriptObject
 				else if (val is Instance i)
 				{
 					// Handle referenced clone
-					if (cloneMap.TryGetValue(i, out NetworkedObject cloned))
-					{
-						prop.Set(to, cloned);
-					}
-					// Handle referenced child
-					else if (from is Instance fi && i.IsDescendantOf(fi))
-					{
-						string origin = from.GetPathTo(i);
-						NetworkedObject? newObj = to.GetNetObj(origin);
-						prop.Set(to, newObj);
-					}
+					prop.Set(to, cloneMap.GetValueOrDefault(i, i));
 				}
 				// Handle IData copy
 				else if (val is IData d)
