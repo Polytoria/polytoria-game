@@ -1637,8 +1637,7 @@ public partial class NetworkedObject : IScriptObject
 				// Handle assets (ignore filelinks)
 				if (val is BaseAsset baseAsset && val is not FileLinkAsset)
 				{
-					NetworkedObject cloned = baseAsset.Clone();
-					prop.Set(to, cloned);
+					prop.Set(to, baseAsset.Clone());
 				}
 				// Handle referenced child
 				else if (val is Instance i && from is Instance fi && i.IsDescendantOf(fi))
