@@ -793,6 +793,7 @@ public partial class Dynamic : Instance
 		if (!Root.IsLoaded) return;
 		if (moving && Root.Network.IsServer && owned)
 		{
+			Motion.IsStopSent = false;
 			SendNetTransformUnreliable(current);
 			Root.Network.TransformSync.AddScriptedMover(this);
 			return;
@@ -803,7 +804,15 @@ public partial class Dynamic : Instance
 	internal bool SendScriptedRest()
 	{
 		if (IsDeleted) return true;
-		if (World.LocalClock - _lastReliableMoveTime < NetRestDelay) return false;
+		double idle = World.LocalClock - _lastReliableMoveTime;
+		if (idle < NetworkTransformSync.TickInterval) return false;
+		if (Root.IsLoaded && !Motion.IsStopSent)
+		{
+			Motion.IsStopSent = true;
+			SendNetTransformUnreliable(GetLocalTransform(), velocity: Vector3.Zero);
+			return false;
+		}
+		if (idle < NetRestDelay) return false;
 		if (Root.IsLoaded) SendNetTransformReliable(GetLocalTransform(), true, true);
 		return true;
 	}
