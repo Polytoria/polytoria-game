@@ -254,6 +254,13 @@ public sealed partial class NetworkService : Instance
 			}
 
 			if (netObj == null) return;
+
+			if (!IsServer && tfm == TransferMode.Reliable && ReplicateSync.WaitingReplicates > 0 && netObj != ReplicateSync && netObj != TransformSync)
+			{
+				DispatchAfterReplcate(fromPeer, netMsg, tfm, netObj);
+				return;
+			}
+
 			DispatchMessage(fromPeer, netMsg, tfm, netObj);
 		}
 		catch (Exception ex)
@@ -263,6 +270,12 @@ public sealed partial class NetworkService : Instance
 				PT.PrintErr("Invalid Packet: ", ex);
 			}
 		}
+	}
+
+	private async void DispatchAfterReplcate(int fromPeer, InternalNetMsg.InternalNetMsgPayload netMsg, TransferMode tfm, NetworkedObject netObj)
+	{
+		await Globals.Singleton.WaitFrame();
+		if (!netObj.IsDeleted) DispatchMessage(fromPeer, netMsg, tfm, netObj);
 	}
 
 	private async void DispatchWhenReady(int fromPeer, InternalNetMsg.InternalNetMsgPayload netMsg, TransferMode tfm, string networkId)

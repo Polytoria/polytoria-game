@@ -1055,7 +1055,7 @@ public sealed partial class Player : NPC
 		Tool tool = (Tool)netObj;
 
 		Character?.SetBlendValue(CharacterModel.CharacterModelBlendEnum.ToolHoldRight, 0);
-		tool.Parent = Inventory;
+		if (!tool.IsDeleted) tool.Parent = Inventory;
 		HoldingTool = null;
 		tool.InvokeUnequipped();
 		InternalDetachTool();
@@ -1082,6 +1082,7 @@ public sealed partial class Player : NPC
 		StaminaRegen = Root.PlayerDefaults.StaminaRegen;
 		StaminaBurn = Root.PlayerDefaults.StaminaBurn;
 		JumpPower = Root.PlayerDefaults.JumpPower;
+		MaxSlopeAngle = Root.PlayerDefaults.MaxSlopeAngle;
 		RespawnTime = Root.PlayerDefaults.RespawnTime;
 		KeepInventory = Root.PlayerDefaults.KeepInventory;
 		UseHeadTurning = Root.PlayerDefaults.UseHeadTurning;

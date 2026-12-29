@@ -139,6 +139,9 @@ public sealed partial class ChatService : Instance
 				return;
 			}
 
+			// Log chat message
+			_ = LogChatMessageAsync(player.UserID, filteredContent);
+
 			if (ChatPredicate != null)
 			{
 				// Handle ChatPredicate
@@ -149,9 +152,6 @@ public sealed partial class ChatService : Instance
 					return;
 				}
 			}
-
-			// Log chat message
-			_ = LogChatMessageAsync(player.UserID, filteredContent);
 
 			PT.Print(player.Name, ": ", filteredContent);
 			Rpc(nameof(NetRecvChatMessage), player.UserID, filteredContent);

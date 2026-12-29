@@ -273,8 +273,13 @@ public partial class Dynamic : Instance
 
 	// correct for godot would be -Z, but due to issues described in issue #369, we are using +Z except for the camera
 	[ScriptProperty] public Vector3 Forward => GetGlobalTransform().Basis.Z.Normalized();
+	[ScriptProperty] public Vector3 Back => -Forward;
+	// TODO: fix flipped basis, keep it as-is for Camera though
+	// flipping forward without the rest means Right is what Left is supposed to be
 	[ScriptProperty] public Vector3 Right => GetGlobalTransform().Basis.X.Normalized();
+	[ScriptProperty] public Vector3 Left => -Right;
 	[ScriptProperty] public Vector3 Up => GetGlobalTransform().Basis.Y.Normalized();
+	[ScriptProperty] public Vector3 Down => -Up;
 
 	public override Node CreateGDNode()
 	{
@@ -1234,7 +1239,7 @@ public partial class Dynamic : Instance
 	internal void SetGlobalTransformRaw(Transform3D to)
 	{
 		if (!GDNode3D.IsInsideTree()) return;
-		if (_oldGlobalTransformApplied == to) return;
+		if (_oldGlobalTransformApplied == to && GetGlobalTransform().IsEqualApprox(to)) return;
 		_oldGlobalTransformApplied = to;
 
 		Vector3 scale = new Vector3(
@@ -1253,7 +1258,7 @@ public partial class Dynamic : Instance
 	internal void SetLocalTransformRaw(Transform3D to)
 	{
 		if (!GDNode3D.IsInsideTree()) return;
-		if (_oldLocalTransformApplied == to) return;
+		if (_oldLocalTransformApplied == to && GetLocalTransform().IsEqualApprox(to)) return;
 		_oldLocalTransformApplied = to;
 
 		Vector3 scale = new Vector3(
