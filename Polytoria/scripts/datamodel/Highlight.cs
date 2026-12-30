@@ -13,6 +13,9 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public sealed partial class Highlight : Instance
 {
+	public const float OutlineSizeFactor = 1 / 40f;
+	public const float MaximumOutlineSize = 4096f / OutlineSizeFactor;
+
 	private static Shader? _fillShader;
 	private static Shader FillShader => _fillShader ??= GD.Load<Shader>("res://resources/shaders/effects/highlight_fill.gdshader");
 
@@ -185,7 +188,7 @@ public sealed partial class Highlight : Instance
 		get => _outlineSize;
 		set
 		{
-			value = Mathf.Clamp(value, 0.0f, 15.0f);
+			value = Mathf.Clamp(value, 0.0f, MaximumOutlineSize);
 			if (Mathf.IsEqualApprox(_outlineSize, value)) return;
 			_outlineSize = value;
 			UpdateAllPartProxies();
@@ -695,7 +698,7 @@ public sealed partial class Highlight : Instance
 
 	private void UpdatePartProxyMeshes(Part part, PartProxy proxies)
 	{
-		float thickness = Math.Max(_outlineSize * 0.025f, 0.001f);
+		float thickness = Math.Max(_outlineSize * OutlineSizeFactor, 0.001f);
 
 		Godot.Mesh shapeMesh = Globals.LoadShape(part.Shape.ToString()).Item1;
 
