@@ -123,6 +123,7 @@ public sealed partial class Lighting : Instance
 	private Color _ambientColor;
 	private bool _fogEnabled;
 	private Color _fogColor;
+	private float _fogSkyAffect = 0;
 	private float _fogStartDistance;
 	private float _fogEndDistance;
 
@@ -172,6 +173,20 @@ public sealed partial class Lighting : Instance
 		{
 			_fogColor = value;
 			environment.FogLightColor = value;
+			environment.FogDensity = Mathf.Clamp(value.A, 0f, 1f);
+			environment.FogSkyAffect = _fogSkyAffect * environment.FogDensity;
+			OnPropertyChanged();
+		}
+	}
+
+	[Editable, ScriptProperty]
+	public float FogSkyAffect
+	{
+		get => _fogSkyAffect;
+		set
+		{
+			_fogSkyAffect = Mathf.Clamp(value, 0f, 1f);
+			environment.FogSkyAffect = _fogSkyAffect * environment.FogDensity;
 			OnPropertyChanged();
 		}
 	}
