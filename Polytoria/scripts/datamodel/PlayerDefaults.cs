@@ -32,6 +32,17 @@ public sealed partial class PlayerDefaults : HiddenBase
 	private Player.PlayerMovementModeEnum _movementMode;
 
 	[Editable, ScriptProperty]
+	public float CameraHeight
+	{
+		get;
+		set
+		{
+			field = value;
+			OnPropertyChanged();
+		}
+	}
+
+	[Editable, ScriptProperty]
 	public float MaxHealth
 	{
 		get => _maxHealth;
@@ -272,6 +283,7 @@ public sealed partial class PlayerDefaults : HiddenBase
 	[ScriptMethod]
 	public void LoadDefaults()
 	{
+		CameraHeight = 2f;
 		MaxHealth = 100f;
 		WalkSpeed = 16f;
 		JumpPower = 36f;
