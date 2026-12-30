@@ -99,6 +99,20 @@ public class PTVector3 : IScriptGDObject
 		};
 	}
 
+	[ScriptMethod(ConvertParamsToGD = false)]
+	public static PTVector3 RandomUnit()
+	{
+		float angle = GD.Randf() * Single.Tau;
+		float y = GD.Randf() * 2f - 1f;
+		float rad = MathF.Sqrt(1f - y * y);
+		return FromGDClass(new()
+		{
+			X = Mathf.Sin(angle) * rad,
+			Y = y,
+			Z = Mathf.Cos(angle) * rad,
+		});
+	}
+
 	[ScriptMetamethod(ScriptObjectMetamethod.Add)]
 	public static PTVector3 Add(PTVector3 a, PTVector3 b)
 	{
@@ -177,6 +191,30 @@ public class PTVector3 : IScriptGDObject
 	public static bool Le(PTVector3 a, PTVector3 b)
 	{
 		return a.vector.LengthSquared() <= b.vector.LengthSquared();
+	}
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Lt)]
+	public static bool LtVN(PTVector3 a, double b)
+	{
+		return a.vector.LengthSquared() < b * b;
+	}
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Lt)]
+	public static bool LtNV(double a, PTVector3 b)
+	{
+		return a * a < b.vector.LengthSquared();
+	}
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Le)]
+	public static bool LeVN(PTVector3 a, double b)
+	{
+		return a.vector.LengthSquared() <= b * b;
+	}
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Le)]
+	public static bool LeNV(double a, PTVector3 b)
+	{
+		return a * a <= b.vector.LengthSquared();
 	}
 
 	[ScriptMetamethod(ScriptObjectMetamethod.Len)]
