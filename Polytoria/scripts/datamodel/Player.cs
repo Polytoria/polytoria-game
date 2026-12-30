@@ -771,6 +771,12 @@ public sealed partial class Player : NPC
 		ApplyPushForce();
 	}
 
+	protected override void ShiftStepVisuals(Vector3 shift)
+	{
+		base.ShiftStepVisuals(shift);
+		CamAttach?.GDNode3D.GlobalPosition += shift;
+	}
+
 	internal void EndClimb()
 	{
 		if (!IsClimbing) { return; }
