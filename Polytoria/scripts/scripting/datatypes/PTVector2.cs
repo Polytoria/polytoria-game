@@ -153,6 +153,30 @@ public class PTVector2 : IScriptGDObject
 		return a.vector.LengthSquared() <= b.vector.LengthSquared();
 	}
 
+	[ScriptMetamethod(ScriptObjectMetamethod.Lt)]
+	public static bool LtVN(PTVector2 a, double b)
+	{
+		return a.vector.LengthSquared() < b * b;
+	}
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Lt)]
+	public static bool LtNV(double a, PTVector2 b)
+	{
+		return a * a < b.vector.LengthSquared();
+	}
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Le)]
+	public static bool LeVN(PTVector2 a, double b)
+	{
+		return a.vector.LengthSquared() <= b * b;
+	}
+
+	[ScriptMetamethod(ScriptObjectMetamethod.Le)]
+	public static bool LeNV(double a, PTVector2 b)
+	{
+		return a * a <= b.vector.LengthSquared();
+	}
+
 	[ScriptMetamethod(ScriptObjectMetamethod.Len)]
 	public static double Len(PTVector2 a)
 	{
