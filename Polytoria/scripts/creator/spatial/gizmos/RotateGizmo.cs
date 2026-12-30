@@ -169,7 +169,7 @@ public partial class RotateGizmo : Node, IGizmo
 
 	private void ClearInstances()
 	{
-		for (int i = 0; i < 3; i++)
+		for (int i = 0; i < 4; i++)
 		{
 			_rotateGizmoInstance[i].QueueFree();
 		}
