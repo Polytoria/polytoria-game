@@ -121,6 +121,8 @@ public static class PT
 
 	public static void DispatchLog(LogDispatcher.LogData data)
 	{
+		if (!Globals.GDAvailable) return;
+
 		try
 		{
 #if CREATOR

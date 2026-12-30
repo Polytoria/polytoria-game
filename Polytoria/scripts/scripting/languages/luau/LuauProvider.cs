@@ -1839,7 +1839,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		}
 	}
 
-	private static void GarbageCollect(IntPtr ud)
+	private static void GarbageCollect(IntPtr L, IntPtr ud)
 	{
 		IntPtr handlePtr = Marshal.ReadIntPtr(ud);
 		if (handlePtr == IntPtr.Zero) return;

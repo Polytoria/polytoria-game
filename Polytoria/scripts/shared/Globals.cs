@@ -6,7 +6,6 @@ using Godot;
 #if CREATOR
 using Polytoria.Creator.Properties;
 using Polytoria.Datamodel.Creator;
-using System.IO;
 #endif
 using Polytoria.Datamodel;
 using Polytoria.Datamodel.Resources;
@@ -14,6 +13,7 @@ using Polytoria.Scripting.Luau;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
@@ -21,7 +21,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Mesh = Godot.Mesh;
 using System.Diagnostics.CodeAnalysis;
-using System.Reflection.Metadata;
 using Polytoria.Extensions;
 
 namespace Polytoria.Shared;
@@ -476,30 +475,7 @@ public sealed partial class Globals : Node
 
 	public static Dictionary<string, string> ReadCmdArgs()
 	{
-		Dictionary<string, string> result = [];
-		string[] args = OS.GetCmdlineArgs();
-
-		for (int i = 0; i < args.Length; i++)
-		{
-			string arg = args[i];
-
-			if (arg.StartsWith('-'))
-			{
-				string key = arg.TrimStart('-');
-				string value = "";
-
-				// If next arg exists and is not another flag, treat it as value
-				if (i + 1 < args.Length && !args[i + 1].StartsWith('-'))
-				{
-					value = args[i + 1];
-					i++;
-				}
-
-				result[key] = value;
-			}
-		}
-
-		return result;
+		return CommandLineArgs.Parse(OS.GetCmdlineArgs());
 	}
 
 	public override void _Notification(int what)
@@ -631,6 +607,8 @@ public sealed partial class Globals : Node
 				{
 					Thread.Sleep(1);
 				}
+				// The 2dog hosts don't return Godot's exit code
+				System.Environment.ExitCode = code;
 				GetTree().Quit(code);
 			}).CallDeferred();
 		}).CallDeferred();
@@ -760,8 +738,34 @@ public sealed partial class Globals : Node
 		return platform;
 	}
 
+	/// <summary>
+	/// Resolve the Luau library built by Targets/NativeLibs.targets
+	/// </summary>
+	private static string? ResolveLuauPath(string platform)
+	{
+		string? fileName = platform switch
+		{
+			"windows" => "luau.dll",
+			"macos" => "libluau.dylib",
+			"linux" => "libluau.so",
+			_ => null
+		};
+
+		if (fileName == null || !IsInGDEditor)
+		{
+			return fileName;
+		}
+
+		return Path.GetFullPath(Path.Join(ProjectSettings.GlobalizePath("res://"), "..", "Luau.Native", "build", "host", "Release", "out", fileName));
+	}
+
 	internal static string? ResolveDllPath(string libraryName, string platform)
 	{
+		if (libraryName == "luau")
+		{
+			return ResolveLuauPath(platform);
+		}
+
 		Dictionary<string, string> platformExtensions = new()
 		{
 			["windows"] = "dll",
@@ -772,8 +776,6 @@ public sealed partial class Globals : Node
 		Dictionary<string, string> libraryPaths = new()
 		{
 			["discord_game_sdk"] = "native/discord",
-			["Luau.Compiler"] = "native/Luau.Compiler",
-			["Luau.VM"] = "native/Luau.VM",
 		};
 
 		if (!libraryPaths.TryGetValue(libraryName, out string? pathb))

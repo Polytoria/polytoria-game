@@ -2,40 +2,46 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-using Godot;
-using Polytoria.Shared;
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace Polytoria.Shared.Settings;
 
-public abstract partial class SettingsServiceBase : Node, ISettingsContext
+public abstract class SettingsServiceBase : ISettingsContext, IDisposable
 {
-	protected abstract string SettingsPath { get; }
+	/// <summary>
+	/// Settings file location, relative to the user data directory.
+	/// </summary>
+	protected abstract string SettingsFileName { get; }
 	protected abstract IReadOnlyDictionary<string, SettingDef> Registry { get; }
 
+	protected string SettingsPath => ResolvePath(SettingsFileName);
+
 	protected readonly Dictionary<string, object?> _values = [];
+	private readonly string _dataDirectory;
+	private readonly bool _headless;
 	private bool _saveQueued;
-	private bool _headless;
+	private bool _dirty;
 
 	public event Action<SettingChangedEvent>? Changed;
 
-	protected SettingsServiceBase()
+	protected SettingsServiceBase(string? dataDirectory)
 	{
+		_dataDirectory = dataDirectory ?? SettingsPaths.UserDataDirectory;
 		_headless = Globals.IsHeadless;
 		if (!_headless)
-			Globals.BeforeQuit += Save;
+			Globals.BeforeQuit += SaveIfDirty;
 	}
 
-	public override void _ExitTree()
+	public void Dispose()
 	{
 		if (!_headless)
 		{
-			Globals.BeforeQuit -= Save;
-			_saveQueued = false;
-			Save();
+			Globals.BeforeQuit -= SaveIfDirty;
+			SaveIfDirty();
 		}
-		base._ExitTree();
+		GC.SuppressFinalize(this);
 	}
 
 	public virtual T Get<T>(string key)
@@ -72,16 +78,20 @@ public abstract partial class SettingsServiceBase : Node, ISettingsContext
 			return;
 
 		_values[key] = normalized;
+		_dirty = true;
 		Changed?.Invoke(new SettingChangedEvent(key, oldValue, normalized, def.RequiresRestart));
 		OnAfterSet(key, normalized);
 		QueueSave();
 	}
 
-	protected virtual void OnAfterSet(string key, object normalizedValue)
+	protected virtual void OnAfterSet(string key, object normalizedValue) { }
+
+	protected string ResolvePath(string fileName)
 	{
+		return Path.Combine(_dataDirectory, fileName);
 	}
 
-	protected void Load()
+	protected void LoadFile()
 	{
 		SettingsFileUtility.Load(SettingsPath, _values, Registry);
 	}
@@ -101,15 +111,23 @@ public abstract partial class SettingsServiceBase : Node, ISettingsContext
 			return;
 
 		_saveQueued = true;
-		Callable.From(() =>
+		// Runs immediately when Godot isn't available
+		PT.CallDeferred(() =>
 		{
 			_saveQueued = false;
-			Save();
-		}).CallDeferred();
+			SaveIfDirty();
+		});
 	}
 
 	public void Save()
 	{
-		SettingsFileUtility.Save(SettingsPath, _values);
+		if (SettingsFileUtility.Save(SettingsPath, _values))
+			_dirty = false;
+	}
+
+	private void SaveIfDirty()
+	{
+		if (_dirty)
+			Save();
 	}
 }

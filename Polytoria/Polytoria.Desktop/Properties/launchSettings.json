@@ -1,0 +1,30 @@
+{
+  "profiles": {
+    "Polytoria.Desktop": {
+      "commandName": "Project"
+    },
+    "Launch Creator": {
+      "commandName": "Project",
+      "commandLineArgs": "-creator",
+      "workingDirectory": "./",
+      "debugEngines": "managed-dotnet,native"
+    },
+    "Launch Solo": {
+      "commandName": "Project",
+      "commandLineArgs": "-solo res://samples/worlds/baseplate.poly",
+      "workingDirectory": "./",
+      "debugEngines": "managed-dotnet,native"
+    },
+    "Launch Test Server": {
+      "commandName": "Project",
+      "commandLineArgs": "-network server -world res://samples/worlds/baseplate.poly",
+      "workingDirectory": "./",
+      "debugEngines": "managed-dotnet,native"
+    },
+    "Launch Test Client": {
+      "commandName": "Project",
+      "commandLineArgs": "-network client -id 64499",
+      "workingDirectory": "./"
+    }
+  }
+}

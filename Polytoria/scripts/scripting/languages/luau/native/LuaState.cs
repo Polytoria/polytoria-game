@@ -531,7 +531,7 @@ public partial class LuaState : IDisposable
 		NativeBindings.lua_pushcclosurek(_state, func, name, n + 1, null);
 	}
 
-	private static void FunctionGarbageCollect(IntPtr ud)
+	private static void FunctionGarbageCollect(IntPtr L, IntPtr ud)
 	{
 		IntPtr handlePtr = Marshal.ReadIntPtr(ud);
 		if (handlePtr == IntPtr.Zero) return;
@@ -625,7 +625,7 @@ public partial class LuaState : IDisposable
 		Marshal.WriteIntPtr(userdataPtr, handlePtr);
 	}
 
-	private static void ManagedObjectGarbageCollect(IntPtr ud)
+	private static void ManagedObjectGarbageCollect(IntPtr L, IntPtr ud)
 	{
 		IntPtr handlePtr = Marshal.ReadIntPtr(ud);
 		if (handlePtr == IntPtr.Zero) return;

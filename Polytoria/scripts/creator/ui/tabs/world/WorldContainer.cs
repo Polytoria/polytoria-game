@@ -52,14 +52,11 @@ public sealed partial class WorldContainer : SubViewportContainer
 
 	public override void _Ready()
 	{
-		if (CreatorSettingsService.Instance != null)
+		GraphicsSettingsApplier? applier = GraphicsSettingsApplier.Current;
+		if (applier != null)
 		{
-			var applier = CreatorSettingsService.Instance.GetNodeOrNull<GraphicsSettingsApplier>(GraphicsSettingsApplier.NodeName);
-			if (applier != null)
-			{
-				applier.RenderViewport = _subViewport;
-				applier.ApplyViewportSettings();
-			}
+			applier.RenderViewport = _subViewport;
+			applier.ApplyViewportSettings();
 		}
 
 		// Call on next frame to actually grab focus

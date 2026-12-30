@@ -41,6 +41,7 @@ public sealed partial class ClientEntry : Node3D
 	public bool IsContained = false;
 	public bool IsNetEssentialsReady { get; private set; } = false;
 	private readonly List<int> _clientProcesses = [];
+	private ClientSettingsService? _settings;
 	public bool IsSoloTest = false;
 
 	public int TestUserID = 1144;
@@ -209,21 +210,19 @@ public sealed partial class ClientEntry : Node3D
 		}
 
 		// Setup essentials
-		ClientSettingsService settings = new()
-		{
-			Name = "ClientSettings",
-			Entry = this
-		};
-		AddChild(settings, true, InternalMode.Front);
+		_settings = new();
+		_settings.Load();
 
-		// Use init flow in case it can be stopped by Rendering device switcher
-		settings.Init();
+		if (_settings.IsFirstRun)
+		{
+			GraphicsFirstRunSetup.Run(_settings, this);
+		}
 
 		AssetLoader.Singleton.MaxConcurrentRequests = ClientSettingsService.Instance.Get<int>(SharedSettingKeys.Advanced.AssetQueue);
 
-		settings.AddChild(new DisplaySettingsApplier { Name = "DisplaySettingsApplier" }, true, InternalMode.Front);
-		settings.AddChild(new AudioSettingsApplier { Name = "AudioSettingsApplier" }, true, InternalMode.Front);
-		settings.AddChild(new GraphicsSettingsApplier { Name = GraphicsSettingsApplier.NodeName, Settings = settings }, true, InternalMode.Front);
+		AddChild(new DisplaySettingsApplier { Name = "DisplaySettingsApplier" }, true, InternalMode.Front);
+		AddChild(new AudioSettingsApplier { Name = "AudioSettingsApplier" }, true, InternalMode.Front);
+		AddChild(new GraphicsSettingsApplier { Name = "GraphicsSettingsApplier", Settings = _settings }, true, InternalMode.Front);
 
 		DatamodelBridge = new()
 		{
@@ -563,10 +562,8 @@ public sealed partial class ClientEntry : Node3D
 			args.AddRange(["-debug", $"{_debugAddress}:{_debugPort.Value}"]);
 		}
 
-		args.AddRange("--rendering-method", RenderingDeviceSwitcher.GetCurrentDriverName());
-
-		// Ignore rendering method switcher flag, use the same one as creator's
-		args.Add("-rmswignore");
+		// Use the same rendering method as the server's, instead of the one in client settings
+		args.AddRange("--rendering-method", Globals.RenderingMethod);
 
 		int procID = OS.CreateProcess(exePath, [.. args]);
 
@@ -582,6 +579,7 @@ public sealed partial class ClientEntry : Node3D
 			Root.ForceDelete();
 			DatamodelBridge.Free();
 		}
+		_settings?.Dispose();
 		base._ExitTree();
 	}
 

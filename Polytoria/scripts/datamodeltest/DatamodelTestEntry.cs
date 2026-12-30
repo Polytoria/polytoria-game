@@ -17,6 +17,7 @@ public partial class DatamodelTestEntry : Node3D
 	public World Root = null!;
 	public NetworkService NetworkService { get; private set; } = null!;
 	public static bool IsTesting { get; private set; } = false;
+	private ClientSettingsService? _settings;
 
 	public DatamodelTestEntry()
 	{
@@ -35,18 +36,17 @@ public partial class DatamodelTestEntry : Node3D
 		var cmdargs = Globals.ReadCmdArgs();
 
 		// Setup essentials 
-		ClientSettingsService settings = new()
+		_settings = new();
+		_settings.Load();
+
+		if (_settings.IsFirstRun)
 		{
-			Name = "ClientSettings"
-		};
-		AddChild(settings, true, InternalMode.Front);
+			GraphicsFirstRunSetup.Run(_settings);
+		}
 
-		// Use init flow in case it can be stopped by Rendering device switcher
-		settings.Init();
-
-		settings.AddChild(new DisplaySettingsApplier { Name = "DisplaySettingsApplier" }, true, InternalMode.Front);
-		settings.AddChild(new AudioSettingsApplier { Name = "AudioSettingsApplier" }, true, InternalMode.Front);
-		settings.AddChild(new GraphicsSettingsApplier { Name = GraphicsSettingsApplier.NodeName, Settings = settings }, true, InternalMode.Front);
+		AddChild(new DisplaySettingsApplier { Name = "DisplaySettingsApplier" }, true, InternalMode.Front);
+		AddChild(new AudioSettingsApplier { Name = "AudioSettingsApplier" }, true, InternalMode.Front);
+		AddChild(new GraphicsSettingsApplier { Name = "GraphicsSettingsApplier", Settings = _settings }, true, InternalMode.Front);
 
 		DatamodelBridge bridge = new()
 		{
@@ -85,5 +85,11 @@ public partial class DatamodelTestEntry : Node3D
 		File.Delete(placeFilePath);
 
 		networkService.CreateServer();
+	}
+
+	public override void _ExitTree()
+	{
+		_settings?.Dispose();
+		base._ExitTree();
 	}
 }

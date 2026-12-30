@@ -21,8 +21,10 @@ public enum LuaType
 	UserData = 9,
 	Thread = 10,
 	Buffer = 11,
-	Proto = 12,
-	UpVal = 13,
+	Class = 12,
+	Object = 13,
 	DeadKey = 14,
-	Count = Proto // = 12
+	Proto = 15,
+	UpVal = 16,
+	Count = DeadKey // = 14
 }
