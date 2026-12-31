@@ -57,7 +57,6 @@ public sealed partial class Menu : PanelContainer
 	private class AddonMenuData
 	{
 		public bool Visible = false;
-		public int Index = -1;
 		public int ItemId;
 		public Dictionary<int, AddonToolItem> IndexToToolItem = [];
 		public AddonObject AddonObject = null!;
@@ -653,21 +652,20 @@ public sealed partial class Menu : PanelContainer
 			_addonItemId++;
 
 			_addonSlotMenu.AddSubmenuNodeItem(obj.AddonName, new(), _addonItemId);
-			int index = _addonSlotMenu.GetItemIndex(_addonItemId);
-			data.Index = index;
 			data.Visible = true;
 			data.ItemId = _addonItemId;
 
-			PopupMenu mMenu = _addonSlotMenu.GetItemSubmenuNode(data.Index);
+			PopupMenu mMenu = _addonSlotMenu.GetItemSubmenuNode(_addonSlotMenu.GetItemIndex(data.ItemId));
 			mMenu.IndexPressed += ind =>
 			{
 				data.IndexToToolItem[(int)ind].Pressed.Invoke();
 			};
 		}
 
-		_addonSlotMenu.SetItemText(data.Index, obj.AddonName);
+		int index = _addonSlotMenu.GetItemIndex(data.ItemId);
+		_addonSlotMenu.SetItemText(index, obj.AddonName);
 
-		PopupMenu menu = _addonSlotMenu.GetItemSubmenuNode(data.Index);
+		PopupMenu menu = _addonSlotMenu.GetItemSubmenuNode(index);
 		data.IndexToToolItem.Clear();
 		menu.Clear();
 
