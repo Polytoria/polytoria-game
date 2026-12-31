@@ -52,7 +52,9 @@ public partial class LogDispatcher : NetworkedObject
 
 	public void LogInfo(Datamodel.Script from, string content)
 	{
-		content = FilterService.Filter(content);
+#if GODOT_IOS
+			content = FilterService.Filter(content);
+#endif
 		PT.PrintV($"[Lua] {from.NetworkPath} {content}");
 		DispatchLog(new()
 		{
@@ -65,7 +67,9 @@ public partial class LogDispatcher : NetworkedObject
 
 	public void LogWarning(Datamodel.Script from, string content)
 	{
-		content = FilterService.Filter(content);
+#if GODOT_IOS
+			content = FilterService.Filter(content);
+#endif
 		PT.PrintV($"[Lua] {from.NetworkPath} {content}");
 		DispatchLog(new()
 		{
@@ -78,7 +82,9 @@ public partial class LogDispatcher : NetworkedObject
 
 	public void LogError(Datamodel.Script from, string content)
 	{
-		content = FilterService.Filter(content);
+#if GODOT_IOS
+			content = FilterService.Filter(content);
+#endif
 		PT.PrintErrV($"[Lua] {from.NetworkPath} {content}");
 		DispatchLog(new()
 		{

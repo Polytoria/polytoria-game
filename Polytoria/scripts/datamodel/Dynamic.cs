@@ -273,8 +273,13 @@ public partial class Dynamic : Instance
 
 	// correct for godot would be -Z, but due to issues described in issue #369, we are using +Z except for the camera
 	[ScriptProperty] public Vector3 Forward => GetGlobalTransform().Basis.Z.Normalized();
+	[ScriptProperty] public Vector3 Back => -Forward;
+	// TODO: fix flipped basis, keep it as-is for Camera though
+	// flipping forward without the rest means Right is what Left is supposed to be
 	[ScriptProperty] public Vector3 Right => GetGlobalTransform().Basis.X.Normalized();
+	[ScriptProperty] public Vector3 Left => -Right;
 	[ScriptProperty] public Vector3 Up => GetGlobalTransform().Basis.Y.Normalized();
+	[ScriptProperty] public Vector3 Down => -Up;
 
 	public override Node CreateGDNode()
 	{
@@ -793,6 +798,7 @@ public partial class Dynamic : Instance
 		if (!Root.IsLoaded) return;
 		if (moving && Root.Network.IsServer && owned)
 		{
+			Motion.IsStopSent = false;
 			SendNetTransformUnreliable(current);
 			Root.Network.TransformSync.AddScriptedMover(this);
 			return;
@@ -803,7 +809,15 @@ public partial class Dynamic : Instance
 	internal bool SendScriptedRest()
 	{
 		if (IsDeleted) return true;
-		if (World.LocalClock - _lastReliableMoveTime < NetRestDelay) return false;
+		double idle = World.LocalClock - _lastReliableMoveTime;
+		if (idle < NetworkTransformSync.TickInterval) return false;
+		if (Root.IsLoaded && !Motion.IsStopSent)
+		{
+			Motion.IsStopSent = true;
+			SendNetTransformUnreliable(GetLocalTransform(), velocity: Vector3.Zero);
+			return false;
+		}
+		if (idle < NetRestDelay) return false;
 		if (Root.IsLoaded) SendNetTransformReliable(GetLocalTransform(), true, true);
 		return true;
 	}

@@ -36,7 +36,7 @@ internal sealed class NetTimeline(World root)
 	public void AddSample(double time, double gap)
 	{
 		double frameTime = Mathf.Min(World.LocalFrameTime, MaxFrameTime);
-		double requiredDelay = Mathf.Min(root.NetTime - frameTime, root.NetReceiveTime) - time + Mathf.Max(gap, NetworkTransformSync.TickInterval);
+		double requiredDelay = Mathf.Min(root.NetTime - frameTime, root.NetReceiveTime) - time + Mathf.Max(gap, NetworkTransformSync.TickInterval) + NetworkTransformSync.TickInterval;
 		if (requiredDelay > MaxDelay) return;
 
 		int lastIndex = (_delayIndex + DelaySampleCount - 1) % DelaySampleCount;
