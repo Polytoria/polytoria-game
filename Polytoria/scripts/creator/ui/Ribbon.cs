@@ -6,20 +6,31 @@ using Godot;
 using Polytoria.Datamodel;
 using Polytoria.Datamodel.Creator;
 using System;
-
+using System.Collections.Generic;
+using static Polytoria.Datamodel.Creator.CreatorAddons;
 
 namespace Polytoria.Creator.UI;
 
 public sealed partial class Ribbon : PanelContainer
 {
+	public static Ribbon Singleton { get; private set; } = null!;
+
 	[Export]
 	private ButtonGroup _ribbonGroup = null!;
 
 	private Control _container = null!;
+	private Control _addonList = null!;
+	private readonly Dictionary<AddonObject, AddonRibbonButton> _addonButtons = [];
+
+	public Ribbon()
+	{
+		Singleton = this;
+	}
 
 	public override void _Ready()
 	{
 		_container = GetNode<HBoxContainer>("Buttons");
+		_addonList = _container.GetNode<HBoxContainer>("Addons/List");
 
 		Button colorButton = _container.GetNode<Button>("Color");
 		Control paintColorView = _container.GetNode<Control>("Paint/Color");
@@ -101,6 +112,24 @@ public sealed partial class Ribbon : PanelContainer
 			_container.GetNode<Button>("Scale").ButtonPressed = true;
 		}
 		base._UnhandledKeyInput(@event);
+	}
+
+	public void UpdateAddonButton(AddonObject addon)
+	{
+		if (!_addonButtons.TryGetValue(addon, out AddonRibbonButton? button))
+		{
+			_addonButtons[addon] = button = new() { Addon = addon };
+			_addonList.AddChild(button);
+		}
+		button.Refresh();
+	}
+
+	public void RemoveAddonButton(AddonObject addon)
+	{
+		if (_addonButtons.Remove(addon, out AddonRibbonButton? button))
+		{
+			button.QueueFree();
+		}
 	}
 
 	private void OnRibbonChanged(BaseButton rawBtn)

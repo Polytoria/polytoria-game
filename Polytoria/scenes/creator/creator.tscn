@@ -1000,10 +1000,6 @@ anchor_top = 1.0
 anchor_bottom = 1.0
 grow_vertical = 0
 
-[node name="Separator3" type="VSeparator" parent="GUI/Ribbon/Buttons" unique_id=1661999198]
-layout_mode = 2
-mouse_filter = 2
-
 [node name="Insert" type="Button" parent="GUI/Ribbon/Buttons" unique_id=462576719]
 custom_minimum_size = Vector2(62, 0)
 layout_mode = 2
@@ -1031,6 +1027,20 @@ grow_vertical = 0
 text = "Insert"
 horizontal_alignment = 1
 vertical_alignment = 2
+
+[node name="Separator3" type="VSeparator" parent="GUI/Ribbon/Buttons" unique_id=1661999198]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Addons" type="ScrollContainer" parent="GUI/Ribbon/Buttons" unique_id=1398977247]
+layout_mode = 2
+size_flags_horizontal = 3
+vertical_scroll_mode = 0
+
+[node name="List" type="HBoxContainer" parent="GUI/Ribbon/Buttons/Addons" unique_id=1238720991]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 8
 
 [node name="Splitter" type="HSplitContainer" parent="GUI" unique_id=1718208415]
 layout_mode = 1

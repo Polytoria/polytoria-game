@@ -679,6 +679,8 @@ public sealed partial class Menu : PanelContainer
 			menu.AddItem(item.Text);
 			data.IndexToToolItem[menu.GetItemIndex(myI)] = item;
 		}
+
+		Ribbon.Singleton.UpdateAddonButton(obj);
 	}
 
 	public void RemoveAddonMenu(AddonObject obj)
@@ -690,6 +692,7 @@ public sealed partial class Menu : PanelContainer
 			if (obj.Root == _currentRoot && data.Visible)
 			{
 				_addonSlotMenu.RemoveItem(_addonSlotMenu.GetItemIndex(data.ItemId));
+				Ribbon.Singleton.RemoveAddonButton(obj);
 			}
 
 			rootAddons.Remove(obj.Identifier);
@@ -735,6 +738,7 @@ public sealed partial class Menu : PanelContainer
 				if (data.Visible)
 				{
 					_addonSlotMenu.RemoveItem(_addonSlotMenu.GetItemIndex(data.ItemId));
+					Ribbon.Singleton.RemoveAddonButton(data.AddonObject);
 					data.Visible = false;
 				}
 			}
