@@ -6,14 +6,14 @@ function Entry()
 	local npc: NPC = suite["NPC"]
 
 	local hit = Environment:Raycast(p1.Position, p1.Forward, 10, {})
-	assert(hit.Instance == npc)
+	assert(hit.Hit == npc)
 
 	local hit2 = Environment:Raycast(p1.Position, p1.Forward, 10, { npc })
-	assert(hit2.Instance == p2)
+	assert(hit2.Hit == p2)
 
 	local hit3 = Environment:Raycast(p1.Position, p1.Forward, 10, { p2, npc })
-	assert(hit3.Instance == p3)
+	assert(hit3.Hit == p3)
 
 	local hit4 = Environment:Raycast(p1.Position, p1.Forward, 10, { p2, npc, p3 })
-	assert(hit4 == nil or hit3["Instance"] == nil)
+	assert(hit4 == nil or hit3["Hit"] == nil)
 end

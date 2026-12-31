@@ -25,6 +25,7 @@ public partial class Physical : Dynamic
 	private static readonly Dictionary<Node, Physical> _proxyToPhysical = [];
 	private static readonly ConditionalWeakTable<CollisionShape3D, RemoteLinkConfig> _remoteLinkConfigs = [];
 	private static readonly ConditionalWeakTable<CollisionShape3D, TrackedNodesState> _trackedNodes = [];
+	public static readonly ConditionalWeakTable<CollisionShape3D, Physical> ShapeToPhysical = [];
 
 	private sealed class RemoteLinkConfig
 	{
@@ -373,6 +374,10 @@ public partial class Physical : Dynamic
 			OnPropertyChanged();
 		}
 	}
+
+	[ScriptProperty]
+	public Physical AssemblyRoot => Parent is Accessory { Parent.Parent: NPC n } ? n : PhysicalRoot ?? this;
+	// NPC.PolytorianModel.Accessory.Mesh, 3 Parent relations
 
 	public Physical? PhysicalRoot { get; private set; }
 
@@ -1163,6 +1168,7 @@ public partial class Physical : Dynamic
 				Disabled = IsHidden,
 			};
 
+			ShapeToPhysical.Add(newShape, this);
 			parent.AddChild(newShape);
 			createdNodes.Add(newShape);
 
