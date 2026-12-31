@@ -590,11 +590,11 @@ public partial class CreatorInterface : Control, IScriptObject
 		return await tcs.Task;
 	}
 
-	public Task<AddonMetadata?> PromptAddonMetadata(string defaultName)
+	public Task<AddonMetadata?> PromptAddonMetadata(AddonMetadata defaults)
 	{
 		TaskCompletionSource<AddonMetadata?> tcs = new();
 		AddonMetadataPopup popup = Globals.CreateInstanceFromScene<AddonMetadataPopup>(AddonMetadataPopupPath);
-		popup.DefaultName = defaultName;
+		popup.Defaults = defaults;
 
 		// Covers every way of closing; Result stays null unless submitted
 		popup.TreeExiting += () => tcs.TrySetResult(popup.Result);

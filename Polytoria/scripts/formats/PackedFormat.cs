@@ -361,9 +361,21 @@ public static partial class PackedFormat
 		return LoadAddonFromArchive(root, archive);
 	}
 
-	private static AddonData LoadAddonFromArchive(World root, ZipArchive archive)
+	public static AddonMetadata ReadAddonMetadata(string filePath)
+	{
+		using ZipArchive archive = ZipFile.OpenRead(filePath);
+		return ReadAddonMetadata(archive);
+	}
+
+	private static AddonMetadata ReadAddonMetadata(ZipArchive archive)
 	{
 		ZipArchiveEntry metaEntry = archive.GetEntry("addonmeta.json") ?? throw new InvalidDataException("addonmeta.json file missing");
+		using Stream metaStream = metaEntry.Open();
+		return JsonSerializer.Deserialize(metaStream, AddonJSONGenerationContext.Default.AddonMetadata);
+	}
+
+	private static AddonData LoadAddonFromArchive(World root, ZipArchive archive)
+	{
 		ModelData? modelData = ReadModelDataFromArchive(archive) ?? throw new InvalidDataException("Invalid addon format");
 		Instance? i = LoadPackedModelData(root, modelData.Value, root.CreatorContext, "@temp");
 
@@ -372,14 +384,9 @@ public static partial class PackedFormat
 
 		if (i is Script s)
 		{
-			using Stream metaStream = metaEntry.Open();
-			using StreamReader metaReader = new(metaStream);
-			string metaRaw = metaReader.ReadToEnd();
-			AddonMetadata metadata = JsonSerializer.Deserialize(metaRaw, AddonJSONGenerationContext.Default.AddonMetadata);
-
 			return new()
 			{
-				Metadata = metadata,
+				Metadata = ReadAddonMetadata(archive),
 				EntryScript = s
 			};
 		}

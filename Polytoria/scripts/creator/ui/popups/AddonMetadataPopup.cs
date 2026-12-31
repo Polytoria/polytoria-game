@@ -16,13 +16,16 @@ public sealed partial class AddonMetadataPopup : PopupWindowBase
 	[Export] private Button _installBtn = null!;
 	[Export] private Button _cancelBtn = null!;
 
-	public string DefaultName = "";
+	public AddonMetadata Defaults;
 	public AddonMetadata? Result { get; private set; }
 
 	public override void _Ready()
 	{
 		base._Ready();
-		_nameEdit.Text = DefaultName;
+		_nameEdit.Text = Defaults.Name;
+		_authorEdit.Text = Defaults.Author ?? "";
+		_versionEdit.Text = Defaults.Version;
+		_descriptionEdit.Text = Defaults.Description ?? "";
 		_nameEdit.GrabFocus();
 
 		_nameEdit.TextChanged += text => _installBtn.Disabled = string.IsNullOrWhiteSpace(text);
