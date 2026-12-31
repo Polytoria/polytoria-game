@@ -22,6 +22,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
+using static Polytoria.Creator.Managers.AddonsManager;
 using static Polytoria.Datamodel.Creator.CreatorAddons;
 
 namespace Polytoria.Creator;
@@ -38,6 +39,7 @@ public partial class CreatorInterface : Control, IScriptObject
 	private const string BindKeyPopupPath = "res://scenes/creator/popups/bind_key.tscn";
 	private const string PublishPopupPath = "res://scenes/creator/popups/publish/publish.tscn";
 	private const string AddonReqPermPopupPath = "res://scenes/creator/popups/addon_perm_request.tscn";
+	private const string AddonMetadataPopupPath = "res://scenes/creator/popups/addon_metadata.tscn";
 
 	private const string CreditPopupPath = "res://scenes/creator/popups/credits.tscn";
 	private const string CreatorThemePath = "res://resources/themes/creator/creator.tres";
@@ -586,6 +588,18 @@ public partial class CreatorInterface : Control, IScriptObject
 		popup.Responded += onRes;
 
 		return await tcs.Task;
+	}
+
+	public Task<AddonMetadata?> PromptAddonMetadata(string defaultName)
+	{
+		TaskCompletionSource<AddonMetadata?> tcs = new();
+		AddonMetadataPopup popup = Globals.CreateInstanceFromScene<AddonMetadataPopup>(AddonMetadataPopupPath);
+		popup.DefaultName = defaultName;
+
+		// Covers every way of closing; Result stays null unless submitted
+		popup.TreeExiting += () => tcs.TrySetResult(popup.Result);
+		PopupWindow(popup);
+		return tcs.Task;
 	}
 
 	public void PromptBindKey(Action<KeyCodeEnum> callback)

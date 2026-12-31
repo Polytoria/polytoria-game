@@ -4,6 +4,7 @@
 
 using Godot;
 using Polytoria.Datamodel;
+using Polytoria.Datamodel.Creator;
 using Polytoria.Formats;
 using Polytoria.Scripting;
 using Polytoria.Shared;
@@ -86,11 +87,13 @@ public sealed partial class AddonsManager : Node
 
 	public static async Task InstallAddonFromScript(Script s)
 	{
+		if (await CreatorService.Interface.PromptAddonMetadata(s.Name) is not AddonMetadata metadata) return;
+
 		string addonName = s.Name;
 		string addonFileName = addonName + ".ptaddon";
 		string addonPath = Path.GetFullPath(Path.Join(_addonsAbsolutePath, addonFileName));
 		PT.Print("Installing addon ", addonName, " to ", addonPath);
-		await PackedFormat.PackAddonToFile(s, addonPath, new() { Name = s.Name });
+		await PackedFormat.PackAddonToFile(s, addonPath, metadata);
 		PT.Print("Addon Installed!");
 
 		// Run addon for all registered roots
