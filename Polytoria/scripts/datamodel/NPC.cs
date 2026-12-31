@@ -57,11 +57,6 @@ public partial class NPC : Physical
 		get => CharacterVelocity;
 		set
 		{
-			if (this is Player plr)
-			{
-				plr.LastVelocity = value;
-				plr.ExternalVelocity = value;
-			}
 
 			CharacterVelocity = value;
 

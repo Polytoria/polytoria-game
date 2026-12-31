@@ -60,6 +60,17 @@ public sealed partial class Player : NPC
 	private bool _spawnedAtCreatorRot;
 #endif
 
+	public override Vector3 Velocity
+	{
+		get => base.Velocity;
+		set
+		{
+			LastVelocity = value;
+			ExternalVelocity = value;
+			base.Velocity = value;
+		}
+	}
+
 	// internal peer ID
 	[SyncVar]
 	public int PeerID { get; set; }

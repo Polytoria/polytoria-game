@@ -313,10 +313,6 @@ public partial class Physical : Dynamic
 		set
 		{
 			_velocity = value;
-
-			if (this is Player plr) plr.LastVelocity = value;
-			if (this is NPC npc) npc.CharacterVelocity = value;
-
 			OnPropertyChanged();
 		}
 	}
