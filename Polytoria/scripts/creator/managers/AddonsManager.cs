@@ -4,6 +4,7 @@
 
 using Godot;
 using Polytoria.Datamodel;
+using Polytoria.Datamodel.Creator;
 using Polytoria.Formats;
 using Polytoria.Scripting;
 using Polytoria.Shared;
@@ -89,14 +90,37 @@ public sealed partial class AddonsManager : Node
 		string addonName = s.Name;
 		string addonFileName = addonName + ".ptaddon";
 		string addonPath = Path.GetFullPath(Path.Join(_addonsAbsolutePath, addonFileName));
+		if (await CreatorService.Interface.PromptAddonMetadata(GetInstallDefaults(addonPath, addonName)) is not AddonMetadata metadata) return;
+
 		PT.Print("Installing addon ", addonName, " to ", addonPath);
-		await PackedFormat.PackAddonToFile(s, addonPath, new() { Name = s.Name });
+		await PackedFormat.PackAddonToFile(s, addonPath, metadata);
 		PT.Print("Addon Installed!");
 
 		// Run addon for all registered roots
 		foreach (var root in _registeredRoots.ToList())
 		{
 			await RunAddon(addonPath, root, addonFileName);
+		}
+	}
+
+	private static AddonMetadata GetInstallDefaults(string addonPath, string scriptName)
+	{
+		AddonMetadata fallback = new() { Name = scriptName, Version = "1.0.0" };
+		if (!File.Exists(addonPath)) return fallback;
+
+		try
+		{
+			AddonMetadata previous = PackedFormat.ReadAddonMetadata(addonPath);
+			previous.Name ??= scriptName;
+			previous.Version = System.Version.TryParse(previous.Version, out System.Version? version) && version.Build >= 0
+				? $"{version.Major}.{version.Minor}.{version.Build + 1}"
+				: fallback.Version;
+			return previous;
+		}
+		catch (Exception ex)
+		{
+			PT.PrintErr(ex);
+			return fallback;
 		}
 	}
 
