@@ -376,7 +376,8 @@ public partial class Physical : Dynamic
 	}
 
 	[ScriptProperty]
-	public Physical AssemblyRoot => PhysicalRoot ?? this;
+	public Physical AssemblyRoot => Parent is Accessory { Parent.Parent: NPC n } ? n : PhysicalRoot ?? this;
+	// NPC.PolytorianModel.Accessory.Mesh, 3 Parent relations
 
 	public Physical? PhysicalRoot { get; private set; }
 
