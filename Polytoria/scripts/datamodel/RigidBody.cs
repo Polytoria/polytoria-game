@@ -17,14 +17,7 @@ public partial class RigidBody : Physical
 	internal RigidBody3D GDRigidBody = null!;
 	private PhysicsMaterial? _appliedPhysicsMaterial;
 
-	private float _gravityScale = 1f;
-	private bool _lockRotation = false;
 	private bool _frozen;
-	private float _mass = 1f;
-	private float _friction = 0.6f;
-	private float _drag;
-	private float _angularDrag;
-	private float _bounciness;
 	private Vector3 _frozenVelocity;
 	private Vector3 _frozenAngularVelocity;
 	private double _frozenVelocityTime = double.MinValue;
@@ -79,7 +72,7 @@ public partial class RigidBody : Physical
 
 	private bool HasOwnerVelocity(double after)
 	{
-		if (Root == null || Root.Network == null || NetTransformAuthority == Root.Network.LocalPeerID) return false;
+		if (Root?.Network == null || NetTransformAuthority == Root.Network.LocalPeerID) return false;
 		if (IsNetBridging || LastNetSampleTime <= after) return false;
 		return true;
 	}
@@ -87,21 +80,18 @@ public partial class RigidBody : Physical
 	[Editable, ScriptProperty, DefaultValue(1f)]
 	public float GravityScale
 	{
-		get => _gravityScale;
+		get;
 		set
 		{
-			if (_gravityScale == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_gravityScale = value;
+			field = value;
 
 			GDRigidBody.GravityScale = value * 2f;
 
 			OnPropertyChanged();
 		}
-	}
+	} = 1f;
 
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use GravityScale instead"), CloneIgnore, SaveIgnore]
 	public bool UseGravity
@@ -109,10 +99,7 @@ public partial class RigidBody : Physical
 		get => GravityScale != 0f;
 		set
 		{
-			if (UseGravity == value)
-			{
-				return;
-			}
+			if (UseGravity == value) return;
 
 			GravityScale = value ? 1f : 0f;
 
@@ -123,51 +110,42 @@ public partial class RigidBody : Physical
 	[Editable, ScriptProperty, DefaultValue(1f)]
 	public float Mass
 	{
-		get => _mass;
+		get;
 		set
 		{
-			if (_mass == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_mass = value;
+			field = value;
 
-			GDRigidBody.Mass = Math.Max(_mass, Physical.MinMass);
+			GDRigidBody.Mass = Math.Max(field, MinMass);
 
 			OnPropertyChanged();
 		}
-	}
+	} = 1f;
 
 	[Editable, ScriptProperty, DefaultValue(0.6f)]
 	public float Friction
 	{
-		get => _friction;
+		get;
 		set
 		{
-			if (_friction == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_friction = value;
+			field = value;
 			UpdatePhysicsMaterial();
 			OnPropertyChanged();
 		}
-	}
+	} = 0.6f;
 
 	[Editable, ScriptProperty, DefaultValue(0)]
 	public float Drag
 	{
-		get => _drag;
+		get;
 		set
 		{
-			if (_drag == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_drag = value;
+			field = value;
 			GDRigidBody.LinearDamp = value;
 			OnPropertyChanged();
 		}
@@ -176,15 +154,12 @@ public partial class RigidBody : Physical
 	[Editable, ScriptProperty, DefaultValue(0)]
 	public float AngularDrag
 	{
-		get => _angularDrag;
+		get;
 		set
 		{
-			if (_angularDrag == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_angularDrag = value;
+			field = value;
 			GDRigidBody.AngularDamp = value;
 			OnPropertyChanged();
 		}
@@ -193,15 +168,12 @@ public partial class RigidBody : Physical
 	[Editable, ScriptProperty, DefaultValue(0)]
 	public float Bounciness
 	{
-		get => _bounciness;
+		get;
 		set
 		{
-			if (_bounciness == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_bounciness = value;
+			field = value;
 
 			UpdatePhysicsMaterial();
 
@@ -212,21 +184,18 @@ public partial class RigidBody : Physical
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool LockRotation
 	{
-		get => _lockRotation;
+		get;
 		set
 		{
-			if (_lockRotation == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_lockRotation = value;
+			field = value;
 
 			GDRigidBody.LockRotation = value;
 
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	public override Node CreateGDNode()
 	{
@@ -255,10 +224,10 @@ public partial class RigidBody : Physical
 
 	private void UpdatePhysicsMaterial()
 	{
-		if (!_physicsMaterials.TryGetValue((_friction, _bounciness), out PhysicsMaterial? mat))
+		if (!_physicsMaterials.TryGetValue((Friction, Bounciness), out PhysicsMaterial? mat))
 		{
-			mat = new() { Friction = _friction, Bounce = _bounciness };
-			_physicsMaterials[(_friction, _bounciness)] = mat;
+			mat = new() { Friction = Friction, Bounce = Bounciness };
+			_physicsMaterials[(Friction, Bounciness)] = mat;
 		}
 		if (ReferenceEquals(_appliedPhysicsMaterial, mat)) return;
 		_appliedPhysicsMaterial = mat;
@@ -459,7 +428,7 @@ public partial class RigidBody : Physical
 		GDRigidBody.AngularVelocity = angular;
 	}
 
-	internal override bool IsAsleep => !GDRigidBody.Freeze && GDRigidBody.Sleeping;
+	internal override bool IsAsleep => GDRigidBody is { Freeze: false, Sleeping: true };
 	internal override bool IsFrozen => _frozen;
 	internal bool HasConstantForce => GDRigidBody.ConstantForce != Vector3.Zero || GDRigidBody.ConstantTorque != Vector3.Zero;
 }

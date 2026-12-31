@@ -12,15 +12,13 @@ namespace Polytoria.Datamodel.Resources;
 [Instantiable]
 public partial class BuiltInAudioAsset : AudioAsset
 {
-	private BuiltInAudioPresetEnum _audioPreset;
-
 	[Editable, ScriptProperty]
 	public BuiltInAudioPresetEnum AudioPreset
 	{
-		get => _audioPreset;
+		get;
 		set
 		{
-			_audioPreset = value;
+			field = value;
 			LoadResource();
 			OnPropertyChanged();
 		}
@@ -34,7 +32,7 @@ public partial class BuiltInAudioAsset : AudioAsset
 
 	public override void LoadResource()
 	{
-		InvokeResourceLoaded(GD.Load<AudioStream>(Globals.BuiltInAudioLocation.PathJoin(AudioMapping[_audioPreset])));
+		InvokeResourceLoaded(GD.Load<AudioStream>(Globals.BuiltInAudioLocation.PathJoin(AudioMapping[AudioPreset])));
 	}
 
 	[ScriptEnum]

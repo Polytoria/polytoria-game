@@ -22,7 +22,7 @@ public readonly struct ColorSeries : IScriptObject, IData
 	private readonly List<ColorPoint> points;
 
 	[ScriptProperty]
-	public readonly int PointCount => points?.Count ?? 0;
+	public int PointCount => points?.Count ?? 0;
 
 	internal List<ColorPoint> Points => points;
 
@@ -30,8 +30,8 @@ public readonly struct ColorSeries : IScriptObject, IData
 	{
 		points =
 		[
-			new(0f, new Color(0, 0, 0, 1)),
-			new ColorPoint(1f, new Color(1, 1, 1, 1))
+			new(0f, new Color(0, 0, 0)),
+			new ColorPoint(1f, new Color(1, 1, 1))
 		];
 	}
 
@@ -52,13 +52,13 @@ public readonly struct ColorSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly void Clear()
+	public void Clear()
 	{
 		points.Clear();
 	}
 
 	[ScriptMethod]
-	public readonly void SetColor(int point, Color color)
+	public void SetColor(int point, Color color)
 	{
 		if (point < 0 || point >= points.Count)
 			throw new ArgumentOutOfRangeException(nameof(point));
@@ -67,7 +67,7 @@ public readonly struct ColorSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly void RemovePoint(int point)
+	public void RemovePoint(int point)
 	{
 		if (point < 0 || point >= points.Count)
 			throw new ArgumentOutOfRangeException(nameof(point));
@@ -76,7 +76,7 @@ public readonly struct ColorSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly float[] GetOffsets()
+	public float[] GetOffsets()
 	{
 		List<float> offsets = [];
 		foreach (ColorPoint p in points)
@@ -87,7 +87,7 @@ public readonly struct ColorSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly Color[] GetColors()
+	public Color[] GetColors()
 	{
 		List<Color> clr = [];
 		foreach (ColorPoint p in points)
@@ -98,7 +98,7 @@ public readonly struct ColorSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly void SetOffset(int point, float offset)
+	public void SetOffset(int point, float offset)
 	{
 		ColorPoint p = new()
 		{
@@ -124,7 +124,7 @@ public readonly struct ColorSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly Color GetColor(int point)
+	public Color GetColor(int point)
 	{
 		if (point < 0 || point >= points.Count)
 			throw new ArgumentOutOfRangeException(nameof(point));
@@ -133,7 +133,7 @@ public readonly struct ColorSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly float GetOffset(int point)
+	public float GetOffset(int point)
 	{
 		if (point < 0 || point >= points.Count)
 			throw new ArgumentOutOfRangeException(nameof(point));
@@ -142,7 +142,7 @@ public readonly struct ColorSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly int AddPoint(float offset, Color color)
+	public int AddPoint(float offset, Color color)
 	{
 		offset = Math.Clamp(offset, 0f, 1f);
 		ColorPoint newPoint = new(offset, color);
@@ -159,10 +159,10 @@ public readonly struct ColorSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly Color Lerp(float t)
+	public Color Lerp(float t)
 	{
 		if (points.Count == 0)
-			return new Color(0, 0, 0, 1);
+			return new Color(0, 0, 0);
 
 		if (points.Count == 1)
 			return points[0].Color;
@@ -181,7 +181,7 @@ public readonly struct ColorSeries : IScriptObject, IData
 		return points[^1].Color;
 	}
 
-	private readonly void SortPoints()
+	private void SortPoints()
 	{
 		points.Sort((a, b) => a.Offset.CompareTo(b.Offset));
 	}
@@ -191,14 +191,14 @@ public readonly struct ColorSeries : IScriptObject, IData
 		return a.Lerp(b, t);
 	}
 
-	public readonly Gradient ToGradient()
+	public Gradient ToGradient()
 	{
 		Gradient gradient = new();
 
 		if (points == null || points.Count == 0)
 		{
 			// Return a default gradient if no points exist
-			gradient.SetColor(0, new(0, 0, 0, 1));
+			gradient.SetColor(0, new(0, 0, 0));
 			gradient.SetOffset(0, 0f);
 			return gradient;
 		}
@@ -228,12 +228,12 @@ public readonly struct ColorSeries : IScriptObject, IData
 		return gradient;
 	}
 
-	public readonly GradientTexture1D ToGradientTexture1D()
+	public GradientTexture1D ToGradientTexture1D()
 	{
 		return new() { Gradient = ToGradient() };
 	}
 
-	public readonly Curve ToAlphaCurve()
+	public Curve ToAlphaCurve()
 	{
 		Curve curve = new();
 
@@ -259,7 +259,7 @@ public readonly struct ColorSeries : IScriptObject, IData
 		return curve;
 	}
 
-	public override readonly int GetHashCode()
+	public override int GetHashCode()
 	{
 		return HashCode.Combine(points);
 	}

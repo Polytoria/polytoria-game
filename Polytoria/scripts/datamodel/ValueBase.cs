@@ -11,7 +11,7 @@ namespace Polytoria.Datamodel;
 public partial class ValueBase : Instance
 {
 	[ScriptProperty]
-	public PTSignal Changed { get; private set; } = new();
+	public PTSignal Changed { get; } = new();
 
 	protected void InvokeChanged()
 	{

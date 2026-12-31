@@ -19,7 +19,6 @@ public delegate int LuaFunction(IntPtr state);
 public partial class LuaState : IDisposable
 {
 	private IntPtr _state;
-	private readonly LuaState? _parent;
 	private readonly bool _ownsState;
 	private bool _disposed;
 
@@ -35,7 +34,8 @@ public partial class LuaState : IDisposable
 	private static readonly IntPtr _vectorCtor = Marshal.StringToCoTaskMemUTF8("New");
 
 	public IntPtr State => _state;
-	public LuaState? Parent => _parent;
+	public LuaState? Parent { get; }
+
 	public bool IsAlive => !_disposed && State != IntPtr.Zero && Status() is LuaStatus.OK or LuaStatus.Yield;
 	public bool Loaded { get; set; } = false;
 
@@ -217,7 +217,7 @@ public partial class LuaState : IDisposable
 	public LuaState(LuaState parent, IntPtr thread)
 	{
 		_state = thread;
-		_parent = parent;
+		Parent = parent;
 		_ownsState = false;
 	}
 

@@ -14,13 +14,13 @@ namespace Polytoria.Datamodel.Services;
 public sealed partial class HookService : Instance
 {
 	[ScriptProperty]
-	public PTSignal<double> Updated { get; private set; } = new();
+	public PTSignal<double> Updated { get; } = new();
 	[ScriptProperty]
-	public PTSignal<double> PreRendered { get; private set; } = new();
+	public PTSignal<double> PreRendered { get; } = new();
 	[ScriptProperty]
-	public PTSignal<double> PostRendered { get; private set; } = new();
+	public PTSignal<double> PostRendered { get; } = new();
 	[ScriptProperty]
-	public PTSignal<double> PhysicsUpdated { get; private set; } = new();
+	public PTSignal<double> PhysicsUpdated { get; } = new();
 
 	public override void Init()
 	{

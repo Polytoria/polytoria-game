@@ -11,13 +11,10 @@ namespace Polytoria.Datamodel.Resources;
 [Instantiable]
 public partial class PTMeshAsset : MeshAsset
 {
-	private uint _assetID;
-	private ImageAsset? _texture;
-
 	[ScriptMethod]
 	public static PTMeshAsset FromID([ScriptingCaller] Script caller, uint id)
 	{
-		PTMeshAsset asset = (PTMeshAsset)NetworkedObject.NewFromScript(caller, "PTMeshAsset")!;
+		PTMeshAsset asset = (PTMeshAsset)NewFromScript(caller, "PTMeshAsset")!;
 		asset.AssetID = id;
 		return asset;
 	}
@@ -25,27 +22,27 @@ public partial class PTMeshAsset : MeshAsset
 	[Editable, ScriptProperty]
 	public ImageAsset? Texture
 	{
-		get => _texture;
+		get;
 		set
 		{
-			if (_texture != null && _texture != value)
+			if (field != null && field != value)
 			{
-				_texture.UnlinkFrom(this);
-				_texture.ResourceLoaded -= TextureLoaded;
+				field.UnlinkFrom(this);
+				field.ResourceLoaded -= TextureLoaded;
 			}
 
-			_texture = value;
-			if (_texture != null)
+			field = value;
+			if (field != null)
 			{
-				_texture.LinkTo(this);
-				_texture.ResourceLoaded += TextureLoaded;
-				if (_texture.IsResourceLoaded && _texture.Resource != null)
+				field.LinkTo(this);
+				field.ResourceLoaded += TextureLoaded;
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					TextureLoaded(_texture.Resource);
+					TextureLoaded(field.Resource);
 				}
 				else
 				{
-					_texture.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
 
@@ -56,10 +53,10 @@ public partial class PTMeshAsset : MeshAsset
 	[Editable, ScriptProperty]
 	public uint AssetID
 	{
-		get => _assetID;
+		get;
 		set
 		{
-			_assetID = value;
+			field = value;
 			LoadResource();
 			OnPropertyChanged();
 		}

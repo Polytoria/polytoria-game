@@ -358,53 +358,48 @@ public sealed partial class TweenService : Instance
 	public class TweenObject : IScriptObject
 	{
 		internal Tween tween = null!;
-		private bool _looped = false;
-		private bool _parallel = true;
-		private float _speedScale = 1;
-		private TweenDirectionEnum _direction;
-		private TweenTransitionEnum _transition;
 
 		[ScriptProperty]
 		public bool Looped
 		{
-			get => _looped;
+			get;
 			set
 			{
-				_looped = value;
-				tween.SetLoops(_looped ? 0 : 1);
+				field = value;
+				tween.SetLoops(field ? 0 : 1);
 			}
-		}
+		} = false;
 
 		[ScriptProperty]
 		public bool Parallel
 		{
-			get => _parallel;
+			get;
 			set
 			{
-				_parallel = value;
-				tween.SetParallel(_parallel);
+				field = value;
+				tween.SetParallel(field);
 			}
-		}
+		} = true;
 
 
 		[ScriptProperty]
 		public float SpeedScale
 		{
-			get => _speedScale;
+			get;
 			set
 			{
-				_speedScale = value;
-				tween.SetSpeedScale(_speedScale);
+				field = value;
+				tween.SetSpeedScale(field);
 			}
-		}
+		} = 1;
 
 		[ScriptProperty]
 		public TweenDirectionEnum Direction
 		{
-			get => _direction;
+			get;
 			set
 			{
-				_direction = value;
+				field = value;
 				tween.SetEase(value switch
 				{
 					TweenDirectionEnum.In => Tween.EaseType.In,
@@ -419,10 +414,10 @@ public sealed partial class TweenService : Instance
 		[ScriptProperty]
 		public TweenTransitionEnum Transition
 		{
-			get => _transition;
+			get;
 			set
 			{
-				_transition = value;
+				field = value;
 				tween.SetTrans(value switch
 				{
 					TweenTransitionEnum.Linear => Tween.TransitionType.Linear,
@@ -444,8 +439,8 @@ public sealed partial class TweenService : Instance
 
 		[ScriptProperty] public bool IsRunning => tween.IsRunning();
 		[ScriptProperty] public double ElapsedTime => tween.GetTotalElapsedTime();
-		[ScriptProperty] public PTSignal Finished { get; private set; } = new();
-		[ScriptProperty] public PTSignal Canceled { get; private set; } = new();
+		[ScriptProperty] public PTSignal Finished { get; } = new();
+		[ScriptProperty] public PTSignal Canceled { get; } = new();
 
 		public void Init()
 		{

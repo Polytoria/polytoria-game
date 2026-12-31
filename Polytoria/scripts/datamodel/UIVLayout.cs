@@ -10,8 +10,5 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class UIVLayout : UIHVLayout
 {
-	public override Node CreateGDNode()
-	{
-		return new VBoxContainer();
-	}
+	public override Node CreateGDNode() => new VBoxContainer();
 }

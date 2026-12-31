@@ -12,7 +12,6 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class UIShadow : Instance
 {
-	private ShadowLayer[] _layers = [new ShadowLayer()];
 	private ShadowPanel[] _panels = [];
 	private UIField? _parentView;
 
@@ -27,15 +26,15 @@ public partial class UIShadow : Instance
 	[Editable, ScriptProperty]
 	public ShadowLayer[] Layers
 	{
-		get => _layers;
+		get;
 		set
 		{
-			_layers = value;
+			field = value;
 			if (_parentView != null && !IsHidden)
 				RebuildPanels();
 			OnPropertyChanged();
 		}
-	}
+	} = [new()];
 
 	public override void EnterTree()
 	{
@@ -109,7 +108,7 @@ public partial class UIShadow : Instance
 		foreach (ShadowPanel sp in _panels)
 			sp.Panel.QueueFree();
 
-		int count = _layers.Length;
+		int count = Layers.Length;
 		_panels = new ShadowPanel[count];
 
 		for (int i = 0; i < count; i++)
@@ -123,7 +122,7 @@ public partial class UIShadow : Instance
 			};
 			panel.AddThemeStyleboxOverride("panel", sb);
 
-			BlendModeEnum blendMode = _layers[i].BlendMode;
+			BlendModeEnum blendMode = Layers[i].BlendMode;
 			switch (blendMode)
 			{
 				case BlendModeEnum.Mix:
@@ -160,9 +159,9 @@ public partial class UIShadow : Instance
 		int cBL = Mathf.RoundToInt(corners.BottomLeft);
 		int cBR = Mathf.RoundToInt(corners.BottomRight);
 
-		for (int i = 0; i < _layers.Length && i < _panels.Length; i++)
+		for (int i = 0; i < Layers.Length && i < _panels.Length; i++)
 		{
-			ApplyLayerStyle(i, _layers[i], cTL, cTR, cBL, cBR);
+			ApplyLayerStyle(i, Layers[i], cTL, cTR, cBL, cBR);
 			_panels[i].Panel.ZIndex = -(i + 1);
 		}
 	}

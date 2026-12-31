@@ -22,14 +22,12 @@ public partial class UIEmojiPickerItem : Button
 		CornerRadiusBottomLeft = 6,
 		CornerDetail = 5,
 	};
-
-	private bool _isSelected;
 	public bool IsSelected
 	{
-		get => _isSelected;
+		get;
 		set
 		{
-			_isSelected = value;
+			field = value;
 			if (value)
 				AddThemeStyleboxOverride("normal", _selectedStyle);
 			else

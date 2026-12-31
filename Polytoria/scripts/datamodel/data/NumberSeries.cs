@@ -22,7 +22,7 @@ public readonly struct NumberSeries : IScriptObject, IData
 	private readonly List<NumberPoint> points;
 
 	[ScriptProperty]
-	public readonly int PointCount => points?.Count ?? 0;
+	public int PointCount => points?.Count ?? 0;
 
 	internal List<NumberPoint> Points => points;
 
@@ -61,13 +61,13 @@ public readonly struct NumberSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly void Clear()
+	public void Clear()
 	{
 		points.Clear();
 	}
 
 	[ScriptMethod]
-	public readonly void SetValue(int point, float value)
+	public void SetValue(int point, float value)
 	{
 		if (point < 0 || point >= points.Count)
 			throw new ArgumentOutOfRangeException(nameof(point));
@@ -76,7 +76,7 @@ public readonly struct NumberSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly void RemovePoint(int point)
+	public void RemovePoint(int point)
 	{
 		if (point < 0 || point >= points.Count)
 			throw new ArgumentOutOfRangeException(nameof(point));
@@ -85,7 +85,7 @@ public readonly struct NumberSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly float[] GetOffsets()
+	public float[] GetOffsets()
 	{
 		List<float> offsets = [];
 		foreach (NumberPoint p in points)
@@ -96,7 +96,7 @@ public readonly struct NumberSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly float[] GetValues()
+	public float[] GetValues()
 	{
 		List<float> values = [];
 		foreach (NumberPoint p in points)
@@ -107,7 +107,7 @@ public readonly struct NumberSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly void SetOffset(int point, float offset)
+	public void SetOffset(int point, float offset)
 	{
 		NumberPoint p = new()
 		{
@@ -133,7 +133,7 @@ public readonly struct NumberSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly float GetValue(int point)
+	public float GetValue(int point)
 	{
 		if (point < 0 || point >= points.Count)
 			throw new ArgumentOutOfRangeException(nameof(point));
@@ -142,7 +142,7 @@ public readonly struct NumberSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly float GetOffset(int point)
+	public float GetOffset(int point)
 	{
 		if (point < 0 || point >= points.Count)
 			throw new ArgumentOutOfRangeException(nameof(point));
@@ -151,7 +151,7 @@ public readonly struct NumberSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly int AddPoint(float offset, float value)
+	public int AddPoint(float offset, float value)
 	{
 		offset = Math.Clamp(offset, 0f, 1f);
 		NumberPoint newPoint = new(offset, value);
@@ -168,7 +168,7 @@ public readonly struct NumberSeries : IScriptObject, IData
 	}
 
 	[ScriptMethod]
-	public readonly float Lerp(float t)
+	public float Lerp(float t)
 	{
 		if (points.Count == 0)
 			return 0f;
@@ -193,16 +193,16 @@ public readonly struct NumberSeries : IScriptObject, IData
 		return points[^1].Value;
 	}
 
-	private readonly void SortPoints()
+	private void SortPoints()
 	{
 		points.Sort((a, b) => a.Offset.CompareTo(b.Offset));
 	}
-	public override readonly int GetHashCode()
+	public override int GetHashCode()
 	{
 		return HashCode.Combine(points);
 	}
 
-	public readonly Curve ToCurve()
+	public Curve ToCurve()
 	{
 		Curve curve = new();
 
@@ -215,7 +215,7 @@ public readonly struct NumberSeries : IScriptObject, IData
 		return curve;
 	}
 
-	public readonly CurveTexture ToCurveTexture()
+	public CurveTexture ToCurveTexture()
 	{
 		return new() { Curve = ToCurve() };
 	}

@@ -9,28 +9,25 @@ namespace Polytoria.Creator.Spatial;
 public partial class ConeSpatial : Node3D
 {
 	private MeshInstance3D _meshInstance = null!;
-	private float _range = 30;
-	private float _angle = 30;
-
 	public float Range
 	{
-		get => _range;
+		get;
 		set
 		{
-			_range = value;
+			field = value;
 			RenderGizmo();
 		}
-	}
+	} = 30;
 
 	public float Angle
 	{
-		get => _angle;
+		get;
 		set
 		{
-			_angle = value;
+			field = value;
 			RenderGizmo();
 		}
-	}
+	} = 30;
 
 	public float Segments { get; set; } = 32;
 

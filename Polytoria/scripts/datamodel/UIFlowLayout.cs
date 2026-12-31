@@ -7,4 +7,4 @@ using Polytoria.Attributes;
 namespace Polytoria.Datamodel;
 
 [Abstract]
-public partial class UIFlowLayout : UIHVLayout { }
+public partial class UIFlowLayout : UIHVLayout;

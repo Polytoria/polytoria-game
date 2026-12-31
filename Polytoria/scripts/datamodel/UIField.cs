@@ -23,189 +23,179 @@ public partial class UIField : Instance
 		CornerDetail = 20,
 	};
 	private Panel? _bgPanel;
-	private Vector2 _positionOffset = new(0, 0);
-	private Vector2 _positionRelative = new(0.5f, 0.5f);
-	private Vector2 _sizeOffset = new(100, 100);
-	private Vector2 _sizeRelative = new(0, 0);
-	private Vector2 _pivotPoint = new(0.5f, 0.5f);
-	private Vector2 _scale = new(1f, 1f);
-	private float _rotation = 0;
-	private bool _clipDescendants = false;
-	private bool _queuedRecomputeTransform = false;
-	private MaskModeEnum _maskModeEnum = MaskModeEnum.Disabled;
-	private bool _ignoreMouse = false;
-	private int _zIndex = 0;
+	private bool _queuedRecomputeTransform;
 
 	internal bool OverrideAbsSize;
 	internal Vector2 OverrideAbsSizeTo;
 	internal bool OverrideParentCheck = false;
 
-	private bool _visible = true;
 	[Editable, ScriptProperty]
 	public Vector2 PositionOffset
 	{
-		get => _positionOffset;
+		get;
 		set
 		{
-			_positionOffset = value;
+			field = value;
 			QueueRecomputeTransform();
 			OnPropertyChanged();
 		}
-	}
+	} = new(0, 0);
 
 	[Editable, ScriptProperty]
 	public Vector2 PositionRelative
 	{
-		get => _positionRelative;
+		get;
 		set
 		{
-			_positionRelative = value;
+			field = value;
 			QueueRecomputeTransform();
 			OnPropertyChanged();
 		}
-	}
+	} = new(0.5f, 0.5f);
 
 	[Editable, ScriptProperty]
 	public float Rotation
 	{
-		get => _rotation;
+		get;
 		set
 		{
-			_rotation = value;
+			field = value;
 			QueueRecomputeTransform();
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	[Editable, ScriptProperty]
 	public Vector2 SizeOffset
 	{
-		get => _sizeOffset;
+		get;
 		set
 		{
-			_sizeOffset = value;
+			field = value;
 			QueueRecomputeTransform();
 			OnPropertyChanged();
 		}
-	}
+	} = new(100, 100);
 
 	[Editable, ScriptProperty]
 	public Vector2 SizeRelative
 	{
-		get => _sizeRelative;
+		get;
 		set
 		{
-			_sizeRelative = value;
+			field = value;
 			QueueRecomputeTransform();
 			OnPropertyChanged();
 		}
-	}
+	} = new(0, 0);
 
 	[Editable, ScriptProperty]
 	public bool ClipDescendants
 	{
-		get => _clipDescendants;
+		get;
 		set
 		{
-			_clipDescendants = value;
+			field = value;
 			NodeControl.ClipContents = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public Vector2 PivotPoint
 	{
-		get => _pivotPoint;
+		get;
 		set
 		{
-			_pivotPoint = value;
+			field = value;
 			QueueRecomputeTransform();
 			OnPropertyChanged();
 		}
-	}
+	} = new(0.5f, 0.5f);
 
 	[Editable, ScriptProperty]
 	public Vector2 Scale
 	{
-		get => _scale;
+		get;
 		set
 		{
-			_scale = value;
+			field = value;
 			NodeControl.Scale = value;
 			OnPropertyChanged();
 		}
-	}
+	} = new(1f, 1f);
 
 	[Editable, ScriptProperty]
 	public bool Visible
 	{
-		get => _visible;
+		get;
 		set
 		{
-			_visible = value;
+			field = value;
 			RecomputeVisible();
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public MaskModeEnum MaskMode
 	{
-		get => _maskModeEnum;
+		get;
 		set
 		{
-			_maskModeEnum = value;
+			field = value;
 			NodeControl.ClipChildren = value switch
 			{
-				MaskModeEnum.Disabled => Control.ClipChildrenMode.Disabled,
-				MaskModeEnum.ClipOnly => Control.ClipChildrenMode.Only,
-				MaskModeEnum.ClipAndDraw => Control.ClipChildrenMode.AndDraw,
-				_ => Control.ClipChildrenMode.Disabled,
+				MaskModeEnum.Disabled => CanvasItem.ClipChildrenMode.Disabled,
+				MaskModeEnum.ClipOnly => CanvasItem.ClipChildrenMode.Only,
+				MaskModeEnum.ClipAndDraw => CanvasItem.ClipChildrenMode.AndDraw,
+				_ => CanvasItem.ClipChildrenMode.Disabled,
 			};
 			OnPropertyChanged();
 		}
-	}
+	} = MaskModeEnum.Disabled;
 
 	[Editable, ScriptProperty]
 	public bool IgnoreMouse
 	{
-		get => _ignoreMouse;
+		get;
 		set
 		{
-			_ignoreMouse = value;
+			field = value;
 			OnPropertyChanged();
 			NodeControl.MouseFilter = value ? Control.MouseFilterEnum.Ignore : Control.MouseFilterEnum.Stop;
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public int ZIndex
 	{
-		get => _zIndex;
+		get;
 		set
 		{
-			_zIndex = value;
+			field = value;
 			NodeControl.ZIndex = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	[ScriptProperty] public Vector2 AbsolutePosition => NodeControl.GlobalPosition;
 	[ScriptProperty] public Vector2 AbsoluteSize => OverrideAbsSize ? OverrideAbsSizeTo : NodeControl.Size;
 
-	[ScriptProperty] public PTSignal MouseEnter { get; private set; } = new();
-	[ScriptProperty] public PTSignal MouseExit { get; private set; } = new();
+	[ScriptProperty] public PTSignal MouseEnter { get; } = new();
+	[ScriptProperty] public PTSignal MouseExit { get; } = new();
 
-	[ScriptProperty] public PTSignal MouseDown { get; private set; } = new();
-	[ScriptProperty] public PTSignal MouseUp { get; private set; } = new();
-	[ScriptProperty] public PTSignal TransformChanged { get; private set; } = new();
-	[ScriptProperty] public PTSignal VisibilityChanged { get; private set; } = new();
+	[ScriptProperty] public PTSignal MouseDown { get; } = new();
+	[ScriptProperty] public PTSignal MouseUp { get; } = new();
+	[ScriptProperty] public PTSignal TransformChanged { get; } = new();
+	[ScriptProperty] public PTSignal VisibilityChanged { get; } = new();
 
 	[ScriptProperty] public bool IsVisibleInTree => NodeControl.IsVisibleInTree();
 
-	internal bool IsParentedToUI = false;
-	internal bool IsParentedToCreatorGUI = false;
+	internal bool IsParentedToUI;
+#if CREATOR
+	internal bool IsParentedToCreatorGUI;
+#endif
 
 	private Rect2 _oldRect;
 	private bool _oldVisible;
@@ -223,15 +213,8 @@ public partial class UIField : Instance
 
 	public override void EnterTree()
 	{
-		// Hide if not in GUI related class
-		if (Parent is not PlayerGUI and not UIField and not GUI and not GUI3D)
-		{
-			IsParentedToUI = false;
-		}
-		else
-		{
-			IsParentedToUI = true;
-		}
+		// Show if in GUI related class
+		IsParentedToUI = Parent is PlayerGUI or UIField or GUI or GUI3D;
 #if CREATOR
 		IsParentedToCreatorGUI = IsDescendantOfClass<CreatorGUI>();
 		if (!IsParentedToCreatorGUI)
@@ -323,7 +306,7 @@ public partial class UIField : Instance
 
 	internal void InternalSetRotation(float degrees)
 	{
-		_rotation = degrees;
+		Rotation = degrees;
 		NodeControl.Rotation = Mathf.DegToRad(degrees);
 	}
 
@@ -441,44 +424,30 @@ public partial class UIField : Instance
 
 	private void GuiInput(InputEvent @event)
 	{
-		if (@event is InputEventMouseButton btn && btn.ButtonIndex == MouseButton.Left)
+		switch (@event)
 		{
-			if (btn.Pressed)
-			{
-				MouseDown.Invoke();
-#if CREATOR
-				if (!IsParentedToCreatorGUI)
+			case InputEventMouseButton { ButtonIndex: MouseButton.Left } btn:
 				{
-					if (!IsMouseOverChildUIField())
+					(btn.Pressed ? MouseDown : MouseUp).Invoke();
+#if CREATOR
+					if (btn.Pressed && !IsParentedToCreatorGUI && !IsMouseOverChildUIField())
 					{
-						if (Root.CreatorContext?.Selections.HasSelected(this) != true)
+						if (Root.CreatorContext?.Selections.HasSelected(this) == false)
 						{
-							Root.CreatorContext?.Selections.SelectOnly(this);
+							Root.CreatorContext.Selections.SelectOnly(this);
 						}
 						NodeControl.AcceptEvent();
 					}
-				}
 #endif
-			}
-			else
-			{
-				MouseUp.Invoke();
-			}
-		}
+					break;
+				}
+			case InputEventScreenTouch touch:
+				{
+					(touch.Pressed ? MouseDown : MouseUp).Invoke();
 
-		if (@event is InputEventScreenTouch touch)
-		{
-			if (touch.Pressed)
-			{
-				MouseDown.Invoke();
-			}
-			else
-			{
-				MouseUp.Invoke();
-			}
-
-			NodeControl.AcceptEvent();
-			return;
+					NodeControl.AcceptEvent();
+					return;
+				}
 		}
 	}
 
@@ -533,7 +502,7 @@ public partial class UIField : Instance
 			parentSize = g3D.AbsoluteSize;
 		}
 
-		Vector2 size = _sizeOffset + (parentSize * _sizeRelative);
+		Vector2 size = SizeOffset + parentSize * SizeRelative;
 
 
 		UIAspectRatioRestraint? aspectRatioConstraint = (UIAspectRatioRestraint?)FindChildByClass("UIAspectRatioRestraint");
@@ -564,22 +533,17 @@ public partial class UIField : Instance
 
 			if (maxSize != null && (maxSize.Value.X < size.X || maxSize.Value.Y < size.Y))
 			{
-				Vector2 ratio;
 				float subordinateAxis = 1 / aspectRatioConstraint.AspectRatio;
 				float dominantAxis = 1;
 				float higherAxis = Mathf.Max(dominantAxis, subordinateAxis);
 				dominantAxis /= higherAxis;
 				subordinateAxis /= higherAxis;
 
-				if (aspectRatioConstraint.DominantAxis == DominantAxisEnum.Width)
-				{
-					ratio = new Vector2(dominantAxis, subordinateAxis);
-				}
-				else
-				{
-					ratio = new Vector2(subordinateAxis, dominantAxis);
-				}
-				size = ratio * Mathf.Min(maxSize.Value.X, maxSize.Value.Y);
+				size = (
+					aspectRatioConstraint.DominantAxis == DominantAxisEnum.Width ?
+						new Vector2(dominantAxis, subordinateAxis) :
+						new Vector2(subordinateAxis, dominantAxis)
+				) * Mathf.Min(maxSize.Value.X, maxSize.Value.Y);
 			}
 		}
 
@@ -591,15 +555,15 @@ public partial class UIField : Instance
 		PreRecomputeChildTransforms();
 
 		NodeControl.Size = size;
-		NodeControl.PivotOffsetRatio = new(_pivotPoint.X, _pivotPoint.Y);
+		NodeControl.PivotOffsetRatio = PivotPoint;
 
 		if (Parent is not UIContainer)
 		{
 			Vector2 selfSize = AbsoluteSize;
-			Vector2 computedPos = new Vector2(_positionOffset.X, _positionOffset.Y) + (parentSize * new Vector2(_positionRelative.X, _positionRelative.Y)) - (new Vector2(_pivotPoint.X, _pivotPoint.Y) * selfSize);
+			Vector2 computedPos = PositionOffset + parentSize * PositionRelative - PivotPoint * selfSize;
 
 			NodeControl.Position = computedPos;
-			NodeControl.Rotation = Mathf.DegToRad(_rotation);
+			NodeControl.Rotation = Mathf.DegToRad(Rotation);
 		}
 
 		Rect2 curTransform = NodeControl.GetGlobalRect();
@@ -641,7 +605,7 @@ public partial class UIField : Instance
 	{
 		if (!IsHidden && (IsParentedToUI || OverrideParentCheck))
 		{
-			NodeControl.Visible = _visible;
+			NodeControl.Visible = Visible;
 		}
 		else
 		{

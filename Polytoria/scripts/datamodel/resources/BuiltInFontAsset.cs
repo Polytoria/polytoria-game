@@ -13,17 +13,13 @@ namespace Polytoria.Datamodel.Resources;
 [Instantiable]
 public partial class BuiltInFontAsset : FontAsset
 {
-	private BuiltInTextFontPresetEnum _fontPreset;
-	private FontWeightEnum _fontWeight = FontWeightEnum.Regular;
-	private FontStyleEnum _fontStyle = FontStyleEnum.Normal;
-
 	[Editable, ScriptProperty]
 	public BuiltInTextFontPresetEnum FontPreset
 	{
-		get => _fontPreset;
+		get;
 		set
 		{
-			_fontPreset = value;
+			field = value;
 			LoadResource();
 			OnPropertyChanged();
 		}
@@ -32,49 +28,49 @@ public partial class BuiltInFontAsset : FontAsset
 	[Editable, ScriptProperty]
 	public FontWeightEnum FontWeight
 	{
-		get => _fontWeight;
+		get;
 		set
 		{
-			_fontWeight = value;
+			field = value;
 			LoadResource();
 			OnPropertyChanged();
 		}
-	}
+	} = FontWeightEnum.Regular;
 
 	[Editable, ScriptProperty]
 	public FontStyleEnum FontStyle
 	{
-		get => _fontStyle;
+		get;
 		set
 		{
-			_fontStyle = value;
+			field = value;
 			LoadResource();
 			OnPropertyChanged();
 		}
-	}
+	} = FontStyleEnum.Normal;
 
 	private readonly Dictionary<(BuiltInTextFontPresetEnum, FontStyleEnum), string> VariantFontMapping = new()
 	{
 		// SourceSans3
 		{ (BuiltInTextFontPresetEnum.SourceSans, FontStyleEnum.Normal), "SourceSans3-VariableFont_wght.ttf" },
 		{ (BuiltInTextFontPresetEnum.SourceSans, FontStyleEnum.Italic), "SourceSans3-Italic-VariableFont_wght.ttf" },
-	
+
 		// Montserrat
 		{ (BuiltInTextFontPresetEnum.Montserrat, FontStyleEnum.Normal), "Montserrat-VariableFont_wght.ttf" },
 		{ (BuiltInTextFontPresetEnum.Montserrat, FontStyleEnum.Italic), "Montserrat-Italic-VariableFont_wght.ttf" },
-	
+
 		// RobotoMono
 		{ (BuiltInTextFontPresetEnum.RobotoMono, FontStyleEnum.Normal), "RobotoMono-VariableFont_wght.ttf" },
 		{ (BuiltInTextFontPresetEnum.RobotoMono, FontStyleEnum.Italic), "RobotoMono-Italic-VariableFont_wght.ttf" },
-	
+
 		// Rubik
 		{ (BuiltInTextFontPresetEnum.Rubik, FontStyleEnum.Normal), "Rubik-VariableFont_wght.ttf" },
 		{ (BuiltInTextFontPresetEnum.Rubik, FontStyleEnum.Italic), "Rubik-Italic-VariableFont_wght.ttf" },
-	
+
 		// JetBrainsMono
 		{ (BuiltInTextFontPresetEnum.JetBrainsMono, FontStyleEnum.Normal), "JetBrainsMono-VariableFont_wght.ttf" },
 		{ (BuiltInTextFontPresetEnum.JetBrainsMono, FontStyleEnum.Italic), "JetBrainsMono-Italic-VariableFont_wght.ttf" },
-	
+
 		// Single-variant Variable fonts
 		{ (BuiltInTextFontPresetEnum.Domine, FontStyleEnum.Normal), "Domine-VariableFont_wght.ttf" },
 		{ (BuiltInTextFontPresetEnum.Fredoka, FontStyleEnum.Normal), "Fredoka-VariableFont_wdth,wght.ttf" },
@@ -110,7 +106,7 @@ public partial class BuiltInFontAsset : FontAsset
 		{ (BuiltInTextFontPresetEnum.Poppins, FontWeightEnum.Bold, FontStyleEnum.Normal), "Poppins/Poppins-Bold.ttf" },
 		{ (BuiltInTextFontPresetEnum.Poppins, FontWeightEnum.ExtraBold, FontStyleEnum.Normal), "Poppins/Poppins-ExtraBold.ttf" },
 		{ (BuiltInTextFontPresetEnum.Poppins, FontWeightEnum.Black, FontStyleEnum.Normal), "Poppins/Poppins-Black.ttf" },
-		
+
 		// Poppins - Static fonts (Italic)
 		{ (BuiltInTextFontPresetEnum.Poppins, FontWeightEnum.Thin, FontStyleEnum.Italic), "Poppins/Poppins-ThinItalic.ttf" },
 		{ (BuiltInTextFontPresetEnum.Poppins, FontWeightEnum.ExtraLight, FontStyleEnum.Italic), "Poppins/Poppins-ExtraLightItalic.ttf" },
@@ -121,12 +117,12 @@ public partial class BuiltInFontAsset : FontAsset
 		{ (BuiltInTextFontPresetEnum.Poppins, FontWeightEnum.Bold, FontStyleEnum.Italic), "Poppins/Poppins-BoldItalic.ttf" },
 		{ (BuiltInTextFontPresetEnum.Poppins, FontWeightEnum.ExtraBold, FontStyleEnum.Italic), "Poppins/Poppins-ExtraBoldItalic.ttf" },
 		{ (BuiltInTextFontPresetEnum.Poppins, FontWeightEnum.Black, FontStyleEnum.Italic), "Poppins/Poppins-BlackItalic.ttf" },
-		
+
 		// ComicNeue - Static fonts (Normal)
 		{ (BuiltInTextFontPresetEnum.ComicNeue, FontWeightEnum.Light, FontStyleEnum.Normal), "ComicNeue/ComicNeue-Light.ttf" },
 		{ (BuiltInTextFontPresetEnum.ComicNeue, FontWeightEnum.Regular, FontStyleEnum.Normal), "ComicNeue/ComicNeue-Regular.ttf" },
 		{ (BuiltInTextFontPresetEnum.ComicNeue, FontWeightEnum.Bold, FontStyleEnum.Normal), "ComicNeue/ComicNeue-Bold.ttf" },
-		
+
 		// ComicNeue - Static fonts (Italic)
 		{ (BuiltInTextFontPresetEnum.ComicNeue, FontWeightEnum.Light, FontStyleEnum.Italic), "ComicNeue/ComicNeue-LightItalic.ttf" },
 		{ (BuiltInTextFontPresetEnum.ComicNeue, FontWeightEnum.Regular, FontStyleEnum.Italic), "ComicNeue/ComicNeue-Italic.ttf" },
@@ -135,7 +131,7 @@ public partial class BuiltInFontAsset : FontAsset
 		{ (BuiltInTextFontPresetEnum.ComicRelief, FontWeightEnum.Regular, FontStyleEnum.Normal), "ComicRelief/ComicRelief-Regular.ttf" },
 		{ (BuiltInTextFontPresetEnum.ComicRelief, FontWeightEnum.Bold, FontStyleEnum.Normal), "ComicRelief/ComicRelief-Bold.ttf" },
 
-		// Better VCR (only regular)		
+		// Better VCR (only regular)
 		{ (BuiltInTextFontPresetEnum.BetterVCR, FontWeightEnum.Regular, FontStyleEnum.Normal), "Better-VCR.ttf" },
 
 		// Modrnt_urban (only regular)
@@ -187,15 +183,15 @@ public partial class BuiltInFontAsset : FontAsset
 	public override void LoadResource()
 	{
 		// Try Specific Weight/Style mapping
-		if (!StaticFontMapping.TryGetValue((_fontPreset, _fontWeight, _fontStyle), out string? fontFile))
+		if (!StaticFontMapping.TryGetValue((FontPreset, FontWeight, FontStyle), out string? fontFile))
 		{
 			// Try Variable Fonts
-			if (!VariantFontMapping.TryGetValue((_fontPreset, _fontStyle), out fontFile))
+			if (!VariantFontMapping.TryGetValue((FontPreset, FontStyle), out fontFile))
 			{
 				// Fallback to Normal Style if Italic wasn't found
-				if (!VariantFontMapping.TryGetValue((_fontPreset, FontStyleEnum.Normal), out fontFile))
+				if (!VariantFontMapping.TryGetValue((FontPreset, FontStyleEnum.Normal), out fontFile))
 				{
-					fontFile = DefaultFontFiles[_fontPreset];
+					fontFile = DefaultFontFiles[FontPreset];
 				}
 			}
 		}
@@ -208,7 +204,7 @@ public partial class BuiltInFontAsset : FontAsset
 		var font = GD.Load<Font>(Globals.BuiltInFontLocation.PathJoin(fontFile));
 		FontVariation fv = new() { BaseFont = font };
 
-		SetFontVariation(fv, _fontWeight);
+		SetFontVariation(fv, FontWeight);
 		return fv;
 	}
 

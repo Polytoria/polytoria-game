@@ -9,17 +9,16 @@ namespace Polytoria.Creator.Spatial;
 public partial class ArrowSpatial : Node3D
 {
 	private MeshInstance3D _meshInstance = null!;
-	private float _length = 3;
 
 	public float Length
 	{
-		get => _length;
+		get;
 		set
 		{
-			_length = value;
+			field = value;
 			RenderGizmo();
 		}
-	}
+	} = 3;
 
 	[Export]
 	public Color GizmoColor { get; set; } = new(1f, 0.5f, 0f);

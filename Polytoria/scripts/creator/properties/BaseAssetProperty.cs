@@ -12,14 +12,12 @@ namespace Polytoria.Creator.Properties;
 
 public sealed partial class BaseAssetProperty : Control, IProperty<BaseAsset?>
 {
-	private BaseAsset? _value;
-
 	public BaseAsset? Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
 	}

@@ -10,19 +10,16 @@ namespace Polytoria.Datamodel;
 [Abstract]
 public partial class UIHVLayout : UIContainer
 {
-	private UILayoutAlignmentEnum _childAlignment;
-	private int _spacing;
-
 	[Editable, ScriptProperty, DefaultValue(8)]
 	public int Spacing
 	{
-		get => _spacing;
+		get;
 		set
 		{
-			_spacing = value;
-			NodeControl.AddThemeConstantOverride("separation", _spacing);
-			NodeControl.AddThemeConstantOverride("h_separation", _spacing);
-			NodeControl.AddThemeConstantOverride("v_separation", _spacing);
+			field = value;
+			NodeControl.AddThemeConstantOverride("separation", field);
+			NodeControl.AddThemeConstantOverride("h_separation", field);
+			NodeControl.AddThemeConstantOverride("v_separation", field);
 			OnPropertyChanged();
 		}
 	}
@@ -30,10 +27,10 @@ public partial class UIHVLayout : UIContainer
 	[Editable, ScriptProperty, DefaultValue(UILayoutAlignmentEnum.Start)]
 	public UILayoutAlignmentEnum ChildAlignment
 	{
-		get => _childAlignment;
+		get;
 		set
 		{
-			_childAlignment = value;
+			field = value;
 
 			if (NodeControl is BoxContainer bc)
 			{
@@ -70,6 +67,7 @@ public partial class UIHVLayout : UIContainer
 						alignmentMode = FlowContainer.AlignmentMode.End;
 						break;
 				}
+
 				fc.Alignment = alignmentMode;
 			}
 

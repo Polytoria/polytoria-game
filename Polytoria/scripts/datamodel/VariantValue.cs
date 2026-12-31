@@ -11,21 +11,20 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class VariantValue : ValueBase
 {
-	private Variant _value = PTVariant.ToGodot(null);
-
 	[Editable, ScriptProperty]
 	public Variant Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			object? oldValue = _value.Obj;
-			_value = value;
-			if (oldValue != _value.Obj)
+			object? oldValue = field.Obj;
+			field = value;
+			if (oldValue != field.Obj)
 			{
 				InvokeChanged();
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = PTVariant.ToGodot(null);
 }

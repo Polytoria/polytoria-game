@@ -18,32 +18,13 @@ public partial class UITextInput : UIView
 	private readonly TextEdit _textEdit = new();
 	private readonly LineEdit _lineEdit = new();
 
-	private Color _textColor;
-	private float _fontSize;
-	private bool _autoSize;
-	private float _maxAutoSize;
-	private TextHorizontalAlignmentEnum _justify;
-	private bool _multiLine;
-	private string _placeholder = "";
-	private Color _placeholderColor;
-	private Color _readOnlyColor;
-	private bool _readOnly;
-	private BuiltInFontAsset.BuiltInTextFontPresetEnum _fontPreset;
-	private FontAsset? _fontAsset;
-
 	[Editable, ScriptProperty]
 	public string Text
 	{
 		get
 		{
-			if (_lineEdit.Visible)
-			{
-				return _lineEdit.Text;
-			}
-			else if (_textEdit.Visible)
-			{
-				return _textEdit.Text;
-			}
+			if (_lineEdit.Visible) return _lineEdit.Text;
+			if (_textEdit.Visible) return _textEdit.Text;
 			return "";
 		}
 		set
@@ -58,12 +39,12 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public Color TextColor
 	{
-		get => _textColor;
+		get;
 		set
 		{
-			_textColor = value;
-			_textEdit.AddThemeColorOverride("font_color", _textColor);
-			_lineEdit.AddThemeColorOverride("font_color", _textColor);
+			field = value;
+			_textEdit.AddThemeColorOverride("font_color", field);
+			_lineEdit.AddThemeColorOverride("font_color", field);
 			OnPropertyChanged();
 		}
 	}
@@ -71,10 +52,10 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public TextHorizontalAlignmentEnum JustifyText
 	{
-		get => _justify;
+		get;
 		set
 		{
-			_justify = value;
+			field = value;
 
 			switch (value)
 			{
@@ -88,6 +69,7 @@ public partial class UITextInput : UIView
 					_lineEdit.Alignment = Godot.HorizontalAlignment.Center;
 					break;
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -95,10 +77,10 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public float FontSize
 	{
-		get => _fontSize;
+		get;
 		set
 		{
-			_fontSize = value;
+			field = value;
 			UpdateTextSize();
 			OnPropertyChanged();
 		}
@@ -107,14 +89,14 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public bool AutoSize
 	{
-		get => _autoSize;
+		get;
 		set
 		{
-			bool changed = _autoSize != value;
-			if (changed && _autoSize) NodeControl.Resized -= UpdateTextSize;
+			if (field == value) return;
+			if (field) NodeControl.Resized -= UpdateTextSize;
 
-			_autoSize = value;
-			if (changed && _autoSize) NodeControl.Resized += UpdateTextSize;
+			field = value;
+			if (field) NodeControl.Resized += UpdateTextSize;
 
 			UpdateTextSize();
 			OnPropertyChanged();
@@ -124,10 +106,10 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public float MaxAutoSize
 	{
-		get => _maxAutoSize;
+		get;
 		set
 		{
-			_maxAutoSize = value;
+			field = value;
 			UpdateTextSize();
 			OnPropertyChanged();
 		}
@@ -136,12 +118,12 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public bool MultiLine
 	{
-		get => _multiLine;
+		get;
 		set
 		{
-			_multiLine = value;
-			_textEdit.Visible = _multiLine;
-			_lineEdit.Visible = !_multiLine;
+			field = value;
+			_textEdit.Visible = field;
+			_lineEdit.Visible = !field;
 			UpdateTextSize();
 			OnPropertyChanged();
 		}
@@ -150,26 +132,26 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public string Placeholder
 	{
-		get => _placeholder;
+		get;
 		set
 		{
-			_placeholder = value;
-			_textEdit.PlaceholderText = _placeholder;
-			_lineEdit.PlaceholderText = _placeholder;
+			field = value;
+			_textEdit.PlaceholderText = field;
+			_lineEdit.PlaceholderText = field;
 			UpdateTextSize();
 			OnPropertyChanged();
 		}
-	}
+	} = "";
 
 	[Editable, ScriptProperty]
 	public Color PlaceholderColor
 	{
-		get => _placeholderColor;
+		get;
 		set
 		{
-			_placeholderColor = value;
-			_textEdit.AddThemeColorOverride("font_placeholder_color", _placeholderColor);
-			_lineEdit.AddThemeColorOverride("font_placeholder_color", _placeholderColor);
+			field = value;
+			_textEdit.AddThemeColorOverride("font_placeholder_color", field);
+			_lineEdit.AddThemeColorOverride("font_placeholder_color", field);
 			OnPropertyChanged();
 		}
 	}
@@ -177,12 +159,12 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public Color ReadOnlyColor
 	{
-		get => _readOnlyColor;
+		get;
 		set
 		{
-			_readOnlyColor = value;
-			_textEdit.AddThemeColorOverride("font_readonly_color", _readOnlyColor);
-			_lineEdit.AddThemeColorOverride("font_uneditable_color", _readOnlyColor);
+			field = value;
+			_textEdit.AddThemeColorOverride("font_readonly_color", field);
+			_lineEdit.AddThemeColorOverride("font_uneditable_color", field);
 			OnPropertyChanged();
 		}
 	}
@@ -190,12 +172,12 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public bool ReadOnly
 	{
-		get => _readOnly;
+		get;
 		set
 		{
-			_readOnly = value;
-			_textEdit.Editable = !_readOnly;
-			_lineEdit.Editable = !_readOnly;
+			field = value;
+			_textEdit.Editable = !field;
+			_lineEdit.Editable = !field;
 			OnPropertyChanged();
 		}
 	}
@@ -203,29 +185,31 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty]
 	public FontAsset? FontAsset
 	{
-		get => _fontAsset;
+		get;
 		set
 		{
-			if (_fontAsset != null && _fontAsset != value)
+			if (field != null && field != value)
 			{
-				_fontAsset.ResourceLoaded -= OnFontLoaded;
-				_fontAsset.UnlinkFrom(this);
+				field.ResourceLoaded -= OnFontLoaded;
+				field.UnlinkFrom(this);
 			}
-			_fontAsset = value;
-			if (_fontAsset != null)
-			{
-				_fontAsset.LinkTo(this);
-				_fontAsset.ResourceLoaded += OnFontLoaded;
 
-				if (_fontAsset.IsResourceLoaded && _fontAsset.Resource != null)
+			field = value;
+			if (field != null)
+			{
+				field.LinkTo(this);
+				field.ResourceLoaded += OnFontLoaded;
+
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnFontLoaded(_fontAsset.Resource);
+					OnFontLoaded(field.Resource);
 				}
 				else
 				{
-					_fontAsset.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -233,21 +217,21 @@ public partial class UITextInput : UIView
 	[Editable, ScriptProperty, NoSync, Attributes.Obsolete("Use FontAsset instead"), CloneIgnore]
 	public BuiltInFontAsset.BuiltInTextFontPresetEnum Font
 	{
-		get => _fontPreset;
+		get;
 		set
 		{
-			_fontPreset = value;
+			field = value;
 			FontAsset = new BuiltInFontAsset()
 			{
-				FontPreset = _fontPreset
+				FontPreset = field
 			};
 		}
 	}
 
-	[ScriptProperty] public PTSignal<string> Submitted { get; private set; } = new();
-	[ScriptProperty] public PTSignal<string> Changed { get; private set; } = new();
-	[ScriptProperty] public PTSignal FocusEnter { get; private set; } = new();
-	[ScriptProperty] public PTSignal FocusExit { get; private set; } = new();
+	[ScriptProperty] public PTSignal<string> Submitted { get; } = new();
+	[ScriptProperty] public PTSignal<string> Changed { get; } = new();
+	[ScriptProperty] public PTSignal FocusEnter { get; } = new();
+	[ScriptProperty] public PTSignal FocusExit { get; } = new();
 
 	private void OnFontLoaded(Resource resource)
 	{
@@ -258,14 +242,14 @@ public partial class UITextInput : UIView
 
 	private void UpdateTextSize()
 	{
-		if (_autoSize)
+		if (AutoSize)
 		{
-			string textDisplayed = !string.IsNullOrEmpty(Text) ? Text : _placeholder;
-			float autoSize = TextUtils.BoundsToTextSize(_textEdit.GetThemeFont("font"), textDisplayed, NodeControl.Size, _multiLine) / UILabel.FontScaleConversion;
-			if (_maxAutoSize > 0 && autoSize > _maxAutoSize) SetTextSize(_maxAutoSize);
+			string textDisplayed = !string.IsNullOrEmpty(Text) ? Text : Placeholder;
+			float autoSize = TextUtils.BoundsToTextSize(_textEdit.GetThemeFont("font"), textDisplayed, NodeControl.Size, MultiLine) / UILabel.FontScaleConversion;
+			if (MaxAutoSize > 0 && autoSize > MaxAutoSize) SetTextSize(MaxAutoSize);
 			else SetTextSize(autoSize);
 		}
-		else SetTextSize(_fontSize);
+		else SetTextSize(FontSize);
 	}
 
 	private void SetTextSize(float size)
@@ -326,11 +310,7 @@ public partial class UITextInput : UIView
 
 	public override void PreDelete()
 	{
-		if (_autoSize)
-		{
-			NodeControl.Resized -= UpdateTextSize;
-			_autoSize = false;
-		}
+		AutoSize = false;
 
 		_textEdit.FocusEntered -= OnTextEditFocusEntered;
 		_textEdit.FocusExited -= OnTextEditFocusExited;

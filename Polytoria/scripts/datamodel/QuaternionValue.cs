@@ -10,21 +10,20 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class QuaternionValue : ValueBase
 {
-	private Quaternion _val = new(0, 0, 0, 1);
-
 	[Editable, ScriptProperty]
 	public Quaternion Value
 	{
-		get => _val;
+		get;
 		set
 		{
-			Quaternion oldVal = _val;
-			_val = value;
-			if (_val != oldVal)
+			Quaternion oldVal = field;
+			field = value;
+			if (field != oldVal)
 			{
 				InvokeChanged();
 			}
+
 			OnPropertyChanged();
 		}
-	}
+	} = Quaternion.Identity;
 }

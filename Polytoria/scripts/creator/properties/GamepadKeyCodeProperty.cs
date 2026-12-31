@@ -11,14 +11,12 @@ namespace Polytoria.Creator.Properties;
 
 public sealed partial class GamepadKeyCodeProperty : OptionButton, IProperty<KeyCodeEnum>
 {
-	private KeyCodeEnum _value;
-
 	public KeyCodeEnum Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
 	}

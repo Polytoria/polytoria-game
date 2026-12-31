@@ -16,20 +16,19 @@ namespace Polytoria.Creator.Properties;
 public sealed partial class NumberSeriesProperty : Control, IProperty<NumberSeries>
 {
 	private const string NumberSeriesPointPath = "res://scenes/creator/properties/components/number_series/point.tscn";
-	private NumberSeries _value = new();
 	[Export] private TextureRect _previewRect = null!;
 	[Export] private Button _addButton = null!;
 	[Export] private Control _points = null!;
 
 	public NumberSeries Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
-	}
+	} = new();
 
 	public Type PropertyType { get; set; } = null!;
 
@@ -53,7 +52,7 @@ public sealed partial class NumberSeriesProperty : Control, IProperty<NumberSeri
 
 	private void RefreshPreview()
 	{
-		_previewRect.Texture = _value.ToCurveTexture();
+		_previewRect.Texture = Value.ToCurveTexture();
 	}
 
 	private void NotifyValueChange()
@@ -86,19 +85,19 @@ public sealed partial class NumberSeriesProperty : Control, IProperty<NumberSeri
 			ps.OffsetValue = p.Offset;
 			ps.OffsetChanged += (val) =>
 			{
-				_value.SetOffset(myI, val);
+				Value.SetOffset(myI, val);
 				NotifyValueChange();
 				Refresh();
 			};
 			ps.ValueChanged += (val) =>
 			{
-				_value.SetValue(myI, val);
+				Value.SetValue(myI, val);
 				NotifyValueChange();
 				RefreshPreview();
 			};
 			ps.DeleteRequested += () =>
 			{
-				_value.RemovePoint(myI);
+				Value.RemovePoint(myI);
 				NotifyValueChange();
 				Refresh();
 			};
@@ -118,14 +117,14 @@ public sealed partial class NumberSeriesProperty : Control, IProperty<NumberSeri
 	{
 		float newOffset;
 
-		if (_value.Points.Count == 0)
+		if (Value.Points.Count == 0)
 		{
 			newOffset = 0.5f;
 		}
-		else if (_value.Points.Count == 1)
+		else if (Value.Points.Count == 1)
 		{
 			// add at the opposite end
-			float existingOffset = _value.Points[0].Offset;
+			float existingOffset = Value.Points[0].Offset;
 			newOffset = existingOffset < 0.5f ? 1.0f : 0.0f;
 		}
 		else
@@ -136,7 +135,7 @@ public sealed partial class NumberSeriesProperty : Control, IProperty<NumberSeri
 			float gapEnd = 0f;
 
 			// Sort points by offset to find gaps
-			var sortedPoints = new List<NumberPoint>(_value.Points);
+			var sortedPoints = new List<NumberPoint>(Value.Points);
 			sortedPoints.Sort((a, b) => a.Offset.CompareTo(b.Offset));
 
 			// Check gap from 0 to first point
@@ -174,7 +173,7 @@ public sealed partial class NumberSeriesProperty : Control, IProperty<NumberSeri
 			newOffset = (gapStart + gapEnd) / 2f;
 		}
 
-		_value.AddPoint(newOffset, 0f);
+		Value.AddPoint(newOffset, 0f);
 
 		NotifyValueChange();
 		Refresh();

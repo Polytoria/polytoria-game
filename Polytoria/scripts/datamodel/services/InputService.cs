@@ -22,11 +22,6 @@ public sealed partial class InputService : Instance
 	private const float StickDeadzone = 0.2f;
 	private const float PressThreshold = 0.5f;
 
-	private bool _cursorLocked = false;
-	private bool _cursorVisible = true;
-	private InputMapData _mapData = new();
-	private string _mapDataRaw = "";
-
 	private InputMapData MapData
 	{
 		get
@@ -37,28 +32,25 @@ public sealed partial class InputService : Instance
 				return Root.LinkedSession.InputMap;
 			}
 #endif
-			return _mapData;
+			return field;
 		}
-		set
-		{
-			_mapData = value;
-		}
-	}
+		set;
+	} = new();
 
 	[SyncVar(ServerOnly = true)]
 	public string MapDataRaw
 	{
-		get => _mapDataRaw;
+		get;
 		set
 		{
-			if (_mapDataRaw == value) return;
+			if (field == value) return;
 
-			_mapDataRaw = value;
+			field = value;
 			MapData = InputMapData.LoadFromString(value);
 
 			OnPropertyChanged();
 		}
-	}
+	} = "";
 
 	[ScriptProperty] public bool IsWindowFocused { get; private set; } = true;
 	[ScriptProperty] public bool IsTouchscreen { get; private set; } = false;
@@ -74,23 +66,25 @@ public sealed partial class InputService : Instance
 	[ScriptProperty]
 	public bool CursorLocked
 	{
-		get => _cursorLocked;
+		get;
 		set
 		{
-			_cursorLocked = value;
+			field = value;
 			RecomputeMouseMode();
 		}
-	}
+	} = false;
+
 	[ScriptProperty]
 	public bool CursorVisible
 	{
-		get => _cursorVisible;
+		get;
 		set
 		{
-			_cursorVisible = value;
+			field = value;
 			RecomputeMouseMode();
 		}
-	}
+	} = true;
+
 	[ScriptProperty] public Vector2 MouseDelta { get; private set; } = Vector2.Zero;
 	[ScriptProperty] public Vector2 MousePosition => OverrideMousePos ? OverrideMousePosTo : GDNode.GetViewport().GetMousePosition();
 	[ScriptLegacyProperty("MousePosition")] public Vector3 LegacyMousePosition => new(MousePosition.X, ScreenHeight - MousePosition.Y, 0);
@@ -100,18 +94,18 @@ public sealed partial class InputService : Instance
 	internal bool OverrideMousePos { get; set; }
 	internal Vector2 OverrideMousePosTo { get; set; }
 
-	[ScriptProperty] public PTSignal<Vector2> MouseMoved { get; private set; } = new();
+	[ScriptProperty] public PTSignal<Vector2> MouseMoved { get; } = new();
 
-	[ScriptProperty] public PTSignal GameFocused { get; private set; } = new();
-	[ScriptProperty] public PTSignal GameUnfocused { get; private set; } = new();
-	[ScriptProperty] public PTSignal GamepadConnected { get; private set; } = new();
-	[ScriptProperty] public PTSignal GamepadDisconnected { get; private set; } = new();
+	[ScriptProperty] public PTSignal GameFocused { get; } = new();
+	[ScriptProperty] public PTSignal GameUnfocused { get; } = new();
+	[ScriptProperty] public PTSignal GamepadConnected { get; } = new();
+	[ScriptProperty] public PTSignal GamepadDisconnected { get; } = new();
 
-	[ScriptProperty] public PTSignal<KeyCodeEnum, bool> KeyDown { get; private set; } = new();
-	[ScriptProperty] public PTSignal<KeyCodeEnum, bool> KeyUp { get; private set; } = new();
-	[ScriptProperty] public PTSignal<KeyCodeEnum, float> AxisValueChanged { get; private set; } = new();
-	[ScriptLegacyProperty("KeyDown")] public PTSignal LegacyKeyDown { get; private set; } = new();
-	[ScriptLegacyProperty("KeyUp")] public PTSignal LegacyKeyUp { get; private set; } = new();
+	[ScriptProperty] public PTSignal<KeyCodeEnum, bool> KeyDown { get; } = new();
+	[ScriptProperty] public PTSignal<KeyCodeEnum, bool> KeyUp { get; } = new();
+	[ScriptProperty] public PTSignal<KeyCodeEnum, float> AxisValueChanged { get; } = new();
+	[ScriptLegacyProperty("KeyDown")] public PTSignal LegacyKeyDown { get; } = new();
+	[ScriptLegacyProperty("KeyUp")] public PTSignal LegacyKeyUp { get; } = new();
 
 	internal event Action<InputEvent>? GodotInputEvent;
 
@@ -426,9 +420,9 @@ public sealed partial class InputService : Instance
 		Camera? cam = Root.Environment.CurrentCamera;
 		bool camCapturing = cam?.IsTurning ?? false;
 
-		Input.MouseMode = (_cursorLocked || camCapturing)
+		Input.MouseMode = (CursorLocked || camCapturing)
 			? Input.MouseModeEnum.Captured
-			: (_cursorVisible ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Hidden);
+			: CursorVisible ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Hidden;
 	}
 
 	private bool RecomputeGameFocused()

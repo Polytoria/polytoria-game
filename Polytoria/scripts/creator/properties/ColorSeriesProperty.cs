@@ -15,26 +15,25 @@ namespace Polytoria.Creator.Properties;
 public sealed partial class ColorSeriesProperty : Control, IProperty<ColorSeries>
 {
 	private const string ColorSeriesPointPath = "res://scenes/creator/properties/components/color_series/point.tscn";
-	private ColorSeries _value = new();
 	[Export] private TextureRect _previewRect = null!;
 	[Export] private Button _addButton = null!;
 	[Export] private Control _points = null!;
 
 	public ColorSeries Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
-	}
+	} = new();
 
 	public Type PropertyType { get; set; } = null!;
 
 	public event Action<object?>? ValueChanged;
 
-	public object? GetValue()
+	public object GetValue()
 	{
 		return Value;
 	}
@@ -52,7 +51,7 @@ public sealed partial class ColorSeriesProperty : Control, IProperty<ColorSeries
 
 	private void RefreshPreview()
 	{
-		_previewRect.Texture = _value.ToGradientTexture1D();
+		_previewRect.Texture = Value.ToGradientTexture1D();
 	}
 
 	private void NotifyValueChange()
@@ -83,15 +82,15 @@ public sealed partial class ColorSeriesProperty : Control, IProperty<ColorSeries
 			ColorSeriesPoint ps = Globals.CreateInstanceFromScene<ColorSeriesPoint>(ColorSeriesPointPath);
 			ps.ColorValue = p.Color;
 			ps.OffsetValue = p.Offset;
-			ps.OffsetChanged += (val) =>
+			ps.OffsetChanged += val =>
 			{
-				_value.SetOffset(myI, val);
+				Value.SetOffset(myI, val);
 				NotifyValueChange();
 				Refresh();
 			};
-			ps.ColorChanged += (clr) =>
+			ps.ColorChanged += clr =>
 			{
-				_value.SetColor(myI, clr);
+				Value.SetColor(myI, clr);
 				RefreshPreview();
 			};
 			ps.ColorChangeFinished += () =>
@@ -101,7 +100,7 @@ public sealed partial class ColorSeriesProperty : Control, IProperty<ColorSeries
 			};
 			ps.DeleteRequested += () =>
 			{
-				_value.RemovePoint(myI);
+				Value.RemovePoint(myI);
 				NotifyValueChange();
 				Refresh();
 			};
@@ -121,14 +120,14 @@ public sealed partial class ColorSeriesProperty : Control, IProperty<ColorSeries
 	{
 		float newOffset;
 
-		if (_value.Points.Count == 0)
+		if (Value.Points.Count == 0)
 		{
 			newOffset = 0.5f;
 		}
-		else if (_value.Points.Count == 1)
+		else if (Value.Points.Count == 1)
 		{
 			// add at the opposite end
-			float existingOffset = _value.Points[0].Offset;
+			float existingOffset = Value.Points[0].Offset;
 			newOffset = existingOffset < 0.5f ? 1.0f : 0.0f;
 		}
 		else
@@ -139,7 +138,7 @@ public sealed partial class ColorSeriesProperty : Control, IProperty<ColorSeries
 			float gapEnd = 0f;
 
 			// Sort points by offset to find gaps
-			var sortedPoints = new List<ColorPoint>(_value.Points);
+			var sortedPoints = new List<ColorPoint>(Value.Points);
 			sortedPoints.Sort((a, b) => a.Offset.CompareTo(b.Offset));
 
 			// Check gap from 0 to first point
@@ -178,7 +177,7 @@ public sealed partial class ColorSeriesProperty : Control, IProperty<ColorSeries
 		}
 
 		// Add new point with white color by default
-		_value.AddPoint(newOffset, new Color(1, 1, 1, 1));
+		Value.AddPoint(newOffset, new Color(1, 1, 1));
 
 		NotifyValueChange();
 		Refresh();

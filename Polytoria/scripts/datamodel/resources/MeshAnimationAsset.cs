@@ -9,18 +9,16 @@ namespace Polytoria.Datamodel.Resources;
 [Abstract]
 public partial class MeshAnimationAsset : ResourceAsset
 {
-	private MeshAnimationTypeEnum _animationType = MeshAnimationTypeEnum.Normal;
-
 	[Editable, ScriptProperty]
 	public MeshAnimationTypeEnum AnimationType
 	{
-		get => _animationType;
+		get;
 		set
 		{
-			_animationType = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = MeshAnimationTypeEnum.Normal;
 
 	[ScriptEnum]
 	public enum MeshAnimationTypeEnum

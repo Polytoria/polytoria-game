@@ -11,15 +11,15 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class UIButton : UILabel
 {
-	private Color _pressedColor = new(0.6f, 0.6f, 0.6f, 1);
-	private Color _hoverColor = new(0.8f, 0.8f, 0.8f, 1);
-	private Color _normalColor = new(1f, 1f, 1f, 1);
-	[ScriptProperty] public PTSignal Clicked { get; private set; } = new();
+	private Color _pressedColor = new(0.6f, 0.6f, 0.6f);
+	private Color _hoverColor = new(0.8f, 0.8f, 0.8f);
+	private Color _normalColor = new(1f, 1f, 1f);
+	[ScriptProperty] public PTSignal Clicked { get; } = new();
 
 	public override void Init()
 	{
 		base.Init();
-		NodeControl.MouseDefaultCursorShape = Godot.Control.CursorShape.PointingHand;
+		NodeControl.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
 		NodeControl.FocusMode = Control.FocusModeEnum.None;
 
 		MouseDown.Connect(() =>

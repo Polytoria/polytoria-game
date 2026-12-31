@@ -10,42 +10,38 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class BodyPosition : Instance
 {
-	private Vector3 _targetPosition = new(0, 0, 0);
-	private float _force = 0;
-	private float _acceptanceDistance = 2;
-
 	[Editable, ScriptProperty]
 	public Vector3 TargetPosition
 	{
-		get => _targetPosition;
+		get;
 		set
 		{
-			_targetPosition = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = new(0, 0, 0);
 
 	[Editable, ScriptProperty, DefaultValue(0)]
 	public float Force
 	{
-		get => _force;
+		get;
 		set
 		{
-			_force = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	[Editable, ScriptProperty, DefaultValue(2)]
 	public float AcceptanceDistance
 	{
-		get => _acceptanceDistance;
+		get;
 		set
 		{
-			_acceptanceDistance = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 2;
 
 	public override void Init()
 	{
@@ -55,7 +51,7 @@ public partial class BodyPosition : Instance
 
 	public override void PhysicsProcess(double delta)
 	{
-		Vector3 gdPos = _targetPosition;
+		Vector3 gdPos = TargetPosition;
 		if (Parent != null)
 		{
 			if (Parent is NPC npc)

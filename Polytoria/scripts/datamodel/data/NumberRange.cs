@@ -10,51 +10,40 @@ using System;
 
 namespace Polytoria.Datamodel.Data;
 
-public struct NumberRange : IScriptObject, IData
+public struct NumberRange(float min, float max) : IScriptObject, IData
 {
-	private float _min = 0;
-	private float _max = 0;
-
 	[ScriptProperty]
 	public float Min
 	{
-		readonly get => _min;
+		get;
 		set
 		{
-			_min = value;
-			if (_min > _max)
+			field = value;
+			if (field > Max)
 			{
-				_max = _min;
+				Max = field;
 			}
 		}
-	}
+	} = min;
 
 	[ScriptProperty]
 	public float Max
 	{
-		readonly get => _max;
+		get;
 		set
 		{
-			_max = value;
-			if (_max < _min)
+			field = value;
+			if (field < Min)
 			{
-				_min = _max;
+				Min = field;
 			}
 		}
-	}
-
-	public NumberRange() { }
-
-	public NumberRange(float min, float max)
-	{
-		_min = min;
-		_max = max;
-	}
+	} = max;
 
 	[ScriptMethod]
 	public static NumberRange New(float from, float to)
 	{
-		return new() { Min = from, Max = to };
+		return new(from, to);
 	}
 
 	[ScriptMethod]
@@ -70,6 +59,6 @@ public struct NumberRange : IScriptObject, IData
 
 	public object Clone()
 	{
-		return new NumberRange() { Min = Min, Max = Max };
+		return new NumberRange(Min, Max);
 	}
 }

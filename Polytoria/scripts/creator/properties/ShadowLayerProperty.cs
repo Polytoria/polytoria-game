@@ -47,12 +47,12 @@ public sealed partial class ShadowLayerProperty : MarginContainer, IProperty<Sha
 	public void Refresh()
 	{
 		if (_colorPreview == null) return;
-		_colorPreview.BgColor = _value.Color;
-		_offsetX.SetValueNoSignal(_value.Offset.X);
-		_offsetY.SetValueNoSignal(_value.Offset.Y);
-		_radius.SetValueNoSignal(_value.Radius);
-		_spread.SetValueNoSignal(_value.Spread);
-		_blendMode.Select((int)_value.BlendMode);
+		_colorPreview.BgColor = Value.Color;
+		_offsetX.SetValueNoSignal(Value.Offset.X);
+		_offsetY.SetValueNoSignal(Value.Offset.Y);
+		_radius.SetValueNoSignal(Value.Radius);
+		_spread.SetValueNoSignal(Value.Spread);
+		_blendMode.Select((int)Value.BlendMode);
 	}
 
 	public override void _Ready()
@@ -82,16 +82,16 @@ public sealed partial class ShadowLayerProperty : MarginContainer, IProperty<Sha
 	{
 		_colorBtn.Pressed += () =>
 		{
-			ColorPicker.Singleton.SwitchTo(_colorBtn, _value.Color,
+			ColorPicker.Singleton.SwitchTo(_colorBtn, Value.Color,
 				previewColor =>
 				{
 					_value = new ShadowLayer
 					{
 						Color = previewColor,
-						Offset = _value.Offset,
-						Radius = _value.Radius,
-						Spread = _value.Spread,
-						BlendMode = _value.BlendMode,
+						Offset = Value.Offset,
+						Radius = Value.Radius,
+						Spread = Value.Spread,
+						BlendMode = Value.BlendMode,
 					};
 					_colorPreview.BgColor = previewColor;
 				},
@@ -103,13 +103,13 @@ public sealed partial class ShadowLayerProperty : MarginContainer, IProperty<Sha
 
 		_offsetX.ValueChanged += v =>
 		{
-			_value.Offset = new Vector2((float)v, _value.Offset.Y);
+			_value.Offset = new Vector2((float)v, Value.Offset.Y);
 			EmitChanged();
 		};
 
 		_offsetY.ValueChanged += v =>
 		{
-			_value.Offset = new Vector2(_value.Offset.X, (float)v);
+			_value.Offset = new Vector2(Value.Offset.X, (float)v);
 			EmitChanged();
 		};
 
@@ -132,5 +132,5 @@ public sealed partial class ShadowLayerProperty : MarginContainer, IProperty<Sha
 		};
 	}
 
-	private void EmitChanged() => ValueChanged?.Invoke(_value);
+	private void EmitChanged() => ValueChanged?.Invoke(Value);
 }

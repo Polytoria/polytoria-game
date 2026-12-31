@@ -10,10 +10,10 @@ namespace Polytoria.Attributes;
 /// Mark this property/class as ignored by save process
 /// </summary>
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Class)]
-public sealed class SaveIgnoreAttribute : Attribute { }
+public sealed class SaveIgnoreAttribute : Attribute;
 
 /// <summary>
 /// Include this property when saving
 /// </summary>
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class SaveIncludeAttribute : Attribute { }
+public sealed class SaveIncludeAttribute : Attribute;

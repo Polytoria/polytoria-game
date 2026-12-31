@@ -36,19 +36,17 @@ public sealed partial class World : Instance
 	private const double ClockSnapThreshold = 0.25;
 	private const double VitalInterval = 3.0;
 
-	private double _vitalTimer = 0;
+	private double _vitalTimer;
 
 	private static ulong _clockFrame = ulong.MaxValue;
-	private static double _clock;
 	private static double _previousClock;
 	private static ulong _physicsClockFrame;
-	private static double _physicsClock;
 
 	private double _clockOffset;
 	private double _clockOffsetTarget;
 	private bool _clockSynced;
 	private int _clockSyncCount;
-	private double _lastSyncRequest = 0;
+	private double _lastSyncRequest;
 	private readonly List<(double Delay, double Offset)> _clockSamples = [];
 	private readonly HashSet<Dynamic> _interpolating = [];
 	internal IReadOnlySet<Dynamic> Interpolating => _interpolating;
@@ -56,28 +54,22 @@ public sealed partial class World : Instance
 	private int _interpolateStart;
 	private readonly Dictionary<int, NetTimeline> _netTimelines = [];
 	private readonly HashSet<int> _removedTimelinePeers = [];
-	private uint _nextId = 0;
-	private long _vitalAssetMemory = 0;
-
-	private bool _isLegacyWorld = false;
+	private uint _nextId;
 
 	private const int ServerHighLoadThreshold = 10;
-	private static World? _current;
-	private int _worldID = 0;
-	private bool _serverUnderLoad = false;
 	private readonly ConcurrentDictionary<string, List<TaskCompletionSource<NetworkedObject?>>> _pendingRequests = [];
 	private readonly ConcurrentDictionary<string, List<TaskCompletionSource<NetworkedObject?>>> _pendingReadyRequests = [];
 
 	internal int WorldSessionID = 0;
 
-	public PTSignal Loaded { get; private set; } = new();
+	public PTSignal Loaded { get; } = new();
 
 	[Attributes.Obsolete("Use 'Hooks.Updated' instead.")]
 	[ScriptProperty]
-	public PTSignal<double> Rendered { get; private set; } = new();
+	public PTSignal<double> Rendered { get; } = new();
 
 	[ScriptProperty]
-	public bool IsLocalTest => _worldID == 0;
+	public bool IsLocalTest => WorldID == 0;
 
 	public SessionTypeEnum SessionType { get; set; } = SessionTypeEnum.Client;
 
@@ -85,24 +77,24 @@ public sealed partial class World : Instance
 	[ScriptProperty, SyncVar]
 	public bool IsLegacyWorld
 	{
-		get => _isLegacyWorld;
+		get;
 		internal set
 		{
-			_isLegacyWorld = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[SyncVar]
 	public long VitalAssetMemory
 	{
-		get => _vitalAssetMemory;
+		get;
 		set
 		{
-			_vitalAssetMemory = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	public bool IsLoaded { get; private set; }
 
@@ -160,10 +152,10 @@ public sealed partial class World : Instance
 
 	public static World? Current
 	{
-		get => _current;
+		get;
 		set
 		{
-			_current = value;
+			field = value;
 
 #if CREATOR
 			Menu.Singleton?.SwitchTo(value);
@@ -172,9 +164,10 @@ public sealed partial class World : Instance
 			FileBrowser.Singleton?.SwitchTo(value?.LinkedSession);
 
 			// Set window title
-			if (value != null && value.LinkedSession != null)
+			if (value is { LinkedSession: not null })
 			{
-				DisplayServer.WindowSetTitle($"{value.LinkedSession.Metadata.ProjectName} - Polytoria Creator v{Globals.AppVersion}");
+				DisplayServer.WindowSetTitle(
+					$"{value.LinkedSession.Metadata.ProjectName} - Polytoria Creator v{Globals.AppVersion}");
 				CreatorService.CurrentSession = value.LinkedSession;
 			}
 #endif
@@ -187,11 +180,11 @@ public sealed partial class World : Instance
 	[ScriptProperty, ScriptLegacyProperty("GameID")]
 	public int WorldID
 	{
-		get => _worldID;
+		get;
 		internal set
 		{
-			_worldID = value;
-			if (_worldID != 0)
+			field = value;
+			if (field != 0)
 			{
 				FetchWorldInfo();
 			}
@@ -202,7 +195,7 @@ public sealed partial class World : Instance
 	public int ServerID { get; internal set; }
 
 	[ScriptProperty]
-	public decimal UpTime { get; private set; } = 0;
+	public decimal UpTime { get; private set; }
 
 	[ScriptProperty]
 	public decimal ServerTime => (decimal)NetTime;
@@ -215,10 +208,10 @@ public sealed partial class World : Instance
 			if (frame != _clockFrame)
 			{
 				_clockFrame = frame;
-				_previousClock = _clock;
-				_clock = Time.GetTicksUsec() / 1e6;
+				_previousClock = field;
+				field = Time.GetTicksUsec() / 1e6;
 			}
-			return _clock;
+			return field;
 		}
 	}
 
@@ -231,11 +224,11 @@ public sealed partial class World : Instance
 			{
 				double now = Time.GetTicksUsec() / 1e6;
 				double step = 1.0 / Engine.PhysicsTicksPerSecond;
-				double next = _physicsClock + (frame - _physicsClockFrame) * step;
-				_physicsClock = _physicsClockFrame == 0 || next < now - 0.1 ? now : Mathf.Min(next, now);
+				double next = field + (frame - _physicsClockFrame) * step;
+				field = _physicsClockFrame == 0 || next < now - 0.1 ? now : Mathf.Min(next, now);
 				_physicsClockFrame = frame;
 			}
-			return _physicsClock;
+			return field;
 		}
 	}
 
@@ -281,7 +274,7 @@ public sealed partial class World : Instance
 	public int PlayersConnected => Players.PlayersCount;
 
 	[ScriptProperty]
-	public int InstanceCount { get; private set; } = 0;
+	public int InstanceCount { get; private set; }
 
 	[ScriptProperty, Attributes.Obsolete("Use InstanceCount instead")]
 	public int LocalInstanceCount => InstanceCount;
@@ -301,20 +294,20 @@ public sealed partial class World : Instance
 	[SyncVar]
 	public bool ServerUnderLoad
 	{
-		get => _serverUnderLoad;
+		get;
 		set
 		{
-			if (_serverUnderLoad != value)
+			if (field != value)
 			{
-				_serverUnderLoad = value;
+				field = value;
 				OnPropertyChanged();
 			}
 		}
-	}
+	} = false;
 
 	internal APIPlaceInfo? WorldInfo { get; private set; }
 	internal APIPlaceMedia[]? WorldMedia { get; private set; }
-	internal int FirstWorldMedia = 0;
+	internal int FirstWorldMedia;
 
 	public override void Init()
 	{
@@ -488,15 +481,9 @@ public sealed partial class World : Instance
 		}
 	}
 
-	public NetworkedObject? GetNetObjectFromID(string networkID)
-	{
-		return NetworkObjects.TryGetValue(networkID, out NetworkedObject? netObj) ? netObj : null;
-	}
+	public NetworkedObject? GetNetObjectFromID(string networkID) => NetworkObjects.GetValueOrDefault(networkID);
 
-	public NetworkedObject? GetObjectFromID(string objID)
-	{
-		return Objects.TryGetValue(objID, out NetworkedObject? netObj) ? netObj : null;
-	}
+	public NetworkedObject? GetObjectFromID(string objID) => Objects.GetValueOrDefault(objID);
 
 	/// <summary>
 	/// Wait for net object, this will also ensure that it's ready
@@ -895,7 +882,7 @@ public sealed partial class World : Instance
 			socialService.NetworkParent = this;
 		}
 
-		// Sub childrens
+		// Sub children
 		Camera? camera = Environment.FindChild<Camera>("Camera");
 
 		if (camera == null)
@@ -920,7 +907,7 @@ public sealed partial class World : Instance
 			inventory.NetworkParent = playerDefaults;
 		}
 
-		// Sort childrens
+		// Sort children
 		List<Instance> orderedChildren =
 		[
 			environment,

@@ -16,28 +16,23 @@ public partial class GradientImageAsset : ImageAsset
 	private const int GradientSizeLimit = 24;
 
 	private readonly GradientTexture2D _texture = new();
-	private ColorSeries _series;
-	private int _width;
-	private int _height;
-	private GradientImageFillEnum _fill;
-	private Vector2 _fillFrom;
-	private Vector2 _fillTo;
 
 	[Editable, ScriptProperty]
 	public ColorSeries Series
 	{
-		get => _series;
+		get;
 		set
 		{
-			_series = value;
-			var gradient = _series.ToGradient();
+			field = value;
+			var gradient = field.ToGradient();
 			if (gradient.Colors.Length <= GradientSizeLimit)
 			{
 				_texture.Gradient = gradient;
 			}
 			else
 			{
-				PT.PrintWarn($"Gradient Image exceeded {GradientSizeLimit} points limit, the gradient won't be rendered.");
+				PT.PrintWarn(
+					$"Gradient Image exceeded {GradientSizeLimit} points limit, the gradient won't be rendered.");
 			}
 
 			LoadResource();
@@ -48,11 +43,11 @@ public partial class GradientImageAsset : ImageAsset
 	[Editable, ScriptProperty]
 	public int Width
 	{
-		get => _width;
+		get;
 		set
 		{
-			_width = Mathf.Clamp(value, 1, MaxTextureSize);
-			_texture.Width = _width;
+			field = Mathf.Clamp(value, 1, MaxTextureSize);
+			_texture.Width = field;
 			LoadResource();
 			OnPropertyChanged();
 		}
@@ -61,11 +56,11 @@ public partial class GradientImageAsset : ImageAsset
 	[Editable, ScriptProperty]
 	public int Height
 	{
-		get => _height;
+		get;
 		set
 		{
-			_height = Mathf.Clamp(value, 1, MaxTextureSize);
-			_texture.Height = _height;
+			field = Mathf.Clamp(value, 1, MaxTextureSize);
+			_texture.Height = field;
 			LoadResource();
 			OnPropertyChanged();
 		}
@@ -74,10 +69,10 @@ public partial class GradientImageAsset : ImageAsset
 	[Editable, ScriptProperty]
 	public GradientImageFillEnum Fill
 	{
-		get => _fill;
+		get;
 		set
 		{
-			_fill = value;
+			field = value;
 			_texture.Fill = value switch
 			{
 				GradientImageFillEnum.Linear => GradientTexture2D.FillEnum.Linear,
@@ -93,10 +88,10 @@ public partial class GradientImageAsset : ImageAsset
 	[Editable, ScriptProperty]
 	public Vector2 FillFrom
 	{
-		get => _fillFrom;
+		get;
 		set
 		{
-			_fillFrom = value;
+			field = value;
 			_texture.FillFrom = value;
 			LoadResource();
 			OnPropertyChanged();
@@ -106,10 +101,10 @@ public partial class GradientImageAsset : ImageAsset
 	[Editable, ScriptProperty]
 	public Vector2 FillTo
 	{
-		get => _fillTo;
+		get;
 		set
 		{
-			_fillTo = value;
+			field = value;
 			_texture.FillTo = value;
 			LoadResource();
 			OnPropertyChanged();

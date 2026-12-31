@@ -9,14 +9,12 @@ namespace Polytoria.Creator.Properties;
 
 public sealed partial class BooleanProperty : CheckBox, IProperty<bool>
 {
-	private bool _value = false;
-
 	public bool Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
 	}
@@ -38,7 +36,7 @@ public sealed partial class BooleanProperty : CheckBox, IProperty<bool>
 
 	public void Refresh()
 	{
-		SetPressedNoSignal(_value);
+		SetPressedNoSignal(Value);
 	}
 
 	public override void _Ready()

@@ -11,18 +11,16 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public partial class UIStroke : Instance
 {
-	private UIScale _thickness;
-	private Color _color = new(0, 0, 0);
 	private Panel? _strokePanel;
 	private StyleBoxFlat? _strokeStyleBox;
 
 	[Editable, ScriptProperty]
 	public UIScale Thickness
 	{
-		get => _thickness;
+		get;
 		set
 		{
-			_thickness = value;
+			field = value;
 			ApplyToParent();
 			OnPropertyChanged();
 		}
@@ -31,14 +29,14 @@ public partial class UIStroke : Instance
 	[Editable, ScriptProperty]
 	public Color Color
 	{
-		get => _color;
+		get;
 		set
 		{
-			_color = value;
+			field = value;
 			ApplyToParent();
 			OnPropertyChanged();
 		}
-	}
+	} = new(0, 0, 0);
 
 	public override void EnterTree()
 	{
@@ -91,8 +89,8 @@ public partial class UIStroke : Instance
 			return;
 
 		float parentSize = Mathf.Min(field.AbsoluteSize.X, field.AbsoluteSize.Y);
-		int width = Mathf.RoundToInt(Mathf.Max(0, _thickness.Compute(parentSize)));
-		field.InternalSetStroke(width, _color);
+		int width = Mathf.RoundToInt(Mathf.Max(0, Thickness.Compute(parentSize)));
+		field.InternalSetStroke(width, Color);
 
 		if (_strokeStyleBox != null)
 		{

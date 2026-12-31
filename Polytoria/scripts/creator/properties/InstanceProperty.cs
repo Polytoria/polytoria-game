@@ -12,14 +12,12 @@ namespace Polytoria.Creator.Properties;
 
 public sealed partial class InstanceProperty : Button, IProperty<Instance?>
 {
-	private Instance? _value;
-
 	public Instance? Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
 	}
@@ -55,7 +53,7 @@ public sealed partial class InstanceProperty : Button, IProperty<Instance?>
 
 	public void Refresh()
 	{
-		Text = _value?.Name ?? "<null>";
+		Text = Value?.Name ?? "<null>";
 	}
 
 	public override void _Ready()

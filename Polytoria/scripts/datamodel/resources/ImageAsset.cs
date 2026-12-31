@@ -7,6 +7,4 @@ using Polytoria.Attributes;
 namespace Polytoria.Datamodel.Resources;
 
 [Abstract]
-public partial class ImageAsset : ResourceAsset
-{
-}
+public partial class ImageAsset : ResourceAsset;

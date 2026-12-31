@@ -19,7 +19,7 @@ public partial class Datastore : IScriptObject
 
 	[ScriptLegacyProperty("Loading")] public bool LegacyLoading { get; private set; } = true;
 
-	[ScriptLegacyProperty("Loaded")] public PTSignal LegacyLoaded { get; private set; } = new();
+	[ScriptLegacyProperty("Loaded")] public PTSignal LegacyLoaded { get; } = new();
 
 	[ScriptProperty]
 	public string Key => _dsKey;

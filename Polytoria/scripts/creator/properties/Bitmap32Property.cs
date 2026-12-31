@@ -22,21 +22,19 @@ public sealed partial class Bitmap32Property : FoldableContainer, IProperty<uint
 		BgColor = Color.FromHtml("00000099")
 	};
 
-	private uint _value;
-
 	public event Action<object?>? ValueChanged;
 
 	public uint Value
 	{
-		get => _value;
+		get;
 		set
 		{
-			_value = value;
+			field = value;
 			Refresh();
 		}
 	}
 
-	private bool _resizing = false;
+	private bool _resizing;
 
 	public Type PropertyType { get; set; } = null!;
 

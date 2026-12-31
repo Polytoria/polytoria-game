@@ -32,15 +32,14 @@ public partial class Search : Panel
 		Location,
 		Content,
 	}
-	private bool _loading = false;
 
 	public bool Loading
 	{
-		get => _loading;
+		get;
 		set
 		{
-			_loading = value;
-			loadingSpinner?.Visible = _loading;
+			field = value;
+			loadingSpinner?.Visible = field;
 		}
 	}
 

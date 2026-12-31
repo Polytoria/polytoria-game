@@ -22,7 +22,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Threading.Tasks;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -239,7 +238,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 			async void run()
 			{
-				await ResumeThread(state, null, 0, isMainThread: true, threadIsRooted: true);
+				await ResumeThread(state, null, isMainThread: true, threadIsRooted: true);
 			}
 
 			run();
@@ -460,7 +459,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		// Free function pointer references
 		foreach (IntPtr funcPtr in script.LuauFunctionPointers.ToArray())
 		{
-			if (_ptrToCallback.TryGetValue(funcPtr, out PTCallbackData func))
+			if (_ptrToCallback.TryGetValue(funcPtr, out var func))
 			{
 				func.Released = true;
 				if (func.State.IsAlive)
@@ -533,7 +532,6 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 	private void RegisterLuaExtensions(LuaState state)
 	{
-		Script s = GetScriptInstance(state);
 		foreach ((string libName, Type type) in LuaExtensions)
 		{
 			state.GetGlobal(libName);
@@ -711,11 +709,8 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 				if (!script.ShouldContinue) return;
 
-				if (status == LuaStatus.OK || status == LuaStatus.Break)
-				{
-					break;
-				}
-				else if (status == LuaStatus.Yield)
+				if (status is LuaStatus.OK or LuaStatus.Break) break;
+				if (status == LuaStatus.Yield)
 				{
 					ThreadData? threadData = GetThreadData(thread);
 					if (threadData.HasValue)
@@ -1301,14 +1296,8 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 	{
 		LuaStatus status = thread.Resume(from, narg);
 
-		if (status == LuaStatus.Yield)
-		{
-			threadData = GetThreadData(thread);
-		}
-		else
-		{
-			threadData = null;
-		}
+
+		threadData = status == LuaStatus.Yield ? GetThreadData(thread) : null;
 
 		return status;
 	}
@@ -1319,7 +1308,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		{
 			int narg = await initialTask;
 			if (script.ShouldContinue && !thread.IsThreadReset())
-				await ResumeThread(thread, null, narg, false, threadIsRooted: true);
+				await ResumeThread(thread, null, narg, threadIsRooted: true);
 		}
 		finally
 		{
@@ -1624,10 +1613,6 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 					}
 					return [.. returnArgs];
 				}
-				catch
-				{
-					throw;
-				}
 				finally
 				{
 					ReturnThread(script, co, coRef);
@@ -1642,7 +1627,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 		else if (type == LuaType.Function && !getAsFunction) // PTCallback
 		{
 			IntPtr funcPtr = state.ToPointer(index);
-			if (_ptrToCallback.TryGetValue(funcPtr, out PTCallbackData cached))
+			if (_ptrToCallback.TryGetValue(funcPtr, out var cached))
 			{
 				return cached.Callback;
 			}
@@ -2146,7 +2131,7 @@ public sealed partial class LuauProvider : IScriptLanguageProvider
 
 	public void FreePTCallback(PTCallback action)
 	{
-		if (_callbackToPtr.TryGetValue(action, out IntPtr funcPtr) && _ptrToCallback.TryGetValue(funcPtr, out PTCallbackData callbackData))
+		if (_callbackToPtr.TryGetValue(action, out IntPtr funcPtr) && _ptrToCallback.TryGetValue(funcPtr, out var callbackData))
 		{
 			callbackData.Released = true;
 			callbackData.State.Unref(callbackData.RefID);

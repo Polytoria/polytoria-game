@@ -10,4 +10,4 @@ namespace Polytoria.Attributes;
 /// Mark this method to handle lua state on it's own
 /// </summary>
 [AttributeUsage(AttributeTargets.Method)]
-public sealed class HandlesLuaStateAttribute : Attribute { }
+public sealed class HandlesLuaStateAttribute : Attribute;

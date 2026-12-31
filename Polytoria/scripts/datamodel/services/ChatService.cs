@@ -28,19 +28,19 @@ public sealed partial class ChatService : Instance
 	/// Fire when there's new chat message from player
 	/// </summary>
 	[ScriptProperty]
-	public PTSignal<Player, string> NewChatMessage { get; private set; } = new();
+	public PTSignal<Player, string> NewChatMessage { get; } = new();
 
 	/// <summary>
 	/// Fire when there's new message from broadcast/unicast
 	/// </summary>
 	[ScriptProperty]
-	public PTSignal<string> MessageReceived { get; private set; } = new();
+	public PTSignal<string> MessageReceived { get; } = new();
 
 	/// <summary>
 	/// Fire when the sent message is declined by the server
 	/// </summary>
 	[ScriptProperty]
-	public PTSignal MessageDeclined { get; private set; } = new();
+	public PTSignal MessageDeclined { get; } = new();
 
 	/// <summary>
 	/// Predicate function to determine if this message should be sent or not

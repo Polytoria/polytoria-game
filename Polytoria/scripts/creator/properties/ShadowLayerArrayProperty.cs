@@ -14,7 +14,7 @@ public sealed partial class ShadowLayerArrayProperty : VBoxContainer, IProperty<
 	private VBoxContainer _layersContainer = null!;
 	private Button _addButton = null!;
 
-	private ShadowLayer[] _value = [new ShadowLayer()];
+	private ShadowLayer[] _value = [new()];
 
 	public ShadowLayer[] Value
 	{
@@ -43,7 +43,7 @@ public sealed partial class ShadowLayerArrayProperty : VBoxContainer, IProperty<
 		foreach (Node child in _layersContainer.GetChildren())
 			child.QueueFree();
 
-		for (int i = 0; i < _value.Length; i++)
+		for (int i = 0; i < Value.Length; i++)
 		{
 			_layersContainer.AddChild(CreateLayerRow(i));
 		}
@@ -56,9 +56,9 @@ public sealed partial class ShadowLayerArrayProperty : VBoxContainer, IProperty<
 
 		_addButton.Pressed += () =>
 		{
-			Array.Resize(ref _value, _value.Length + 1);
+			Array.Resize(ref _value, Value.Length + 1);
 			_value[^1] = new ShadowLayer();
-			_layersContainer.AddChild(CreateLayerRow(_value.Length - 1));
+			_layersContainer.AddChild(CreateLayerRow(Value.Length - 1));
 			EmitChanged();
 		};
 
@@ -75,7 +75,7 @@ public sealed partial class ShadowLayerArrayProperty : VBoxContainer, IProperty<
 		editor.Value = _value[index];
 		editor.ValueChanged += updated =>
 		{
-			if (updated is ShadowLayer sl && index < _value.Length)
+			if (updated is ShadowLayer sl && index < Value.Length)
 			{
 				_value[index] = sl;
 				EmitChanged();
@@ -92,7 +92,7 @@ public sealed partial class ShadowLayerArrayProperty : VBoxContainer, IProperty<
 		removeBtn.Pressed += () =>
 		{
 			int currentIndex = _layersContainer.GetChildren().IndexOf(row);
-			if (currentIndex >= 0 && currentIndex < _value.Length)
+			if (currentIndex >= 0 && currentIndex < Value.Length)
 				RemoveLayerAt(currentIndex);
 		};
 		row.AddChild(removeBtn);
@@ -102,13 +102,13 @@ public sealed partial class ShadowLayerArrayProperty : VBoxContainer, IProperty<
 
 	private void RemoveLayerAt(int index)
 	{
-		if (_value.Length <= 1 || index < 0 || index >= _value.Length) return;
+		if (Value.Length <= 1 || index < 0 || index >= Value.Length) return;
 
-		var newValue = new ShadowLayer[_value.Length - 1];
+		var newValue = new ShadowLayer[Value.Length - 1];
 		if (index > 0)
-			Array.Copy(_value, 0, newValue, 0, index);
+			Array.Copy(Value, 0, newValue, 0, index);
 		if (index < _value.Length - 1)
-			Array.Copy(_value, index + 1, newValue, index, _value.Length - index - 1);
+			Array.Copy(Value, index + 1, newValue, index, Value.Length - index - 1);
 		_value = newValue;
 
 		if (index < _layersContainer.GetChildCount())
@@ -121,5 +121,5 @@ public sealed partial class ShadowLayerArrayProperty : VBoxContainer, IProperty<
 		EmitChanged();
 	}
 
-	private void EmitChanged() => ValueChanged?.Invoke(_value);
+	private void EmitChanged() => ValueChanged?.Invoke(Value);
 }

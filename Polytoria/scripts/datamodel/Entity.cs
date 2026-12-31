@@ -12,57 +12,43 @@ public abstract partial class Entity : RigidBody
 {
 	internal const uint CameraClipCollisionLayerMask = 1u << 5;
 
-	private bool _isSpawn = false;
-
-	private Color _color = new(1, 1, 1);
-	private bool _castShadows = true;
-
 	[Editable, ScriptProperty]
 	public virtual Color Color
 	{
-		get => _color;
+		get;
 		set
 		{
-			if (_color == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_color = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = new(1, 1, 1);
 
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public virtual bool CastShadows
 	{
-		get => _castShadows;
+		get;
 		set
 		{
-			if (_castShadows == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_castShadows = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool IsSpawn
 	{
-		get => _isSpawn;
+		get;
 		set
 		{
-			if (_isSpawn == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_isSpawn = value;
+			field = value;
 
-			if (_isSpawn)
+			if (field)
 			{
 				Root.Environment.RegisterSpawnPoint(this);
 			}
@@ -71,7 +57,7 @@ public abstract partial class Entity : RigidBody
 				Root.Environment.UnregisterSpawnPoint(this);
 			}
 		}
-	}
+	} = false;
 
 	public override void Init()
 	{

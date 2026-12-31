@@ -13,10 +13,6 @@ namespace Polytoria.Datamodel;
 public partial class Part : Entity
 {
 	private CollisionShape3D _collider = null!;
-	private ShapeEnum _shape;
-	private PartMaterialEnum _material;
-	private Color _color = new(1, 1, 1);
-	private bool _castShadows;
 
 	internal Shape3D ColliderShape => _collider.Shape;
 	public event Action? ShapeChanged;
@@ -85,21 +81,19 @@ public partial class Part : Entity
 	[Editable, ScriptProperty, DefaultValue(ShapeEnum.Brick)]
 	public ShapeEnum Shape
 	{
-		get => _shape;
+		get;
 		set
 		{
-			if (_shape == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_shape = value;
+			field = value;
 
 			ShapeChanged?.Invoke();
 			if (IsPropReady)
 			{
 				UpdateShape();
 			}
+
 			OnPropertyChanged();
 		}
 	}
@@ -107,15 +101,12 @@ public partial class Part : Entity
 	[Editable, ScriptProperty, DefaultValue(PartMaterialEnum.SmoothPlastic)]
 	public PartMaterialEnum Material
 	{
-		get => _material;
+		get;
 		set
 		{
-			if (_material == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_material = value;
+			field = value;
 
 			OnPropertyChanged();
 		}
@@ -124,34 +115,28 @@ public partial class Part : Entity
 	[Editable, ScriptProperty]
 	public override Color Color
 	{
-		get => _color;
+		get;
 		set
 		{
-			if (_color == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_color = value;
+			field = value;
 			//GD.PushWarning("Set color: ", _color);
 
 			UpdateCamLayer();
 			OnPropertyChanged();
 		}
-	}
+	} = new(1, 1, 1);
 
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public override bool CastShadows
 	{
-		get => _castShadows;
+		get;
 		set
 		{
-			if (_castShadows == value)
-			{
-				return;
-			}
+			if (field == value) return;
 
-			_castShadows = value;
+			field = value;
 
 			OnPropertyChanged();
 		}
@@ -162,7 +147,7 @@ public partial class Part : Entity
 	internal void UpdateShape()
 	{
 		if (_collider == null) return;
-		(_, Shape3D shape) = Globals.LoadShape(_shape.ToString());
+		(_, Shape3D shape) = Globals.LoadShape(Shape.ToString());
 		_collider.Shape = shape;
 		PostCollisionShapeUpdate(_collider);
 	}

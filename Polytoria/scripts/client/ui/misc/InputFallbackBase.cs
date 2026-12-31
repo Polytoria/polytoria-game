@@ -6,4 +6,4 @@ using Godot;
 
 namespace Polytoria.Client.UI;
 
-public partial class InputFallbackBase : Control { }
+public partial class InputFallbackBase : Control;

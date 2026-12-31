@@ -16,64 +16,58 @@ public partial class Explosion : Dynamic
 	private const float ExplosionParticleTimeSec = 10f;
 
 	private GpuParticles3D _particle = null!;
-	private float _radius = 10;
-	private float _force = 5000;
-	private bool _affectAnchored = false;
-	private float _damage = 100000;
-	private bool _affectWelds;
-	private bool _useEffects = true;
 
 	[Editable, ScriptProperty]
 	public float Radius
 	{
-		get => _radius;
+		get;
 		set
 		{
-			_radius = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 10;
 
 	[Editable, ScriptProperty]
 	public float Force
 	{
-		get => _force;
+		get;
 		set
 		{
-			_force = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 5000;
 
 	[Editable, ScriptProperty]
 	public bool AffectAnchored
 	{
-		get => _affectAnchored;
+		get;
 		set
 		{
-			_affectAnchored = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public float Damage
 	{
-		get => _damage;
+		get;
 		set
 		{
-			_damage = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 100000;
 
 	[Editable, ScriptProperty]
 	public bool AffectWelds
 	{
-		get => _affectWelds;
+		get;
 		set
 		{
-			_affectWelds = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -81,17 +75,17 @@ public partial class Explosion : Dynamic
 	[Editable, ScriptProperty]
 	public bool UseEffects
 	{
-		get => _useEffects;
+		get;
 		set
 		{
-			_useEffects = value;
+			field = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[ScriptProperty] public PTFunction? AffectPredicate { get; set; }
 
-	[ScriptProperty] public PTSignal<Instance> Touched { get; private set; } = new();
+	[ScriptProperty] public PTSignal<Instance> Touched { get; } = new();
 
 	public override Node CreateGDNode()
 	{
@@ -122,9 +116,9 @@ public partial class Explosion : Dynamic
 		if (!IsNetworkReady || IsHidden) return;
 
 		Sound? s = null;
-		if (_useEffects)
+		if (UseEffects)
 		{
-			_particle.Scale = Vector3.One * _radius / 15;
+			_particle.Scale = Vector3.One * Radius / 15;
 			_particle.Visible = true;
 			_particle.Emitting = true;
 
@@ -155,7 +149,7 @@ public partial class Explosion : Dynamic
 				{
 					object?[] res = await AffectPredicate.Call(item);
 					if (IsDeleted) return;
-					if (item.IsDeleted || !(res.Length == 1 && res[0] is bool b && b))
+					if (item.IsDeleted || res is not [true])
 					{
 						continue;
 					}
@@ -187,7 +181,7 @@ public partial class Explosion : Dynamic
 
 					e.AddForce(force, Physical.ForceModeEnum.Impulse);
 
-					if (_affectWelds)
+					if (AffectWelds)
 					{
 						foreach (Weld w in Weld.GetWeldsFor(e))
 						{

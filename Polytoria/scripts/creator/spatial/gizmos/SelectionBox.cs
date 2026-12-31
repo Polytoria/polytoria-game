@@ -11,34 +11,36 @@ namespace Polytoria.Creator.Spatial;
 
 public partial class SelectionBox : Node
 {
-	private Dynamic? _target;
 	public Gizmos? RootGizmos { get; set; }
 	public World Root = null!;
+
 	public Dynamic? Target
 	{
-		get => _target;
+		get;
 		set
 		{
 			GenerateBoxes();
-			if (_target != value)
+			if (field != value)
 			{
-				_target?.TransformChanged -= UpdateBox;
-				if (_target is Part p)
+				field?.TransformChanged -= UpdateBox;
+				if (field is Part p)
 				{
 					p.ShapeChanged -= UpdateBox;
 				}
-				_target = value;
+
+				field = value;
 				// When the target changes drop the cache so the new target recalculates its bounds.
 				InvalidateBoundCache();
 				UpdateBox();
-				_target?.TransformChanged += UpdateBox;
-				if (_target is Part p2)
+				field?.TransformChanged += UpdateBox;
+				if (field is Part p2)
 				{
 					p2.ShapeChanged += UpdateBox;
 				}
 			}
 		}
 	}
+
 	public Color SelectionColor = new(1f, 0.5f, 0f);
 
 	private MeshInstance3D _selectionBoxMesh = null!;

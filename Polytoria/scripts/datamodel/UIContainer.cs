@@ -7,6 +7,4 @@ using Polytoria.Attributes;
 namespace Polytoria.Datamodel;
 
 [Abstract]
-public partial class UIContainer : UIField
-{
-}
+public partial class UIContainer : UIField;

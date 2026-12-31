@@ -7,4 +7,4 @@ using Polytoria.Attributes;
 namespace Polytoria.Datamodel;
 
 [Static("Hidden")]
-public partial class Hidden : HiddenBase { }
+public partial class Hidden : HiddenBase;

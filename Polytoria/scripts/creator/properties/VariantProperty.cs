@@ -37,7 +37,7 @@ public sealed partial class VariantProperty : Control, IProperty<Variant>
 
 	public object? GetValue()
 	{
-		return _value;
+		return Value;
 	}
 
 	public void SetValue(object? value)
@@ -47,13 +47,13 @@ public sealed partial class VariantProperty : Control, IProperty<Variant>
 
 	public void Refresh()
 	{
-		_variantEnumNode.Selected = _variantEnumNode.GetItemIndex((int)ToScriptEnum(_value.VariantType));
+		_variantEnumNode.Selected = _variantEnumNode.GetItemIndex((int)ToScriptEnum(Value.VariantType));
 	}
 
 	// Rebuild the inner IProperty editor when the variant's type changes, then apply the current value to it.
 	private void Apply()
 	{
-		VariantEnum type = ToScriptEnum(_value.VariantType);
+		VariantEnum type = ToScriptEnum(Value.VariantType);
 
 		if (_valueNode == null || type != _builtType)
 		{
@@ -78,16 +78,16 @@ public sealed partial class VariantProperty : Control, IProperty<Variant>
 
 		if (_valueNode is IProperty property)
 		{
-			object? newValue = _value.VariantType switch
+			object? newValue = Value.VariantType switch
 			{
-				Variant.Type.Bool => _value.AsBool(),
-				Variant.Type.Int => _value.AsInt32(),
-				Variant.Type.Float => _value.AsSingle(),
-				Variant.Type.String => _value.AsString(),
-				Variant.Type.Vector2 => _value.AsVector2(),
-				Variant.Type.Vector3 => _value.AsVector3(),
-				Variant.Type.Quaternion => _value.AsQuaternion(),
-				Variant.Type.Color => _value.AsColor(),
+				Variant.Type.Bool => Value.AsBool(),
+				Variant.Type.Int => Value.AsInt32(),
+				Variant.Type.Float => Value.AsSingle(),
+				Variant.Type.String => Value.AsString(),
+				Variant.Type.Vector2 => Value.AsVector2(),
+				Variant.Type.Vector3 => Value.AsVector3(),
+				Variant.Type.Quaternion => Value.AsQuaternion(),
+				Variant.Type.Color => Value.AsColor(),
 				_ => null
 			};
 			property.SetValue(newValue);
@@ -99,7 +99,7 @@ public sealed partial class VariantProperty : Control, IProperty<Variant>
 	private void OnInnerValueChanged(object? inner)
 	{
 		_value = ToGodot(inner);
-		ValueChanged?.Invoke(_value);
+		ValueChanged?.Invoke(Value);
 	}
 
 	public override void _Ready()
@@ -116,9 +116,8 @@ public sealed partial class VariantProperty : Control, IProperty<Variant>
 
 		_popup.IdPressed += id =>
 		{
-			_value = DefaultFor((VariantEnum)(int)id);
-			Apply();
-			ValueChanged?.Invoke(_value);
+			Value = DefaultFor((VariantEnum)(int)id);
+			ValueChanged?.Invoke(Value);
 		};
 	}
 

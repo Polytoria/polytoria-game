@@ -10,16 +10,16 @@ namespace Polytoria.Attributes;
 /// Mark this class as instantiatable via Instance.New/scripts
 /// </summary>
 [AttributeUsage(AttributeTargets.Class)]
-public class InstantiableAttribute : Attribute { }
+public class InstantiableAttribute : Attribute;
 
 /// <summary>
 /// Mark this class as internal class
 /// </summary>
 [AttributeUsage(AttributeTargets.Class)]
-public class InternalAttribute : Attribute { }
+public class InternalAttribute : Attribute;
 
 /// <summary>
 /// Stop the root finding process
 /// </summary>
 [AttributeUsage(AttributeTargets.Class)]
-public class PhysicalRootStopAttribute : Attribute { }
+public class PhysicalRootStopAttribute : Attribute;

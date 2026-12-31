@@ -813,4 +813,4 @@ public sealed partial class Globals : Node
 	internal partial class GenericJsonContext : JsonSerializerContext { }
 }
 
-public class MissingComponentException(string msg) : Exception(msg) { }
+public class MissingComponentException(string msg) : Exception(msg);

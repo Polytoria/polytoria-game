@@ -14,8 +14,6 @@ namespace Polytoria.Datamodel;
 public sealed partial class SpotLight : Light
 {
 	internal SpotLight3D GDSpotLight = null!;
-	private float _range = 30;
-	private float _angle = 30;
 #if CREATOR
 	private ConeSpatial _cone = null!;
 #endif
@@ -54,10 +52,10 @@ public sealed partial class SpotLight : Light
 	[Editable, ScriptProperty]
 	public float Range
 	{
-		get => _range;
+		get;
 		set
 		{
-			_range = value;
+			field = value;
 			GDSpotLight.SpotRange = value;
 			UpdateFade();
 #if CREATOR
@@ -65,22 +63,22 @@ public sealed partial class SpotLight : Light
 #endif
 			OnPropertyChanged();
 		}
-	}
+	} = 30;
 
 	[Editable, ScriptProperty]
 	public float Angle
 	{
-		get => _angle;
+		get;
 		set
 		{
-			_angle = value;
+			field = value;
 			GDSpotLight.SpotAngle = value;
 #if CREATOR
 			_cone.Angle = value;
 #endif
 			OnPropertyChanged();
 		}
-	}
+	} = 30;
 
 #if CREATOR
 	public override void CreatorSelected()

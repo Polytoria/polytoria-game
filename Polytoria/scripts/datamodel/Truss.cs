@@ -9,9 +9,6 @@ namespace Polytoria.Datamodel;
 [Instantiable]
 public sealed partial class Truss : Part
 {
-	private float _climbSpeed;
-	private bool _climbable;
-
 	public override void InitOverrides()
 	{
 		base.InitOverrides();
@@ -21,10 +18,10 @@ public sealed partial class Truss : Part
 	[Editable, ScriptProperty, DefaultValue(1f)]
 	public float ClimbSpeed
 	{
-		get => _climbSpeed;
+		get;
 		set
 		{
-			_climbSpeed = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}
@@ -32,10 +29,10 @@ public sealed partial class Truss : Part
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool Climbable
 	{
-		get => _climbable;
+		get;
 		set
 		{
-			_climbable = value;
+			field = value;
 			OnPropertyChanged();
 		}
 	}

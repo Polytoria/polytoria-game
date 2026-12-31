@@ -8,8 +8,6 @@ namespace Polytoria.Client.UI;
 
 public partial class UIEmoteItem : Control
 {
-	private bool _isActive = false;
-
 	[Export] private Control _activeIndicator = null!;
 	[Export] private TextureRect _iconRect = null!;
 	[Export] private Label _emoteLabel = null!;
@@ -19,16 +17,16 @@ public partial class UIEmoteItem : Control
 
 	public bool IsActive
 	{
-		get => _isActive;
+		get;
 		set
 		{
-			bool old = _isActive;
-			_isActive = value;
-			_activeIndicator.Visible = _isActive;
+			bool old = field;
+			field = value;
+			_activeIndicator.Visible = field;
 
 			if (old != value)
 			{
-				if (_isActive)
+				if (field)
 				{
 					_animPlay.Play("hover");
 				}

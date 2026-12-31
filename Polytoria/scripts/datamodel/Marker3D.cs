@@ -10,18 +10,14 @@ namespace Polytoria.Datamodel;
 public partial class Marker3D : Dynamic
 {
 	private MeshInstance3D _meshInstance = null!;
-	private float _length;
-	private bool _appearOnTop;
-	private bool _visibleInDev;
-	private bool _visible;
 
 	[Editable, ScriptProperty, DefaultValue(1)]
 	public float Length
 	{
-		get => _length;
+		get;
 		set
 		{
-			_length = value;
+			field = value;
 			RenderGizmo();
 		}
 	}
@@ -29,10 +25,10 @@ public partial class Marker3D : Dynamic
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool AppearOnTop
 	{
-		get => _appearOnTop;
+		get;
 		set
 		{
-			_appearOnTop = value;
+			field = value;
 			RenderGizmo();
 		}
 	}
@@ -40,12 +36,12 @@ public partial class Marker3D : Dynamic
 	[Editable, ScriptProperty, DefaultValue(true)]
 	public bool VisibleInDev
 	{
-		get => _visibleInDev;
+		get;
 		set
 		{
-			_visibleInDev = value;
+			field = value;
 #if CREATOR
-			_meshInstance.Visible = _visibleInDev;
+			_meshInstance.Visible = field;
 #endif
 			RenderGizmo();
 		}
@@ -54,12 +50,12 @@ public partial class Marker3D : Dynamic
 	[Editable, ScriptProperty, DefaultValue(false)]
 	public bool Visible
 	{
-		get => _visible;
+		get;
 		set
 		{
-			_visible = value;
+			field = value;
 #if !CREATOR
-			_meshInstance.Visible = _visible;
+			_meshInstance.Visible = value;
 #endif
 			RenderGizmo();
 		}

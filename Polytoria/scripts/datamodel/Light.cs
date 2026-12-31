@@ -23,13 +23,6 @@ public partial class Light : Dynamic
 	const float ShadowFadeDistance = 100f;
 	const float FadeDistance = 250f;
 	internal Light3D GDLight = null!;
-	private bool _enabled = true;
-	private Color _color = new(1, 1, 1);
-	private float _brightness = 2;
-	private float _lightSize = 0;
-	private float _specular = 0.5f;
-	private bool _shadows = false;
-	private ImageAsset? _projector;
 	private Texture2D? _prevImg;
 
 	private static Action? ShadowSettingsChanged;
@@ -48,101 +41,103 @@ public partial class Light : Dynamic
 	[Editable, ScriptProperty]
 	public bool Enabled
 	{
-		get => _enabled;
+		get;
 		set
 		{
-			_enabled = value;
+			field = value;
 			GDLight.Visible = value;
 			OnPropertyChanged();
 		}
-	}
+	} = true;
 
 	[Editable, ScriptProperty]
 	public Color Color
 	{
-		get => _color;
+		get;
 		set
 		{
-			_color = value;
+			field = value;
 			GDLight.LightColor = value;
 			OnPropertyChanged();
 		}
-	}
+	} = new(1, 1, 1);
 
 	[Editable, ScriptProperty]
 	public float Brightness
 	{
-		get => _brightness;
+		get;
 		set
 		{
-			_brightness = value;
+			field = value;
 			GDLight.LightEnergy = value / IntensityConversion;
 			OnPropertyChanged();
 		}
-	}
+	} = 2;
 
 	[Editable, ScriptProperty]
 	public float LightSize
 	{
-		get => _lightSize;
+		get;
 		set
 		{
-			_lightSize = value;
+			field = value;
 			GDLight.LightSize = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0;
 
 	[Editable, ScriptProperty]
 	public float Specular
 	{
-		get => _specular;
+		get;
 		set
 		{
-			_specular = value;
+			field = value;
 			GDLight.LightSpecular = value;
 			OnPropertyChanged();
 		}
-	}
+	} = 0.5f;
 
 	[Editable, ScriptProperty]
 	public bool Shadows
 	{
-		get => _shadows;
+		get;
 		set
 		{
-			_shadows = value;
+			field = value;
 			UpdateShadows();
 			OnPropertyChanged();
 		}
-	}
+	} = false;
 
 	[Editable, ScriptProperty]
 	public ImageAsset? Projector
 	{
-		get => _projector;
+		get;
 		set
 		{
-			if (_projector != null && _projector != value)
+			if (field != null && field != value)
 			{
-				_projector.ResourceLoaded -= OnResourceLoaded;
-				_projector.UnlinkFrom(this);
+				field.ResourceLoaded -= OnResourceLoaded;
+				field.UnlinkFrom(this);
 			}
-			_projector = value;
+
+			field = value;
 			OnResourceLoaded(null);
-			if (_projector != null)
+			if (field != null)
 			{
-				_projector.LinkTo(this);
-				_projector.ResourceLoaded += OnResourceLoaded;
-				if (_projector.IsResourceLoaded && _projector.Resource != null)
+				field.LinkTo(this);
+				field.ResourceLoaded += OnResourceLoaded;
+				if (field.IsResourceLoaded && field.Resource != null)
 				{
-					OnResourceLoaded(_projector.Resource);
+					OnResourceLoaded(field.Resource);
 				}
 				else
 				{
-					_projector.QueueLoadResource();
+					field.QueueLoadResource();
 				}
 			}
+
 			OnPropertyChanged();
 		}
 	}
