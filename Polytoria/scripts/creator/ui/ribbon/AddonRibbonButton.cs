@@ -42,6 +42,8 @@ public sealed partial class AddonRibbonButton : MenuButton
 	{
 		CustomMinimumSize = new(62, 0);
 		Flat = false;
+		ButtonMask = MouseButtonMask.Right;
+		Theme = CreateTooltipTheme();
 		AddChild(_icon);
 		AddChild(_label);
 
@@ -55,11 +57,28 @@ public sealed partial class AddonRibbonButton : MenuButton
 			}
 		};
 		popup.IndexPressed += index => Addon.ToolItems[(int)index].Pressed.Invoke();
+
+		// Popup borrows the input when opened, so we have to listen to it for a 2nd right-click that closes it
+		popup.WindowInput += @event =>
+		{
+			if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }) popup.Hide();
+		};
+	}
+
+	public override GodotObject _MakeCustomTooltip(string forText)
+	{
+		Label hint = new() { Text = "Right-click for options" };
+		hint.AddThemeColorOverride("font_color", new(0.5f, 0.5f, 0.5f));
+
+		VBoxContainer tooltip = new();
+		tooltip.AddChild(new Label { Text = forText, ThemeTypeVariation = "TooltipLabel" });
+		tooltip.AddChild(hint);
+		return tooltip;
 	}
 
 	public void Refresh()
 	{
-		_label.Text = Addon.AddonName;
+		_label.Text = TooltipText = Addon.AddonName;
 
 		_asset?.ResourceLoaded -= SetIcon;
 		_asset = Addon.AddonIcon;
@@ -71,6 +90,26 @@ public sealed partial class AddonRibbonButton : MenuButton
 	public override void _ExitTree()
 	{
 		_asset?.ResourceLoaded -= SetIcon;
+	}
+
+	private static Theme CreateTooltipTheme()
+	{
+		StyleBoxFlat panel = new()
+		{
+			BgColor = new(0.149f, 0.149f, 0.149f),
+			BorderColor = new(0.212f, 0.212f, 0.212f),
+			ContentMarginLeft = 8,
+			ContentMarginTop = 4,
+			ContentMarginRight = 8,
+			ContentMarginBottom = 4
+		};
+		panel.SetBorderWidthAll(2);
+		panel.SetCornerRadiusAll(6);
+
+		Theme theme = new();
+		theme.SetStylebox("panel", "TooltipPanel", panel);
+		theme.SetColor("font_color", "TooltipLabel", new(0.8f, 0.8f, 0.8f));
+		return theme;
 	}
 
 	private void SetIcon(Resource? resource)
