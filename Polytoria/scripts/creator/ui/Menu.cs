@@ -7,6 +7,7 @@ using Polytoria.Creator.UI.Splashes;
 using Polytoria.Creator.UI.Layout;
 using Polytoria.Datamodel;
 using Polytoria.Datamodel.Creator;
+using Polytoria.Scripting;
 using Polytoria.Shared;
 using System;
 using System.Collections.Generic;
@@ -57,7 +58,6 @@ public sealed partial class Menu : PanelContainer
 	private class AddonMenuData
 	{
 		public bool Visible = false;
-		public int Index = -1;
 		public int ItemId;
 		public Dictionary<int, AddonToolItem> IndexToToolItem = [];
 		public AddonObject AddonObject = null!;
@@ -569,6 +569,8 @@ public sealed partial class Menu : PanelContainer
 			menu.AboutToPopup += () => RefreshCheckedItems(mbtn);
 		}
 
+		_addonSlotMenu.WindowInput += OnAddonSlotInput;
+
 		foreach (Timer timer in FindChildren("*", "Timer", true, false).Cast<Timer>())
 		{
 			timer.IgnoreTimeScale = true;
@@ -653,21 +655,24 @@ public sealed partial class Menu : PanelContainer
 			_addonItemId++;
 
 			_addonSlotMenu.AddSubmenuNodeItem(obj.AddonName, new(), _addonItemId);
-			int index = _addonSlotMenu.GetItemIndex(_addonItemId);
-			data.Index = index;
 			data.Visible = true;
 			data.ItemId = _addonItemId;
 
-			PopupMenu mMenu = _addonSlotMenu.GetItemSubmenuNode(data.Index);
+			PopupMenu mMenu = _addonSlotMenu.GetItemSubmenuNode(_addonSlotMenu.GetItemIndex(data.ItemId));
 			mMenu.IndexPressed += ind =>
 			{
 				data.IndexToToolItem[(int)ind].Pressed.Invoke();
 			};
+			mMenu.AboutToPopup += () =>
+			{
+				if (mMenu.ItemCount == 0) Callable.From(mMenu.Hide).CallDeferred();
+			};
 		}
 
-		_addonSlotMenu.SetItemText(data.Index, obj.AddonName);
+		int index = _addonSlotMenu.GetItemIndex(data.ItemId);
+		_addonSlotMenu.SetItemText(index, obj.AddonName);
 
-		PopupMenu menu = _addonSlotMenu.GetItemSubmenuNode(data.Index);
+		PopupMenu menu = _addonSlotMenu.GetItemSubmenuNode(index);
 		data.IndexToToolItem.Clear();
 		menu.Clear();
 
@@ -679,6 +684,8 @@ public sealed partial class Menu : PanelContainer
 			menu.AddItem(item.Text);
 			data.IndexToToolItem[menu.GetItemIndex(myI)] = item;
 		}
+
+		Ribbon.Singleton.UpdateAddonButton(obj);
 	}
 
 	public void RemoveAddonMenu(AddonObject obj)
@@ -690,6 +697,7 @@ public sealed partial class Menu : PanelContainer
 			if (obj.Root == _currentRoot && data.Visible)
 			{
 				_addonSlotMenu.RemoveItem(_addonSlotMenu.GetItemIndex(data.ItemId));
+				Ribbon.Singleton.RemoveAddonButton(obj);
 			}
 
 			rootAddons.Remove(obj.Identifier);
@@ -700,6 +708,23 @@ public sealed partial class Menu : PanelContainer
 				_addonDataByRoot.Remove(obj.Root);
 			}
 		}
+	}
+
+	// Submenu entries don't emit IdPressed, so clicks are read from the input
+	private void OnAddonSlotInput(InputEvent @event)
+	{
+		if (@event is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false }) return;
+
+		int index = _addonSlotMenu.GetFocusedItem();
+		if (index < 0 || _currentRoot == null || !_addonDataByRoot.TryGetValue(_currentRoot, out var rootAddons)) return;
+
+		int id = _addonSlotMenu.GetItemId(index);
+		PTSignal? pressed = rootAddons.Values.FirstOrDefault(data => data.Visible && data.ItemId == id)?.AddonObject.Pressed;
+		if (pressed is not { HasConnections: true }) return;
+
+		_addonSlotMenu.GetParent<PopupMenu>().Hide();
+		_addonSlotMenu.Hide();
+		pressed.Invoke();
 	}
 
 	public void SwitchTo(World? game)
@@ -735,6 +760,7 @@ public sealed partial class Menu : PanelContainer
 				if (data.Visible)
 				{
 					_addonSlotMenu.RemoveItem(_addonSlotMenu.GetItemIndex(data.ItemId));
+					Ribbon.Singleton.RemoveAddonButton(data.AddonObject);
 					data.Visible = false;
 				}
 			}
