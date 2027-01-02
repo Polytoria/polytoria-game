@@ -15,6 +15,10 @@ public sealed partial class AddonRibbonButton : Button
 
 	private readonly PopupMenu _popup = new();
 	private readonly Timer _blinkTimer = new() { OneShot = true, WaitTime = 0.025 };
+	private readonly Timer _tooltipTimer = new() { OneShot = true, WaitTime = 0.15 };
+	private readonly PanelContainer _tooltip = new() { TopLevel = true, Visible = false, ZIndex = 100, MouseFilter = MouseFilterEnum.Ignore };
+	private readonly Label _tooltipTitle = new();
+	private readonly Label _tooltipHint = new() { Text = "Right-click for options" };
 
 	private readonly TextureRect _icon = new()
 	{
@@ -45,11 +49,11 @@ public sealed partial class AddonRibbonButton : Button
 	{
 		CustomMinimumSize = new(62, 0);
 		FocusMode = FocusModeEnum.None;
-		Theme = CreateTooltipTheme();
 		AddChild(_icon);
 		AddChild(_label);
 		AddChild(_popup);
 		AddChild(_blinkTimer);
+		SetupTooltip();
 
 		_blinkTimer.Timeout += () => Modulate = Colors.White;
 
@@ -78,6 +82,7 @@ public sealed partial class AddonRibbonButton : Button
 	private void ShowToolItems()
 	{
 		if (Addon.ToolItems.Count == 0) return;
+		HideTooltip();
 
 		_popup.Clear();
 		foreach (AddonToolItem item in Addon.ToolItems)
@@ -90,39 +95,14 @@ public sealed partial class AddonRibbonButton : Button
 		_popup.Popup(new((Vector2I)new Vector2(rect.Position.X, rect.End.Y), Vector2I.Zero));
 	}
 
-	public override GodotObject _MakeCustomTooltip(string forText)
+	public override void _Process(double delta) => MoveTooltip();
+
+	private void SetupTooltip()
 	{
-		Label hint = new()
-		{
-			Text = "Right-click for options",
-			Visible = Addon.ToolItems.Count > 0
-		};
-		hint.AddThemeColorOverride("font_color", new(0.5f, 0.5f, 0.5f));
+		_tooltipTitle.AddThemeColorOverride("font_color", new(0.8f, 0.8f, 0.8f));
+		_tooltipHint.AddThemeColorOverride("font_color", new(0.5f, 0.5f, 0.5f));
 
-		VBoxContainer tooltip = new();
-		tooltip.AddChild(new Label { Text = forText, ThemeTypeVariation = "TooltipLabel" });
-		tooltip.AddChild(hint);
-		return tooltip;
-	}
-
-	public void Refresh()
-	{
-		_label.Text = TooltipText = Addon.AddonName;
-
-		_asset?.ResourceLoaded -= SetIcon;
-		_asset = Addon.AddonIcon;
-		_asset?.ResourceLoaded += SetIcon;
-
-		SetIcon(_asset?.Resource);
-	}
-
-	public override void _ExitTree()
-	{
-		_asset?.ResourceLoaded -= SetIcon;
-	}
-
-	private static Theme CreateTooltipTheme()
-	{
+		// Tooltip's panel style
 		StyleBoxFlat panel = new()
 		{
 			BgColor = new(0.149f, 0.149f, 0.149f),
@@ -134,11 +114,62 @@ public sealed partial class AddonRibbonButton : Button
 		};
 		panel.SetBorderWidthAll(2);
 		panel.SetCornerRadiusAll(6);
+		_tooltip.AddThemeStyleboxOverride("panel", panel);
 
-		Theme theme = new();
-		theme.SetStylebox("panel", "TooltipPanel", panel);
-		theme.SetColor("font_color", "TooltipLabel", new(0.8f, 0.8f, 0.8f));
-		return theme;
+		VBoxContainer lines = new() { MouseFilter = MouseFilterEnum.Ignore };
+		lines.AddChild(_tooltipTitle);
+		lines.AddChild(_tooltipHint);
+		_tooltip.AddChild(lines);
+		AddChild(_tooltip);
+		AddChild(_tooltipTimer);
+		SetProcess(false);
+
+		MouseEntered += () => _tooltipTimer.Start();
+		MouseExited += HideTooltip;
+		_tooltipTimer.Timeout += ShowTooltip;
+		_popup.PopupHide += () =>
+		{
+			if (GetGlobalRect().HasPoint(GetGlobalMousePosition())) _tooltipTimer.Start();
+		};
+	}
+
+	private void ShowTooltip()
+	{
+		_tooltipHint.Visible = Addon.ToolItems.Count > 0;
+		_tooltip.Show();
+		_tooltip.ResetSize();
+		MoveTooltip();
+		SetProcess(true);
+	}
+
+	private void HideTooltip()
+	{
+		_tooltipTimer.Stop();
+		_tooltip.Hide();
+		SetProcess(false);
+	}
+
+	private void MoveTooltip()
+	{
+		Vector2 position = GetGlobalMousePosition() + new Vector2(12, 16);
+		_tooltip.GlobalPosition = position.Min(GetViewportRect().Size - _tooltip.Size);
+	}
+
+	public void Refresh()
+	{
+		_label.Text = _tooltipTitle.Text = Addon.AddonName;
+		_tooltip.ResetSize();
+
+		_asset?.ResourceLoaded -= SetIcon;
+		_asset = Addon.AddonIcon;
+		_asset?.ResourceLoaded += SetIcon;
+
+		SetIcon(_asset?.Resource);
+	}
+
+	public override void _ExitTree()
+	{
+		_asset?.ResourceLoaded -= SetIcon;
 	}
 
 	private void SetIcon(Resource? resource)
