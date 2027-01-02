@@ -7,6 +7,7 @@ using Polytoria.Creator.UI.Splashes;
 using Polytoria.Creator.UI.Layout;
 using Polytoria.Datamodel;
 using Polytoria.Datamodel.Creator;
+using Polytoria.Scripting;
 using Polytoria.Shared;
 using System;
 using System.Collections.Generic;
@@ -568,6 +569,8 @@ public sealed partial class Menu : PanelContainer
 			menu.AboutToPopup += () => RefreshCheckedItems(mbtn);
 		}
 
+		_addonSlotMenu.WindowInput += OnAddonSlotInput;
+
 		foreach (Timer timer in FindChildren("*", "Timer", true, false).Cast<Timer>())
 		{
 			timer.IgnoreTimeScale = true;
@@ -660,6 +663,10 @@ public sealed partial class Menu : PanelContainer
 			{
 				data.IndexToToolItem[(int)ind].Pressed.Invoke();
 			};
+			mMenu.AboutToPopup += () =>
+			{
+				if (mMenu.ItemCount == 0) Callable.From(mMenu.Hide).CallDeferred();
+			};
 		}
 
 		int index = _addonSlotMenu.GetItemIndex(data.ItemId);
@@ -701,6 +708,23 @@ public sealed partial class Menu : PanelContainer
 				_addonDataByRoot.Remove(obj.Root);
 			}
 		}
+	}
+
+	// Submenu entries don't emit IdPressed, so clicks are read from the input
+	private void OnAddonSlotInput(InputEvent @event)
+	{
+		if (@event is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false }) return;
+
+		int index = _addonSlotMenu.GetFocusedItem();
+		if (index < 0 || _currentRoot == null || !_addonDataByRoot.TryGetValue(_currentRoot, out var rootAddons)) return;
+
+		int id = _addonSlotMenu.GetItemId(index);
+		PTSignal? pressed = rootAddons.Values.FirstOrDefault(data => data.Visible && data.ItemId == id)?.AddonObject.Pressed;
+		if (pressed is not { HasConnections: true }) return;
+
+		_addonSlotMenu.GetParent<PopupMenu>().Hide();
+		_addonSlotMenu.Hide();
+		pressed.Invoke();
 	}
 
 	public void SwitchTo(World? game)
